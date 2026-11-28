@@ -92,7 +92,8 @@ from mcp_araclar import ARACLAR, KOMUT_SEMASI, TALIMAT  # noqa: E402,F401  (ara�
 # sınırını daha çabuk doldurur) hem Claude'u yanlış araca yöneltebilir. Öğrenci kurulumunda gizlenirler.
 # Öğretmen profili: KLINIK_KOC_PROFIL=ogretmen, ayarlar.json'da "profil": "ogretmen" ya da bu bilgisayarda ders
 # sihirbazı kullanılmışsa (veri klasöründe sihirbaz/ taslakları) kendiliğinden.
-OGRETMEN_ARACLARI = {"sihirbaz_oku", "sihirbaz_oner", "makale_sayfasi_bak", "makale_sekli_ekle", "degerlendirme_ozeti"}
+OGRETMEN_ARACLARI = {"sihirbaz_oku", "sihirbaz_oner", "makale_sayfasi_bak", "makale_sekli_ekle", "degerlendirme_ozeti",
+                     "sihirbaz_taslak_ac", "sihirbaz_not_ekle"}
 GIZLI_ARACLAR = {"dinle"}  # eski ad: bekle'ye yönlenir; eski sohbetler çağırırsa çalışır ama listede görünmez
 
 
@@ -2728,6 +2729,94 @@ def ar_sihirbaz_oner(a):
     return metin(out)
 
 
+# ---- Claude'un sihirbaz araçları (4.1.3): taslak aç, not ekle ----
+# İkisi de taslağa kendisi yazmaz; sunucunun sihirbaz sayfasına verdiği uçları çağırır (tek yazar, aynı denetim).
+# Bilerek yalnız bu ikisidir: ders hazırlama işini Claude'a devreden bir "ders hazırlama yardımcısı" ayrı bir iştir.
+NOT_UZANTILARI = (".docx", ".pdf", ".txt", ".md")
+NOT_EN_BUYUK = 50 * 1024 * 1024
+
+
+def _sunucu_hazir():
+    if sunucu_acik():
+        return
+    sunucuyu_baslat()
+    for _ in range(30):
+        time.sleep(0.5)
+        if sunucu_acik():
+            return
+    raise ValueError("Yerel KlinikKoç sunucusu açılamadı. Önce tahtayi_ac aracını çağır.")
+
+
+def sihirbaz_istegi(yol, govde=None, ham=None, zaman=120):
+    """Sunucunun sihirbaz ucu (/api/sihirbaz/<yol>). govde: JSON gövdesi; ham: dosya baytları. Sunucunun hata iletisi
+    ValueError olarak yükselir. Başlık, isteğin Claude'un araç sürecinden geldiğini sunucuya söyler."""
+    veri = ham if ham is not None else json.dumps(govde or {}, ensure_ascii=False).encode("utf-8")
+    r = urllib.request.Request(ADRES + "/api/sihirbaz/" + yol, data=veri,
+                               headers={"Content-Type": "application/octet-stream" if ham is not None else "application/json",
+                                        "X-KlinikKoc-Arac": "1"})
+    try:
+        with urllib.request.urlopen(r, timeout=zaman) as y:
+            return json.loads(y.read().decode("utf-8"))
+    except urllib.error.HTTPError as e:
+        try:
+            ileti = json.loads(e.read().decode("utf-8")).get("hata")
+        except Exception:
+            ileti = None
+        raise ValueError(ileti or "Sihirbaz isteği başarısız (HTTP %s)." % e.code)
+
+
+def ar_sihirbaz_taslak_ac(a):
+    ders, baslik = (a.get("ders") or "").strip(), (a.get("baslik") or "").strip()
+    sihirbaz.ders_gecerli(ders)
+    if not baslik:
+        raise ValueError("Dersin başlığını ver (baslik).")
+    alanlar = {k: a[k] for k in ("duzey", "egitmen") if a.get(k)}
+    # Önce denetle, sonra aç: geçersiz düzey ya da eğitmen yarım bir taslak bırakmasın.
+    if alanlar.get("duzey") and alanlar["duzey"] not in sihirbaz.DUZEYLER:
+        raise ValueError("Düzey Lisans ya da Uzmanlık olmalı.")
+    if alanlar.get("egitmen") and alanlar["egitmen"] not in sihirbaz.EGITMENLER:
+        raise ValueError("Eğitmen inci ya da mercan olmalı.")
+    _sunucu_hazir()
+    t = sihirbaz_istegi("yeni", {"ders": ders, "baslik": baslik})
+    if alanlar:
+        t = sihirbaz_istegi("kart", {"ders": ders, "alanlar": alanlar})
+    return metin({"durum": "açıldı", "ders": t.get("ders"), "baslik": t.get("baslik"), "duzey": t.get("duzey"),
+                  "egitmen": t.get("egitmen"), "sayfa": "http://localhost:%d/sihirbaz.html?ders=%s" % (PORT, ders),
+                  "not": TASLAK_AC_NOTU})
+
+
+TASLAK_AC_NOTU = ("Boş taslak açıldı (yalnız ders kartı). Öğretmene söyle: makaleleri, ders notunu ve öteki adımları sihirbaz "
+                  "sayfasında kendisi sürdürür. Senin önerilerin (sihirbaz_oner) onun onayını bekler.")
+NOT_EKLE_NOTU = ("Not taslağa 'Claude ekledi, öğretmen onayı bekliyor' diye eklendi ve 'Hiç paylaşılmaz' durumunda. Öğretmene "
+                 "söyle: sihirbazın 3. adımında notu onaylayıp paylaşım kademesini seçmeden not hiçbir pakete girmez ve "
+                 "önerilere kaynak olmaz.")
+
+
+def ar_sihirbaz_not_ekle(a):
+    ders = sihirbaz.ders_gecerli((a.get("ders") or "").strip())
+    yol = os.path.expanduser(a.get("dosya") or "")
+    if not os.path.isfile(yol):
+        raise ValueError("Dosya bulunamadı: %s. Öğretmenden notun bu bilgisayardaki tam yolunu iste." % yol)
+    if not yol.lower().endswith(NOT_UZANTILARI):
+        raise ValueError("Desteklenen not biçimleri: .docx, .pdf, .txt, .md")
+    if os.path.getsize(yol) > NOT_EN_BUYUK:
+        raise ValueError("Dosya çok büyük (en çok 50 MB).")
+    kademe = a.get("kademe") or "fakulte"
+    if kademe not in sihirbaz.KADEMELER:
+        raise ValueError("Kademe fakulte, acik ya da paylasilmaz olmalı.")
+    _sunucu_hazir()
+    n = sihirbaz_istegi("not?" + urllib.parse.urlencode({"ders": ders, "ad": os.path.basename(yol), "kademe": kademe,
+                                                         "ekleyen": "claude"}), ham=_ikili_oku(yol))
+    out = {"durum": "eklendi, öğretmen onayı bekliyor", "ders": ders, "not_id": n.get("id"), "ad": n.get("ad"),
+           "bolum_sayisi": n.get("bolum_sayisi"), "sozcuk": n.get("sozcuk"), "kademe": n.get("kademe"),
+           "onerilen_kademe": n.get("onerilen_kademe"), "not": NOT_EKLE_NOTU}
+    if n.get("yayin_izi"):
+        out["yayin_izi"] = n["yayin_izi"]
+        out["yayin_notu"] = ("Bu dosya yayımlanmış bir makaleye benziyor. Abonelikli makalenin metni pakete giremez; öğretmene "
+                             "makaleyi DOI ile Makaleler adımına eklemesini söyle.")
+    return metin(out)
+
+
 # ---------- Ders sonu: tamamlama raporu, tekrar kartları, depolama, arşiv ----------
 def sayfayi_ac(adres):
     if not sunucu_acik():
@@ -2980,6 +3069,7 @@ ISLEYICILER = {"egitmen_hazirla": ar_egitmen_hazirla, "kayit_oku": ar_kayit_oku,
                "kayit_anonim_aktar": ar_kayit_anonim_aktar, "makaleler": ar_makaleler,
                "makale_bul": ar_makale_bul, "makale_ekle": ar_makale_ekle,
                "sihirbaz_oku": ar_sihirbaz_oku, "sihirbaz_oner": ar_sihirbaz_oner,
+               "sihirbaz_taslak_ac": ar_sihirbaz_taslak_ac, "sihirbaz_not_ekle": ar_sihirbaz_not_ekle,
                "ders_bitir": ar_ders_bitir, "program_onerisi": ar_program_onerisi,
                "calisma_secimi": ar_calisma_secimi, "sablon_bilgisi": ar_sablon_bilgisi, "degerlendirme_notu": ar_degerlendirme_notu,
                "degerlendirme_ozeti": ar_degerlendirme_ozeti,

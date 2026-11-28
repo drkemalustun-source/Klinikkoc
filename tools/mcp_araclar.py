@@ -304,7 +304,8 @@ ARACLAR = [
         "name": "sihirbaz_oner",
         "description": "Öğretmen için: ders taslağına öneri yazar (hedefler + Bloom düzeyi, terimler, soru taslakları, "
                        "yanılgılar, önemli noktalar, tahta çizimleri ve canlandırma tarifleri). Öneriler öğretmen sihirbaz sayfasında kabul etmeden derse girmez. Biçim için "
-                       "sihirbaz_oku'nun talimatına uy. Yalnız gönderdiğin türler değişir.",
+                       "sihirbaz_oku'nun talimatına uy. Yalnız gönderdiğin türler değişir."
+                       " Yeni öneriler bekleyenlerin sonuna eklenir; bekleyen öneriler öğretmen kabul edene ya da silene kadar kalır.",
         "inputSchema": {"type": "object", "properties": {
             "ders": {"type": "string"},
             "hedefler": {"type": "array", "items": {"type": "object"}},
@@ -316,6 +317,32 @@ ARACLAR = [
                          "description": "hazır anatomik çizim ve canlandırma (animasyon) önerileri"},
             "ac": {"type": "boolean", "description": "sihirbaz sayfasını tarayıcıda aç"}},
             "required": ["ders"]},
+    },
+    {
+        "name": "sihirbaz_taslak_ac",
+        "description": "Öğretmen için: ders hazırlama sihirbazında yeni, boş bir ders taslağı açar (yalnız ders kartı: başlık, "
+                       "düzey, eğitmen). İçerik eklemez; hedef, soru ve öteki öneriler için sihirbaz_oku ve sihirbaz_oner "
+                       "kullanılır, hepsi öğretmenin onayını bekler. Aynı kimlikle taslak varsa açmaz.",
+        "inputSchema": {"type": "object", "properties": {
+            "ders": {"type": "string", "description": "taslağın kısa kimliği: küçük harf, rakam, tire (ör. akut-periodontal-lezyonlar)"},
+            "baslik": {"type": "string", "description": "dersin başlığı"},
+            "duzey": {"type": "string", "enum": ["Lisans", "Uzmanlık"]},
+            "egitmen": {"type": "string", "enum": ["inci", "mercan"], "description": "inci: lisans, mercan: uzmanlık"}},
+            "required": ["ders", "baslik"]},
+    },
+    {
+        "name": "sihirbaz_not_ekle",
+        "description": "Öğretmen için: öğretmenin bu bilgisayarda GÖSTERDİĞİ ders notu dosyasını (.docx, .pdf, .txt, .md) taslağa "
+                       "ekler. Yalnız öğretmenin dosyası eklenir: kendi yazdığın ya da özetlediğin metni not olarak ekleme (not, "
+                       "eğitmenin bilimsel dayanağıdır). Not 'Claude ekledi, öğretmen onayı bekliyor' diye işaretlenir, 'Hiç "
+                       "paylaşılmaz' başlar ve öğretmen sihirbazın 3. adımında onaylayıp paylaşım kademesini seçene kadar hiçbir "
+                       "pakete girmez. Ekledikten sonra öğretmene bunu söyle.",
+        "inputSchema": {"type": "object", "properties": {
+            "ders": {"type": "string", "description": "taslağın kimliği"},
+            "dosya": {"type": "string", "description": "notun bu bilgisayardaki tam yolu"},
+            "kademe": {"type": "string", "enum": ["fakulte", "acik", "paylasilmaz"],
+                       "description": "öğretmenin istediği paylaşım kademesi; yalnız öneri olarak saklanır, kademeyi öğretmen onaylarken seçer"}},
+            "required": ["ders", "dosya"]},
     },
     {
         "name": "ders_bitir",
