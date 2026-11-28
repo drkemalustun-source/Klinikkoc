@@ -558,9 +558,7 @@ class Canli:
             return False
 
     def uyandirma_ayarla(self, acik):
-        a = ders_sonu.ayarlar()
-        a["otomatik_uyandirma"] = bool(acik)
-        ders_sonu._json_yaz(ders_sonu.ayar_yolu(), a)
+        ders_sonu.ayar_guncelle(lambda a: a.update(otomatik_uyandirma=bool(acik)))
         with self.kosul:
             self.uyandirma = dict(self.uyandirma, acik=self.uyandirma_acik())
             self.kosul.notify_all()
@@ -1365,10 +1363,11 @@ def ogretmen_profili_isaretle():
     """Ders sihirbazını açan kişi öğretmendir: Claude'a öğretmen araçları da gösterilsin (ayarlar.json "profil").
     Elle "ogrenci" yazılmışsa dokunulmaz. Claude'un yeni araç listesini görmesi için bir kez yeniden açılması gerekir."""
     try:
-        a = ders_sonu.ayarlar()
-        if not a.get("profil"):
-            a["profil"] = "ogretmen"
-            ders_sonu._json_yaz(ders_sonu.ayar_yolu(), a)
+        def isaretle(a):
+            if not a.get("profil"):
+                a["profil"] = "ogretmen"
+        if not ders_sonu.ayarlar().get("profil"):
+            ders_sonu.ayar_guncelle(isaretle)
     except Exception:
         pass
 

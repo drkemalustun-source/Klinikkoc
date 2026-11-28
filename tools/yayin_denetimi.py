@@ -16,7 +16,6 @@ Git yoksa klasördeki bütün dosyalara, git varsa yalnız depoya girecek dosyal
 """
 import fnmatch
 import glob
-import json
 import re
 import os
 import subprocess
@@ -38,9 +37,7 @@ def _metin_oku(yol):
         return f.read()
 
 
-def _json_oku(yol):
-    with open(yol, encoding="utf-8") as f:
-        return json.load(f)
+from depo_json import oku_kati as _json_oku  # noqa: E402  (tek okuyucu: dosya yoksa ya da bozuksa hata)
 
 
 YASAK_KLASORLER = ("kayitlar/", "ozel/", ".dizin/", ".modeller/", ".ses-ortami/", ".python/", "tools/.sesler/")

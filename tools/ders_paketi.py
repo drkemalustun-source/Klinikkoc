@@ -34,12 +34,7 @@ ATLA = ("makale-metin/", "audio/")
 URETILEN_DOSYASI = ".paketle-uretilen.json"
 
 
-def _json_oku(yol):
-    try:
-        with open(yol, encoding="utf-8") as f:
-            return json.load(f)
-    except (OSError, ValueError):
-        return None
+from depo_json import oku as _json_oku  # noqa: E402  (tek okuyucu: dosya yoksa ya da bozuksa varsayılan)
 
 
 def paketi_incele(z):

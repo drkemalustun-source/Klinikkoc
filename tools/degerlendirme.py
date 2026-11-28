@@ -71,20 +71,8 @@ EN_COK_TESPIT = 40
 EN_COK_METIN = 2000
 
 
-def _json_oku(yol, varsayilan=None):
-    try:
-        with open(yol, encoding="utf-8") as f:
-            return json.load(f)
-    except (OSError, ValueError):
-        return varsayilan
-
-
-def _json_yaz(yol, veri):
-    os.makedirs(os.path.dirname(yol), exist_ok=True)
-    gecici = yol + ".tmp"
-    with open(gecici, "w", encoding="utf-8") as f:
-        json.dump(veri, f, ensure_ascii=False, indent=1)
-    os.replace(gecici, yol)
+from depo_json import oku as _json_oku  # noqa: E402  (tek okuyucu: dosya yoksa ya da bozuksa varsayılan)
+from depo_json import yaz as _json_yaz  # noqa: E402  (tek yazar: atomik)
 
 
 def program_surumu():

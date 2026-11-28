@@ -30,6 +30,7 @@ Kullanım:
 """
 import argparse
 import copy
+import functools
 import glob
 import html
 import json
@@ -44,6 +45,7 @@ import zipfile
 from xml.etree import ElementTree as ET
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import depo_json  # noqa: E402
 import makale_bulucu as mb  # noqa: E402
 import veri_yeri  # noqa: E402
 
@@ -68,20 +70,8 @@ TIBBI_EKLER = ("itis", "itisi", "oz", "ozis", "emi", "plasti", "ektomi", "patisi
 
 
 # ---------- Dosya yardımcıları ----------
-def _json_oku(yol, varsayilan=None):
-    try:
-        with open(yol, encoding="utf-8") as f:
-            return json.load(f)
-    except (OSError, ValueError):
-        return varsayilan
-
-
-def _json_yaz(yol, veri):
-    os.makedirs(os.path.dirname(yol), exist_ok=True)
-    fd, gecici = tempfile.mkstemp(dir=os.path.dirname(yol), suffix=".tmp")
-    with os.fdopen(fd, "w", encoding="utf-8") as f:
-        json.dump(veri, f, ensure_ascii=False, indent=1)
-    os.replace(gecici, yol)
+from depo_json import oku as _json_oku  # noqa: E402  (tek okuyucu: dosya yoksa ya da bozuksa varsayılan)
+from depo_json import yaz as _json_yaz  # noqa: E402  (tek yazar: atomik)
 
 
 def kimlik_yap(metin, onek=""):
@@ -150,6 +140,18 @@ def taslak_yaz(ders, t):
     return t
 
 
+def _tek_yazar(f):
+    """Taslağı oku–değiştir–yaz yapan işlevler için: işlem taslağın kilidi altında yürür. Taslağa hem sunucu
+    (sihirbaz sayfası) hem Claude'un araç süreci (sihirbaz_oner, makale_sekli_ekle) yazar; ikisi aynı anda yazarsa
+    birinin değişikliği kaybolmasın. İnternete çıkan işlevler (doi_ekle, kunyeleri_yenile) kilidi uzun tutmamak için
+    bu korumanın dışındadır."""
+    @functools.wraps(f)
+    def kilitli(ders, *a, **k):
+        with depo_json.kilit(taslak_yolu(ders)):
+            return f(ders, *a, **k)
+    return kilitli
+
+
 def yeni(ders, baslik=""):
     ders_gecerli(ders)
     if os.path.exists(taslak_yolu(ders)):
@@ -171,6 +173,7 @@ ALANLAR = {"baslik": str, "duzey": str, "egitmen": str, "sure_dk": int, "aciklam
            "geri_bildirim_eposta": str}
 
 
+@_tek_yazar
 def kart_guncelle(ders, alanlar):
     t = taslak_oku(ders)
     for k, v in (alanlar or {}).items():
@@ -198,6 +201,7 @@ YOUTUBE_KALIBI = re.compile(r"(?:youtu\.be/|youtube(?:-nocookie)?\.com/(?:watch\
 VIDEO_UZANTILARI = (".mp4", ".m4v", ".webm", ".ogv", ".mov")
 
 
+@_tek_yazar
 def oge_kaydet(ders, liste_adi, oge):
     """Bir listeye öğe ekler ya da aynı id'li öğeyi günceller (öğretmenin elle yazdığı ya da düzelttiği)."""
     if liste_adi not in LISTELER:
@@ -279,6 +283,7 @@ def saniye(deger):
     return max(0, int(sn))
 
 
+@_tek_yazar
 def video_ekle(ders, veri, ad, kademe="fakulte"):
     """Öğretmenin kendi video dosyası: taslağa kopyalanır. Büyük olduğu için varsayılan olarak yalnız fakülte paketine girer."""
     if kademe not in KADEMELER:
@@ -302,6 +307,7 @@ def video_ekle(ders, veri, ad, kademe="fakulte"):
     return taslak_oku(ders)["videolar"][-1]
 
 
+@_tek_yazar
 def oge_sil(ders, liste_adi, kimlik):
     if liste_adi not in LISTELER:
         raise ValueError("Bilinmeyen liste: %s" % liste_adi)
@@ -470,6 +476,7 @@ def kunyeleri_yenile(ders, ag=None):
     return taslak_yaz(ders, t)
 
 
+@_tek_yazar
 def ana_kaynak(ders, kid):
     t = taslak_oku(ders)
     for k in t["kaynaklar"]:
@@ -614,6 +621,7 @@ def yayin_izi(bolumler, ilk=6000):
     return [ad for desen, ad in YAYIN_IZLERI if re.search(desen, metin)]
 
 
+@_tek_yazar
 def not_ekle(ders, veri, ad, kademe="fakulte"):
     if kademe not in KADEMELER:
         raise ValueError("Kademe fakulte, acik ya da paylasilmaz olmalı.")
@@ -662,6 +670,7 @@ def tum_bolumler(t):
 
 
 # ---------- Vaka kartları ----------
+@_tek_yazar
 def vaka_ekle(ders, veri, ad, kademe="fakulte"):
     """Vaka kartı JSON'u ya da bir vaka klasörünün zip'i (kart + görseller)."""
     if kademe not in KADEMELER:
@@ -753,6 +762,7 @@ def bilinen_terimler():
     return out
 
 
+@_tek_yazar
 def kural_onerileri(ders):
     """İnternetsiz, modelsiz öneriler: not başlıklarından hedef taslakları, fiilden Bloom düzeyi,
     notta geçen bilinen terimler ve sık geçen tıbbi sözcük öbekleri. Claude'un önerileri bunların yerini alır."""
@@ -789,6 +799,7 @@ def kural_onerileri(ders):
 ONERI_TURLERI = ("hedefler", "terimler", "sorular", "yanilgilar", "onemli", "cizimler")
 
 
+@_tek_yazar
 def oneri_yaz(ders, oneriler, kim="claude"):
     """Önerileri taslağa yazar (önceki aynı türden öneriler değiştirilir). Onaylanmadıkça pakete girmez."""
     t = taslak_oku(ders)
@@ -816,6 +827,7 @@ def oneri_yaz(ders, oneriler, kim="claude"):
     return o
 
 
+@_tek_yazar
 def oneri_kabul(ders, tur, oneri_id, duzeltme=None):
     """Bir öneriyi (öğretmenin düzelttiği haliyle) asıl listeye taşır. Eklenemezse öneri listede kalır."""
     t = taslak_oku(ders)
@@ -840,6 +852,7 @@ def oneri_kabul(ders, tur, oneri_id, duzeltme=None):
     return taslak_yaz(ders, t)
 
 
+@_tek_yazar
 def oneri_reddet(ders, tur, oneri_id):
     t = taslak_oku(ders)
     o = t.get("oneriler") or {}
@@ -1209,8 +1222,10 @@ def paketle(ders, cikis=None, kur=True):
                     sonuc["uyarilar"].append("Vaka %s: %s" % (os.path.basename(kart)[:-5], x))
     finally:
         shutil.rmtree(gecici, ignore_errors=True)
-    t["son_paket"] = {"tarih": time.strftime("%Y-%m-%d %H:%M"), "klasor": cikis}
-    taslak_yaz(ders, t)
+    with depo_json.kilit(taslak_yolu(ders)):  # paketleme sürerken taslağa yazılmış olabilir: güncelini oku
+        t = taslak_oku(ders)
+        t["son_paket"] = {"tarih": time.strftime("%Y-%m-%d %H:%M"), "klasor": cikis}
+        taslak_yaz(ders, t)
     sonuc["klasor"] = cikis
     return sonuc
 

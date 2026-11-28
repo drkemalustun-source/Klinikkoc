@@ -36,6 +36,7 @@ import zipfile
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import bilgi_bankasi  # noqa: E402
+import depo_json  # noqa: E402
 import ders_paketi  # noqa: E402
 import karne as karne_  # noqa: E402
 import kayit_deposu as kd  # noqa: E402
@@ -52,16 +53,8 @@ ARSIVE_GIRMEYEN = ("makale-metin", "audio", "videolar")  # bu bilgisayarda üret
 KART_DOSYASI = os.path.join("tekrar", "kartlar.json")  # alt klasörde: ders kaydı (*.json) sanılmasın
 
 
-def _json_oku(yol, varsayilan=None):
-    try:
-        with open(yol, encoding="utf-8") as f:
-            return json.load(f)
-    except (OSError, ValueError):
-        return varsayilan
-
-
-def _json_yaz(yol, veri):
-    kd.atomik_yaz(yol, veri, yedekle=False)
+from depo_json import oku as _json_oku  # noqa: E402  (tek okuyucu: dosya yoksa ya da bozuksa varsayılan)
+from depo_json import yaz as _json_yaz  # noqa: E402  (tek yazar: atomik)
 
 
 def bugun():
@@ -95,6 +88,16 @@ def ayarlar():
     return a if isinstance(a, dict) else {}
 
 
+def ayar_guncelle(degistir):
+    """ayarlar.json'ın tek yazarı: degistir(ayarlar) kilit altında çağrılır ve sonuç yazılır. Dosyaya hem yerel sunucu
+    hem Claude'un araç süreci yazar; ikisi aynı anda değiştirirse birinin ayarı kaybolmasın."""
+    def islem(a):
+        a = a if isinstance(a, dict) else {}
+        degistir(a)
+        return a
+    return depo_json.guncelle(ayar_yolu(), islem, {})
+
+
 def sinir_gb():
     try:
         g = float(ayarlar().get("depolama_siniri_gb", VARSAYILAN_SINIR_GB))
@@ -110,9 +113,7 @@ def sinir_ayarla(gb):
         raise ValueError("Sınır bir sayı olmalı (GB).")
     if not 0.1 <= gb <= 2000:
         raise ValueError("Sınır 0,1 ile 2000 GB arasında olmalı.")
-    a = ayarlar()
-    a["depolama_siniri_gb"] = gb
-    _json_yaz(ayar_yolu(), a)
+    ayar_guncelle(lambda a: a.update(depolama_siniri_gb=gb))
     return gb
 
 

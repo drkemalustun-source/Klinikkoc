@@ -8,13 +8,10 @@ yalnız öğrencinin bilgisayarında durur. Hesaplanan ölçüler:
     Tek öğrencinin verisidir; sınıf düzeyindeki madde analizi (isteğe bağlı, anonim) sonraki aşamadadır.
   - rubrikte en sık eksik kalan ölçütler, vaka sonuçları, tehlikeli seçimler
 """
-import json
 import os
 
 
-def _json_oku(yol):
-    with open(yol, encoding="utf-8") as f:
-        return json.load(f)
+from depo_json import oku_kati as _json_oku  # noqa: E402  (tek okuyucu: dosya yoksa ya da bozuksa hata)
 
 
 BLOOM = ["hatirla", "anla", "uygula", "cozumle", "degerlendir", "olustur"]

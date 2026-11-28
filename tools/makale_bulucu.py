@@ -59,21 +59,8 @@ _KILIT = threading.Lock()
 
 
 # ---------- Küçük yardımcılar ----------
-def _json_oku(yol, varsayilan=None):
-    try:
-        with open(yol, encoding="utf-8") as f:
-            return json.load(f)
-    except (OSError, ValueError):
-        return varsayilan
-
-
-def _json_yaz(yol, veri):
-    """Atomik yazma: yarıda kesilen yazma eski dosyayı bozmasın."""
-    os.makedirs(os.path.dirname(yol), exist_ok=True)
-    fd, gecici = tempfile.mkstemp(dir=os.path.dirname(yol), suffix=".tmp")
-    with os.fdopen(fd, "w", encoding="utf-8") as f:
-        json.dump(veri, f, ensure_ascii=False, indent=1)
-    os.replace(gecici, yol)
+from depo_json import oku as _json_oku  # noqa: E402  (tek okuyucu: dosya yoksa ya da bozuksa varsayılan)
+from depo_json import yaz as _json_yaz  # noqa: E402  (tek yazar: atomik)
 
 
 def _metin_yaz(yol, metin):

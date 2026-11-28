@@ -19,7 +19,6 @@ sayfadan çizip ders klasörüne PNG olarak yazar. Şekiller kimseye gönderilme
 """
 import argparse
 import importlib.util
-import json
 import os
 import struct
 import sys
@@ -36,12 +35,7 @@ def cizici_var():
     return importlib.util.find_spec("pypdfium2") is not None
 
 
-def _json_oku(yol, varsayilan=None):
-    try:
-        with open(yol, encoding="utf-8") as f:
-            return json.load(f)
-    except (OSError, ValueError):
-        return varsayilan
+from depo_json import oku as _json_oku  # noqa: E402  (tek okuyucu: dosya yoksa ya da bozuksa varsayılan)
 
 
 def png_yaz(yol, genislik, yukseklik, satirlar):
@@ -163,11 +157,7 @@ def ozet(ders):
             "eksik_makaleler": sorted({m.get("kaynak") for _, hedef, m in tanim if not os.path.exists(hedef)})}
 
 
-def _json_yaz(yol, veri):
-    gecici = yol + ".tmp"
-    with open(gecici, "w", encoding="utf-8") as f:
-        json.dump(veri, f, ensure_ascii=False, indent=1)
-    os.replace(gecici, yol)
+from depo_json import yaz as _json_yaz  # noqa: E402  (tek yazar: atomik)
 
 
 def gorsel_tanimi(ad, kaynak, sayfa, bolge=None, baslik=None, aciklama=None):

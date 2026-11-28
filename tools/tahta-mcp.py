@@ -64,9 +64,7 @@ def _metin_oku(yol):
         return f.read()
 
 
-def _json_oku(yol):
-    with open(yol, encoding="utf-8") as f:
-        return json.load(f)
+from depo_json import oku_kati as _json_oku  # noqa: E402  (tek okuyucu: dosya yoksa ya da bozuksa hata)
 
 
 def _ikili_oku(yol):
@@ -170,9 +168,7 @@ def _ayar(anahtar, varsayilan=None):
 
 def _ayar_yaz(anahtar, deger):
     try:
-        a = ders_sonu.ayarlar()
-        a[anahtar] = deger
-        ders_sonu._json_yaz(ders_sonu.ayar_yolu(), a)
+        ders_sonu.ayar_guncelle(lambda a: a.update({anahtar: deger}))
     except Exception:
         pass
 

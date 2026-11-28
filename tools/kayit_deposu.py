@@ -13,16 +13,12 @@ Kayıtlar yalnız bu bilgisayarda durur; bu modül hiçbir yere ağ bağlantıs�
 """
 import datetime
 import glob
-import json
 import os
 import shutil
-import tempfile
 import time
 
-
-def _json_oku(yol):
-    with open(yol, encoding="utf-8") as f:
-        return json.load(f)
+import depo_json
+from depo_json import yerine_koy as _yerine_koy  # Windows'ta kısa süreli kilitlenmeye karşı yeniden dener
 
 
 def _ikili_oku(yol):
@@ -71,17 +67,6 @@ def zaman_damgasi():
 
 
 # ---------- Dosya düzeyi: atomik yazma, yedek, kurtarma ----------
-def _yerine_koy(kaynak, hedef):
-    for deneme in range(10):  # Windows'ta virüs tarayıcı dosyayı kısa süre tutabilir
-        try:
-            os.replace(kaynak, hedef)
-            return
-        except PermissionError:
-            if deneme == 9:
-                raise
-            time.sleep(0.1 * (deneme + 1))
-
-
 def yedek_klasoru(yol):
     return os.path.join(os.path.dirname(yol), YEDEK_KLASORU)
 
@@ -105,25 +90,11 @@ def atomik_yaz(yol, veri, yedekle=True, yedek_sayisi=YEDEK_SAYISI):
                 os.remove(eski)
             except OSError:
                 pass
-    fd, gecici = tempfile.mkstemp(prefix="." + os.path.basename(yol) + ".", suffix=".tmp", dir=klasor)
-    try:
-        with os.fdopen(fd, "w", encoding="utf-8") as f:
-            json.dump(veri, f, ensure_ascii=False, indent=1)
-            f.flush()
-            os.fsync(f.fileno())
-        _yerine_koy(gecici, yol)
-    except BaseException:
-        try:
-            os.remove(gecici)
-        except OSError:
-            pass
-        raise
-    return yol
+    return depo_json.yaz(yol, veri)
 
 
 def _json_oku(yol):
-    with open(yol, encoding="utf-8") as f:
-        veri = json.load(f)
+    veri = depo_json.oku_kati(yol)
     if not isinstance(veri, dict):
         raise ValueError("kayıt bir nesne değil")
     return veri
