@@ -29,6 +29,9 @@ EN_BUYUK = 500 * 1024 * 1024     # açılmış toplam boyut sınırı
 EN_COK_DOSYA = 5000
 # Pakete hiç girmemesi gereken, öğrencinin bilgisayarında üretilen klasörler: gelirse atlanır.
 ATLA = ("makale-metin/", "audio/")
+# Sihirbazın Paketle'si kurulu derse bıraktığı liste: o dersin dosyalarından hangilerini Paketle üretti (sihirbaz.py).
+# Yeniden paketlemede yalnız bunlar yenilenir ya da silinir; öğretmenin elle eklediği dosyalar yerinde kalır.
+URETILEN_DOSYASI = ".paketle-uretilen.json"
 
 
 def _json_oku(yol):
@@ -113,8 +116,23 @@ def katalog_kaldir(ders):
     return True
 
 
-def yukle(zip_yolu, uzerine=False):
-    """Paketi lessons/<ders>/ klasörüne kurar. Önce geçici klasöre açılır; yarıda kalırsa eski ders bozulmaz."""
+def _korunanlari_tasi(eski, hedef, koru):
+    """Eski kurulumdan, koru(göreli yol) doğru dönen ve yeni kurulumda olmayan dosyaları yeni kuruluma taşır."""
+    for kok, _, dosyalar in os.walk(eski):
+        for ad in dosyalar:
+            kaynak = os.path.join(kok, ad)
+            ic = os.path.relpath(kaynak, eski).replace(os.sep, "/")
+            yeni = os.path.join(hedef, *ic.split("/"))
+            if os.path.lexists(yeni) or not koru(ic):
+                continue
+            os.makedirs(os.path.dirname(yeni), exist_ok=True)
+            shutil.move(kaynak, yeni)
+
+
+def yukle(zip_yolu, uzerine=False, koru=None):
+    """Paketi lessons/<ders>/ klasörüne kurar. Önce geçici klasöre açılır; yarıda kalırsa eski ders bozulmaz.
+    koru (yalnız sihirbazın Paketle'si verir): eski kurulumdaki bir dosyanın göreli yolu için doğru dönerse ve dosya
+    yeni pakette yoksa o dosya yeni kuruluma taşınır. Verilmezse (öğrencinin paket güncellemesi) davranış aynıdır."""
     with zipfile.ZipFile(zip_yolu) as z:
         ders, alinacak = paketi_incele(z)
         hedef = os.path.join(KOK, "lessons", ders)
@@ -130,7 +148,8 @@ def yukle(zip_yolu, uzerine=False):
             eski = None
             if os.path.exists(hedef):
                 # Öğrencinin bilgisayarında üretilen makale metinleri ve sesler korunur.
-                for ic in ("makale-metin", "audio", "videolar"):
+                # (koru verildiyse bu klasörler de dosya dosya, aşağıda taşınır: Paketle'nin kendi eski videosu kalmasın.)
+                for ic in ("makale-metin", "audio", "videolar") if not koru else ():
                     if os.path.isdir(os.path.join(hedef, ic)) and not os.path.exists(os.path.join(gecici, ic)):
                         shutil.move(os.path.join(hedef, ic), os.path.join(gecici, ic))
                 eski = hedef + ".eski"
@@ -138,6 +157,8 @@ def yukle(zip_yolu, uzerine=False):
                 os.replace(hedef, eski)
             os.replace(gecici, hedef)
             if eski:
+                if koru:  # taşıma yarıda kalırsa hata verilir ve kalan dosyalar <ders>.eski klasöründe durur
+                    _korunanlari_tasi(eski, hedef, koru)
                 shutil.rmtree(eski, ignore_errors=True)
         except BaseException:
             shutil.rmtree(gecici, ignore_errors=True)
@@ -181,7 +202,8 @@ def paket_olustur(klasor, cikis=None):
             for ad in sorted(dosyalar):
                 yol = os.path.join(kok, ad)
                 ic = os.path.relpath(yol, klasor).replace(os.sep, "/")
-                if any(ic.startswith(a) for a in atla) or "/ozel-" in "/" + ic or ad in (".DS_Store", "Thumbs.db"):
+                if any(ic.startswith(a) for a in atla) or "/ozel-" in "/" + ic \
+                        or ad in (".DS_Store", "Thumbs.db", URETILEN_DOSYASI):
                     continue
                 if ic in makaleden:
                     continue

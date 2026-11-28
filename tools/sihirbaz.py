@@ -1097,7 +1097,7 @@ def _zip_yaz(klasor, ust_ad, zip_yolu):
 def _elle_eklenenler(ders):
     """Kurulu derste (lessons/ozel-<ders>) sihirbazın üretmediği, elle eklenmiş oynatıcı dersi: ders.json ve onun
     kullandığı görseller (makaleden olanlar hariç; onları öğrenci kendi PDF'inden çıkarır). Döner: [(kaynak, göreli yol)].
-    Paketle bunları yeniden kurulan derse ve fakülte paketine taşır; yoksa yeniden kurulumda silinirlerdi."""
+    Paketle bunları fakülte paketine koyar. (Kurulu derste kalmaları ayrı kuraldır: bkz. _koruyucu.)"""
     import ders_paketi
     kurulu = os.path.join(ders_paketi.KOK, "lessons", "ozel-" + ders)
     dj = os.path.join(kurulu, "ders.json")
@@ -1127,10 +1127,45 @@ def _elle_eklenenleri_koy(liste, klasor):
         shutil.copy2(kaynak, hedef)
 
 
+def _klasordeki_dosyalar(klasor):
+    return {os.path.relpath(y, klasor).replace(os.sep, "/")
+            for y in glob.glob(os.path.join(glob.escape(klasor), "**", "*"), recursive=True) if os.path.isfile(y)}
+
+
+def _eski_usul_uretilen_mi(rel, t):
+    """Üretilenler listesi olmayan (4.1.2 ve öncesiyle kurulmuş) derste: sihirbazın ürettiği bilinen adlar."""
+    if rel in ("egitmen.json", "kaynaklar/kaynaklar.json", "terimler.json", "videolar/videolar.json"):
+        return True
+    if re.fullmatch(r"kaynak/sayfa-\d+\.txt", rel) or rel.startswith("vakalar/"):
+        return True
+    videolar = {os.path.basename(v.get("dosya") or "") for v in t.get("videolar", []) if v.get("tur") == "dosya"}
+    return rel.startswith("videolar/") and rel.split("/", 1)[1] in videolar
+
+
+def _koruyucu(ders, t, yeni_klasor):
+    """Paketle'nin kuralı: yalnız kendi ürettiği dosyaları yeniler ya da siler. Dönen işlev, kurulu dersteki bir
+    dosyanın (göreli yol) yeniden kurulumda yerinde kalıp kalmayacağını söyler: Paketle'nin daha önce üretmediği her
+    dosya kalır (ders.json, ders.js, kaynak dizini, vaka paketi, listede olmayan görseller, sesler, makale metinleri).
+    Tek ayrık makaleden kesilen görsellerdir: türetilmiş dosyalardır, kurulumdan sonra öğretmenin PDF'inden yeniden
+    çizilir; tanımı kalkmış bir şeklin dosyası derste kalıp başka bir pakete ya da arşive sızmasın."""
+    import ders_paketi
+    kurulu = os.path.join(ders_paketi.KOK, "lessons", "ozel-" + ders)
+    onceki = (_json_oku(os.path.join(kurulu, ders_paketi.URETILEN_DOSYASI), {}) or {}).get("dosyalar")
+    onceki = set(onceki) if isinstance(onceki, list) else None
+    makaleden = ders_paketi.makaleden_gorseller(kurulu) | ders_paketi.makaleden_gorseller(yeni_klasor)
+
+    def koru(rel):
+        if rel == ders_paketi.URETILEN_DOSYASI or rel in makaleden:
+            return False
+        return rel not in onceki if onceki is not None else not _eski_usul_uretilen_mi(rel, t)
+    return koru
+
+
 def paketle(ders, cikis=None, kur=True):
     """Dersi bu bilgisayara kurar (lessons/ozel-<ders>, bütün kademeler) ve açık + fakülte zip'lerini üretir.
-    Kurulu derste elle eklenmiş oynatıcı dersi (ders.json ve görselleri) varsa korunur: fakülte paketine ve yeniden
-    kurulan derse taşınır (açık pakete girmez)."""
+    Kurulu derste Paketle'nin üretmediği dosyalar (elle eklenenler) yeniden kurulumda yerinde kalır (bkz. _koruyucu);
+    Paketle ürettiği dosyaların listesini derse bırakır (ders_paketi.URETILEN_DOSYASI). Elle eklenmiş oynatıcı dersi
+    (ders.json ve listesindeki görseller) ayrıca fakülte paketine girer; açık pakete elle eklenen hiçbir şey girmez."""
     d = denetle(ders)
     if d["hatalar"]:
         raise ValueError("Paketlenemedi:\n- " + "\n- ".join(d["hatalar"]))
@@ -1155,14 +1190,18 @@ def paketle(ders, cikis=None, kur=True):
         if kur:
             yerel = os.path.join(gecici, "yerel")
             _ders_klasoru_yaz(t, yerel, KADEMELER, "ozel-" + ders)
-            _elle_eklenenleri_koy(elle, yerel)
+            import ders_paketi
+            koru = _koruyucu(ders, t, yerel)
+            uretilen = sorted(_klasordeki_dosyalar(yerel))
             yerel_zip = os.path.join(gecici, "yerel.zip")
             _zip_yaz(yerel, "ozel-" + ders, yerel_zip)
-            import ders_paketi
-            r = ders_paketi.yukle(yerel_zip, uzerine=True)
+            r = ders_paketi.yukle(yerel_zip, uzerine=True, koru=koru)
             sonuc["kuruldu"] = r["ders"]
-            if t.get("gorseller"):  # makaleden şekiller: öğretmenin bu bilgisayardaki PDF'lerinden hemen çizilir
-                mb.sekilleri_cikar(r["ders"])
+            _json_yaz(os.path.join(r["yer"], ders_paketi.URETILEN_DOSYASI),
+                      {"aciklama": "Bu dersin dosyalarından sihirbazın Paketle'sinin ürettikleri. Yeniden paketlemede "
+                                   "yalnız bunlar yenilenir ya da silinir; öteki dosyalara dokunulmaz.",
+                       "dosyalar": uretilen})
+            mb.sekilleri_cikar(r["ders"])  # makaleden şekiller: öğretmenin bu bilgisayardaki PDF'lerinden hemen çizilir
             import vaka_denetle
             for kart in sorted(glob.glob(os.path.join(ders_paketi.KOK, "lessons", r["ders"], "vakalar", "*.json"))):
                 h, _, _ = vaka_denetle.denetle(kart)

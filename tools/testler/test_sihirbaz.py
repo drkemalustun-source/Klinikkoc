@@ -424,6 +424,74 @@ class SihirbazTest(unittest.TestCase):
         with zipfile.ZipFile(r["paketler"]["acik"]["dosya"]) as z:
             self.assertNotIn("%s/ders.json" % d, z.namelist(), "açık pakete girmez")
 
+    def test_paketle_kendi_uretmedigi_dosyayi_silmez(self):
+        """B4 (Fable incelemesi): Paketle, kurulu derse elle eklenen yan dosyaları (ders.js, kaynak dizini, vaka paketi,
+        listede olmayan görsel) siliyordu. Kural: Paketle yalnız kendi ürettiği dosyaları yeniler ya da siler."""
+        d = self.taslak()
+        sh.not_ekle(d, docx_yap(NOT_DOCX), "not.docx", "fakulte")
+        sh.oge_kaydet(d, "hedefler", {"baslik": "Ayırt eder", "bloom": "cozumle", "sayfalar": [1]})
+        sh.oge_kaydet(d, "terimler", {"terim": "nekrotizan gingivitis"})
+        sh.paketle(d, cikis=self.cikis)
+        kurulu = os.path.join(self.kok, "lessons", "ozel-" + d)
+        elle = {"ders.json": json.dumps({"id": "ozel-" + d, "title": "Deneme", "sections": [], "assets": {
+                    "orman": {"src": "gorseller/orman.png"},
+                    "sekil": {"src": "gorseller/sekil.png", "makaleden": {"kaynak": "K1", "sayfa": 3}}}}),
+                "ders.js": "AT.registerLesson({});", "kaynak-dizini.json": "{}", "kaynak-dizini.js": "//", "vaka-paketi.json": "{}",
+                "vaka-paketi.js": "//", "gorseller/orman.png": "png", "gorseller/listede-yok.png": "png",
+                "gorseller/sekil.png": "makaleden kesilen", "notum.txt": "not", "audio/H1.mp3": "ses",
+                "videolar/elle.mp4": "video", "makale-metin/K1/sayfa-01.txt": "metin"}
+        for rel, icerik in elle.items():
+            yol = os.path.join(kurulu, *rel.split("/"))
+            os.makedirs(os.path.dirname(yol), exist_ok=True)
+            with open(yol, "w", encoding="utf-8") as f:
+                f.write(icerik)
+
+        def kalanlar():
+            return {rel for rel in elle if os.path.isfile(os.path.join(kurulu, *rel.split("/")))}
+
+        for tur in ("üretilen listesi varken", "üretilen listesi yokken (4.1.2 ile kurulmuş ders)"):
+            with self.subTest(tur):
+                if "yokken" in tur:
+                    os.remove(os.path.join(kurulu, ders_paketi.URETILEN_DOSYASI))
+                r = sh.paketle(d, cikis=self.cikis)
+                # Makaleden kesilen görsel türetilmiş dosyadır: korunmaz, öğretmenin PDF'inden yeniden çizilir.
+                self.assertEqual(sorted(set(elle) - kalanlar()), ["gorseller/sekil.png"])
+                with open(os.path.join(kurulu, "ders.js"), encoding="utf-8") as f:
+                    self.assertEqual(f.read(), elle["ders.js"], "elle eklenen dosyanın içeriği değişmez")
+                self.assertTrue(os.path.isfile(os.path.join(kurulu, "egitmen.json")))
+                with open(os.path.join(kurulu, ders_paketi.URETILEN_DOSYASI), encoding="utf-8") as f:
+                    uretilen = json.load(f)["dosyalar"]
+                self.assertIn("egitmen.json", uretilen)
+                self.assertIn("terimler.json", uretilen)
+                self.assertFalse(set(uretilen) & set(elle), "elle eklenen dosya üretilenler listesine girmez")
+                # Paketlerin içeriği değişmedi: fakülte paketine yalnız ders.json ve listedeki görseli, açık pakete hiçbiri.
+                with zipfile.ZipFile(r["paketler"]["fakulte"]["dosya"]) as z:
+                    fak = {a.split("/", 1)[1] for a in z.namelist()}
+                self.assertEqual(fak & set(elle), {"ders.json", "gorseller/orman.png"})
+                self.assertNotIn(ders_paketi.URETILEN_DOSYASI, fak)
+                with zipfile.ZipFile(r["paketler"]["acik"]["dosya"]) as z:
+                    acik = {a.split("/", 1)[1] for a in z.namelist()}
+                self.assertEqual(acik & (set(elle) | {ders_paketi.URETILEN_DOSYASI}), set(), "açık pakete elle eklenen girmez")
+        # Paketle'nin kendi ürettiği dosya taslaktan çıkınca kurulu dersten de çıkar (bayat dosya kalmaz).
+        self.assertTrue(os.path.isfile(os.path.join(kurulu, "terimler.json")))
+        sh.oge_sil(d, "terimler", "nekrotizan gingivitis")
+        sh.paketle(d, cikis=self.cikis)
+        self.assertFalse(os.path.exists(os.path.join(kurulu, "terimler.json")))
+        self.assertEqual(sorted(set(elle) - kalanlar()), ["gorseller/sekil.png"])
+        # Taslağa video eklenince videolar/ klasörü paketten de gelir: elle konan video yine yerinde kalır;
+        # taslaktan çıkarılan video (Paketle'nin ürettiği) kurulu dersten de çıkar.
+        v = sh.video_ekle(d, b"video", "Ders Videosu.mp4")
+        sh.paketle(d, cikis=self.cikis)
+        self.assertEqual(sorted(os.listdir(os.path.join(kurulu, "videolar"))), ["ders-videosu.mp4", "elle.mp4", "videolar.json"])
+        sh.oge_sil(d, "videolar", v["id"])
+        sh.paketle(d, cikis=self.cikis)
+        self.assertEqual(os.listdir(os.path.join(kurulu, "videolar")), ["elle.mp4"])
+        self.assertEqual(sorted(set(elle) - kalanlar()), ["gorseller/sekil.png"])
+        # Üretilenler listesi ve özel dersler, klasörden yapılan pakete girmez.
+        with zipfile.ZipFile(ders_paketi.paket_olustur(kurulu, os.path.join(self.tmp.name, "klasorden.zip"))) as z:
+            self.assertNotIn("ozel-%s/%s" % (d, ders_paketi.URETILEN_DOSYASI), z.namelist())
+
+
 class MakaleSekliAraci(unittest.TestCase):
     """B2 (Fable incelemesi): makale_sekli_ekle sihirbaz derslerinde (ozel-…) hata veriyor, şekil taslağa yazılmadığı
     için sonraki Paketle'de kayboluyordu. PDF çizimi taklit edilir (pypdfium2 gerekmez)."""
