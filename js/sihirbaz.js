@@ -511,7 +511,9 @@
   $('#yeniDugme').addEventListener('click', async () => {
     try {
       const t = await api('yeni', { ders: $('#yeniKimlik').value.trim(), baslik: $('#yeniBaslik').value.trim() });
-      ders = t.ders; $('#yeniKutu').hidden = true; adim = 1; await baslat();
+      ders = t.ders; $('#yeniKutu').hidden = true; adim = 1;
+      $('#genelMesaj').replaceChildren();  // önceki denemenin kimlik uyarısı kalmasın (28 Kasım 2026 raporu)
+      await baslat();
     } catch (e) { hata('#genelMesaj')(e); }
   });
   baslat();

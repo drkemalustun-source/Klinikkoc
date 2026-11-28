@@ -1090,8 +1090,11 @@
 
   async function isle() {
     if (calisan) return;
+    let sonTur = null;
     while (sira.length) {
+      hazirlaniyorGizle();
       calisan = sira.shift();
+      sonTur = calisan.tur;
       durumEl.textContent = calisan.tur === 'soru' ? 'Cevabınız bekleniyor' : 'Claude anlatıyor';
       let sonuc;
       try { sonuc = await uygula(calisan); } catch (e) { sonuc = { durum: 'hata', hata: e.message }; }
@@ -1105,8 +1108,10 @@
       const no = calisan.no;
       calisan = null;
       api('bitti', { no, sonuc, durum: durum() }).catch(() => {});
+      if (sonuc && sonuc.durum && sonuc.durum !== 'bitti') sonTur = null; // iptal, hata, söz: işaret gösterilmez
     }
     durumEl.textContent = hazirYazisi();
+    if (sonTur) hazirlaniyorKur(sonTur);
   }
 
   // ---------- Araya cevap ----------
@@ -1263,6 +1268,7 @@
   const isikEl = $('#claudeIsik');
   function dinlemeIsareti(var_) {
     claudeDinliyor = !!var_;
+    if (claudeDinliyor) hazirlaniyorGizle();
     isikEl.classList.toggle('acik', claudeDinliyor);
     isikEl.querySelector('span').textContent = claudeDinliyor ? 'Claude dinliyor' : 'Claude dinlemiyor';
     isikEl.title = claudeDinliyor ? 'Konuşursanız Claude hemen duyar.'
@@ -1342,6 +1348,32 @@
     toast('Kopyalandı. Claude sohbetine yapıştırıp gönderin (' + (mac ? 'Cmd+V' : 'Ctrl+V') + ').', 7000);
   });
 
+  // "Sıradaki bölüm hazırlanıyor" işareti (Kemal, 28 Kasım 2026). Canlı derste bir bölümün anlatımı bitince Claude
+  // sonrakini yazarken tahta susar; öğrenci program dondu sanmasın. Yalnız bir anlatım (adimlar) bitip sıra boşaldığında,
+  // HAZIRLANIYOR_SN sonra görünür; yeni komut gelince, soru açılınca, molada, duraklatılmışken ve Claude öğrenciyi
+  // dinlerken (sıra öğrencide) görünmez. Ders bittiyse sonsuza dek kalmasın diye HAZIRLANIYOR_EN_COK sonra kendiliğinden kalkar.
+  const HAZIRLANIYOR_SN = 3, HAZIRLANIYOR_EN_COK = 90;
+  const hazirlaniyorEl = $('#hazirlaniyor');
+  let hazirlaniyorT = null, hazirlaniyorBitis = null;
+  function hazirlaniyorGizle() {
+    clearTimeout(hazirlaniyorT); clearTimeout(hazirlaniyorBitis);
+    hazirlaniyorT = hazirlaniyorBitis = null;
+    if (hazirlaniyorEl) hazirlaniyorEl.hidden = true;
+  }
+  function hazirlaniyorUygun() {
+    return !calisan && !sira.length && !araCalisan && !araSira.length && qEl.hidden && !durak.aktif &&
+      !claudeDinliyor && !(AT.molada && AT.molada()) && !askidaki();
+  }
+  function hazirlaniyorKur(sonTur) {
+    hazirlaniyorGizle();
+    if (!hazirlaniyorEl || sonTur !== 'adimlar') return;
+    hazirlaniyorT = setTimeout(() => {
+      if (!hazirlaniyorUygun()) return;
+      hazirlaniyorEl.hidden = false;
+      hazirlaniyorBitis = setTimeout(hazirlaniyorGizle, HAZIRLANIYOR_EN_COK * 1000);
+    }, HAZIRLANIYOR_SN * 1000);
+  }
+
   function hazirYazisi() {
     return claudeDinliyor ? 'Claude dinliyor · mikrofona dokunup konuşabilirsiniz' : 'Hazır · Claude\'dan komut bekleniyor';
   }
@@ -1395,6 +1427,7 @@
         if (Array.isArray(j.bekleyen_konusma)) bekleyenGoster(j.bekleyen_konusma);
         for (const k of komutlar || []) {
           son = Math.max(son, k.no);
+          if (k.tur !== 'goruntu') hazirlaniyorGizle(); // yeni komut geldi: "hazırlanıyor" işareti kalkar
           if (k.tur === 'dur') durdur(k);
           else if (k.tur === 'goruntu') goruntuVer(k); // Claude tahtaya bakmak istiyor: sırayı beklemez
           else if (k.tur === 'sinav') {
@@ -1618,6 +1651,7 @@
   const molaEl = $('#mola');
   let molaBas = 0, molaT = null, molaDuraklatti = false;
   function molaVer() {
+    hazirlaniyorGizle();
     ayarMenu.hidden = true; ayarBtn.setAttribute('aria-expanded', 'false');
     if (!molaEl.hidden) return;
     molaDuraklatti = false;

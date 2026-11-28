@@ -255,6 +255,20 @@ class Ag:
             self.ulasildi = True   # site yanıt verdi (ör. 403, 404): internet var
             raise
 
+    def neden(self, hata):
+        """Bir bağlantı hatasının kullanıcıya söylenecek nedeni. Her hatayı "internet yok" saymamak için
+        (Kanıta dayalı diş hekimliği raporu, 28 Kasım 2026: internet varken 13 DOI "internet yok" dedi)."""
+        metin = "%s %s" % (type(hata).__name__, hata)
+        if "CERTIFICATE_VERIFY_FAILED" in metin or "SSLCertVerificationError" in metin:
+            ek = (" Mac'te Uygulamalar › Python 3.x klasöründeki 'Install Certificates' dosyasına çift tıklayıp yeniden deneyin."
+                  if sys.platform == "darwin" else " Bilgisayarın tarih ve saatini ve güvenlik yazılımını denetleyin.")
+            return "güvenli bağlantı (SSL sertifikası) doğrulanamadı." + ek
+        if isinstance(hata, urllib.error.HTTPError):
+            return "site yanıt verdi ama kayıt bulunamadı (HTTP %s)" % hata.code
+        if not self.ulasildi:
+            return "siteye ulaşılamadı (internet bağlantısı, ağ engeli ya da sitenin kendisi)"
+        return "bağlantı hatası (%s)" % type(hata).__name__
+
     def json(self, url):
         govde, _, _ = self.al(url, "application/json", 5 * 1024 * 1024)
         return json.loads(govde.decode("utf-8"))

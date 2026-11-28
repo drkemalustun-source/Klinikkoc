@@ -939,19 +939,22 @@
       const r = renkCoz(sh.color);
       const sinif = r && r.sinif ? r.sinif : 'chalk';
       const cls = 'shape ' + sinif + (sh.dashed ? ' dashed' : '') + (sh.fill ? ' filled' : '');
+      // pathLength:1 çizim animasyonu içindir; kesikli şekilde deseni çizginin tamamından uzun yapıp düz gösteriyordu
+      // (Kanıta dayalı diş hekimliği raporu, 28 Kasım 2026). Kesikli şekil zaten çizilmeden, solarak belirir.
+      const pl = sh.dashed ? null : 1;
       switch (sh.kind) {
         case 'line':
         case 'arrow':
           return svg('line', {
-            x1: sh.x1, y1: sh.y1, x2: sh.x2, y2: sh.y2, class: cls, pathLength: 1,
+            x1: sh.x1, y1: sh.y1, x2: sh.x2, y2: sh.y2, class: cls, pathLength: pl,
             'marker-end': sh.kind === 'arrow' ? 'url(#ok-ucu)' : null
           });
         case 'rect':
-          return svg('rect', { x: sh.x, y: sh.y, width: sh.w, height: sh.h, rx: sh.r || 0, class: cls, pathLength: 1 });
+          return svg('rect', { x: sh.x, y: sh.y, width: sh.w, height: sh.h, rx: sh.r || 0, class: cls, pathLength: pl });
         case 'ellipse':
-          return svg('ellipse', { cx: sh.cx, cy: sh.cy, rx: sh.rx, ry: sh.ry || sh.rx, class: cls, pathLength: 1 });
+          return svg('ellipse', { cx: sh.cx, cy: sh.cy, rx: sh.rx, ry: sh.ry || sh.rx, class: cls, pathLength: pl });
         case 'path':
-          return svg('path', { d: sh.d, class: cls, pathLength: 1 });
+          return svg('path', { d: sh.d, class: cls, pathLength: pl });
         case 'text': {
           const t = svg('text', { x: sh.x, y: sh.y, class: 'shape-text ' + sinif, 'text-anchor': sh.anchor || 'middle', 'font-size': sh.size || 5 });
           t.textContent = sh.text;

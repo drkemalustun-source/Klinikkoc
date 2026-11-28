@@ -377,6 +377,35 @@ class SihirbazTest(unittest.TestCase):
         self.assertFalse([u for u in r["uyarilar"] if u.startswith("Vaka ") and "onay" not in u], r["uyarilar"])
         self.assertTrue(sh.taslak_oku(d)["son_paket"]["tarih"])
 
+    def test_paketle_elle_eklenen_ders_jsonu_korur(self):
+        """Kanıta dayalı diş hekimliği raporu (28 Kasım 2026): Paketle, kurulu derse elle eklenen ders.json'ı siliyordu."""
+        d = self.taslak()
+        sh.kart_guncelle(d, {"aciklama_ogrenci": "Kısa açıklama"})
+        sh.not_ekle(d, docx_yap(NOT_DOCX), "not.docx", "fakulte")
+        sh.oge_kaydet(d, "hedefler", {"baslik": "Ayırt eder", "bloom": "cozumle", "sayfalar": [1]})
+        sh.paketle(d, cikis=self.cikis)
+        kurulu = os.path.join(self.kok, "lessons", "ozel-" + d)
+        os.makedirs(os.path.join(kurulu, "gorseller"), exist_ok=True)
+        with open(os.path.join(kurulu, "gorseller", "orman.png"), "wb") as f:
+            f.write(b"png")
+        ders_json = {"id": "ozel-" + d, "title": "Deneme", "assets": {
+            "orman": {"src": "gorseller/orman.png"},
+            "sekil": {"src": "gorseller/sekil.png", "makaleden": {"kaynak": "K1", "sayfa": 3}},
+            "kacak": {"src": "../disari.png"}}, "sections": []}
+        with open(os.path.join(kurulu, "ders.json"), "w", encoding="utf-8") as f:
+            json.dump(ders_json, f)
+        r = sh.paketle(d, cikis=self.cikis)
+        self.assertEqual(sorted(r["korunan"]), ["ders.json", "gorseller/orman.png"])
+        self.assertTrue(os.path.isfile(os.path.join(kurulu, "ders.json")), "yeniden kurulumda ders.json kalmalı")
+        self.assertTrue(os.path.isfile(os.path.join(kurulu, "gorseller", "orman.png")))
+        self.assertTrue(os.path.isfile(os.path.join(kurulu, "egitmen.json")))
+        with zipfile.ZipFile(r["paketler"]["fakulte"]["dosya"]) as z:
+            adlar = z.namelist()
+        self.assertIn("ozel-%s/ders.json" % d, adlar)
+        self.assertIn("ozel-%s/gorseller/orman.png" % d, adlar)
+        with zipfile.ZipFile(r["paketler"]["acik"]["dosya"]) as z:
+            self.assertNotIn("%s/ders.json" % d, z.namelist(), "açık pakete girmez")
+
 
 if __name__ == "__main__":
     unittest.main()

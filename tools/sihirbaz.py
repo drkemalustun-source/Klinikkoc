@@ -403,7 +403,8 @@ def kunye_getir(doi, ag=None):
         cr = ag.json("https://api.crossref.org/works/" + q)
         k.update(crossref_cevir(cr.get("message") or {}, doi))
     except Exception as e:
-        k["uyari"] = "Künye alınamadı (%s)." % ("internet yok" if not ag.ulasildi else "DOI bulunamadı")
+        k["uyari"] = "Künye alınamadı: %s" % (ag.neden(e) if hasattr(ag, "neden") else
+                                               ("internet yok" if not ag.ulasildi else "DOI bulunamadı"))
         k["_hata"] = str(e)[:200]
     try:
         w = ag.json("https://api.openalex.org/works/doi:" + q)
@@ -1081,8 +1082,43 @@ def _zip_yaz(klasor, ust_ad, zip_yolu):
                 z.write(yol, "%s/%s" % (ust_ad, os.path.relpath(yol, klasor).replace(os.sep, "/")))
 
 
+def _elle_eklenenler(ders):
+    """Kurulu derste (lessons/ozel-<ders>) sihirbazın üretmediği, elle eklenmiş oynatıcı dersi: ders.json ve onun
+    kullandığı görseller (makaleden olanlar hariç; onları öğrenci kendi PDF'inden çıkarır). Döner: [(kaynak, göreli yol)].
+    Paketle bunları yeniden kurulan derse ve fakülte paketine taşır; yoksa yeniden kurulumda silinirlerdi."""
+    import ders_paketi
+    kurulu = os.path.join(ders_paketi.KOK, "lessons", "ozel-" + ders)
+    dj = os.path.join(kurulu, "ders.json")
+    if not os.path.isfile(dj):
+        return []
+    out = [(dj, "ders.json")]
+    g = (_json_oku(dj, {}) or {}).get("assets") or {}
+    for v in g.values():
+        src = v.get("src") if isinstance(v, dict) else None
+        if not src or (isinstance(v, dict) and v.get("makaleden")):
+            continue
+        rel = os.path.normpath(src)
+        if rel.startswith("..") or os.path.isabs(rel):
+            continue
+        yol = os.path.join(kurulu, rel)
+        if os.path.isfile(yol):
+            out.append((yol, rel))
+    return out
+
+
+def _elle_eklenenleri_koy(liste, klasor):
+    for kaynak, rel in liste:
+        hedef = os.path.join(klasor, rel)
+        if os.path.exists(hedef):  # sihirbazın ürettiği dosyanın üstüne yazılmaz
+            continue
+        os.makedirs(os.path.dirname(hedef), exist_ok=True)
+        shutil.copy2(kaynak, hedef)
+
+
 def paketle(ders, cikis=None, kur=True):
-    """Dersi bu bilgisayara kurar (lessons/ozel-<ders>, bütün kademeler) ve açık + fakülte zip'lerini üretir."""
+    """Dersi bu bilgisayara kurar (lessons/ozel-<ders>, bütün kademeler) ve açık + fakülte zip'lerini üretir.
+    Kurulu derste elle eklenmiş oynatıcı dersi (ders.json ve görselleri) varsa korunur: fakülte paketine ve yeniden
+    kurulan derse taşınır (açık pakete girmez)."""
     d = denetle(ders)
     if d["hatalar"]:
         raise ValueError("Paketlenemedi:\n- " + "\n- ".join(d["hatalar"]))
@@ -1091,10 +1127,15 @@ def paketle(ders, cikis=None, kur=True):
     os.makedirs(cikis, exist_ok=True)
     gecici = tempfile.mkdtemp()
     sonuc = {"uyarilar": d["uyarilar"], "paketler": {}}
+    elle = _elle_eklenenler(ders)
+    if elle:
+        sonuc["korunan"] = [rel.replace(os.sep, "/") for _, rel in elle]
     try:
         for ad, kademeler, ust in (("acik", ("acik",), ders), ("fakulte", ("acik", "fakulte"), "ozel-" + ders)):
             klasor = os.path.join(gecici, ad)
             _ders_klasoru_yaz(t, klasor, kademeler, ust)
+            if ad == "fakulte":
+                _elle_eklenenleri_koy(elle, klasor)
             zip_yolu = os.path.join(cikis, "%s-%s.zip" % (ders, ad))
             _zip_yaz(klasor, ust, zip_yolu)
             sonuc["paketler"][ad] = {"dosya": zip_yolu, "boyut_kb": round(os.path.getsize(zip_yolu) / 1024, 1),
@@ -1102,6 +1143,7 @@ def paketle(ders, cikis=None, kur=True):
         if kur:
             yerel = os.path.join(gecici, "yerel")
             _ders_klasoru_yaz(t, yerel, KADEMELER, "ozel-" + ders)
+            _elle_eklenenleri_koy(elle, yerel)
             yerel_zip = os.path.join(gecici, "yerel.zip")
             _zip_yaz(yerel, "ozel-" + ders, yerel_zip)
             import ders_paketi

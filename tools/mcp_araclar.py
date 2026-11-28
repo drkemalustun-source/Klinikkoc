@@ -91,7 +91,7 @@ KOMUT_SEMASI = {
                    "draw{title?,viewBox?='0 0 160 90',shapes[{kind:line|arrow|rect|ellipse|path|text, ...}]} "
                    "(şekil alanları, koordinatlar viewBox biriminde (160×90, sol üst 0,0): line ve arrow{x1,y1,x2,y2} "
                    "(arrow ucu x2,y2'dedir) | rect{x,y,w,h,r?} | ellipse{cx,cy,rx,ry?} | path{d} (SVG yol: M,L,Q,C,Z) | "
-                   "text{x,y,text,size?=5,anchor?:start|middle|end}; hepsinde isteğe bağlı id, color, fill, opacity, stroke, "
+                   "text{x,y,text,size?=5,anchor?:start|middle|end; varsayılan middle (yazı x'e ortalanır), soldan hizalı yazıda anchor:start}; hepsinde isteğe bağlı id, color, fill, opacity, stroke, "
                    "width, dashed. Bunların dışındaki alanlar yok sayılır ve sonuçta cizim_uyarilari olarak döner. "
                    "Şekil renkleri: color = çizgi/yazı rengi, fill = true | renk, opacity = dolgu saydamlığı 0–1, "
                    "stroke = çizgi rengi ya da 'none', width = çizgi kalınlığı. Renk: tahta adları chalk|accent|ok|warn|info|muted, "
@@ -704,7 +704,12 @@ ARACLAR = [
                        "metinlerinde geçen {1}, {2} işaretleri ve komutlardaki cue alanı oynatıcı içindir: tahta {n}'yi sesli "
                        "okumaz, cue'yu yok sayar ve bir adımın bütün komutlarını adımın başında çizer. Bir görselin belirli bir "
                        "cümlede gelmesini istiyorsan onu ayrı bir adıma koy. Diş, dişeti, kemik, implant, papil ya da kontur "
-                       "çizeceksen önce hazır şablonu (draw template) kullan; serbest çizimi yalnız uyan şablon yoksa yap.",
+                       "çizeceksen önce hazır şablonu (draw template) kullan; serbest çizimi yalnız uyan şablon yoksa yap. "
+                       "SIRA: bekle:false ile gönderilen tahta çağrıları sıraya girer ve önceki anlatım bitince sırayla "
+                       "oynar; uzun derste sonraki bölümü önceki anlatılırken bekle:false ile gönder (tahta susmaz), sonra "
+                       "son komutun numarasını bekle(no) ile bekle. YERLEŞİM: bir adımda çizimle birlikte başka bir blok "
+                       "(text, bullets, term...) varsa tahta iki sütuna geçer ve çizim yarı genişliğe küçülür; çizim büyük "
+                       "kalsın istiyorsan kısa notu çizimin içine text şekli olarak koy ya da ayrı adımda gönder.",
         "inputSchema": {"type": "object", "properties": {
             "ders": {"type": "string", "description": "image komutu kullanılacaksa görsellerin alınacağı ders"},
             "adimlar": {"type": "array", "minItems": 1, "maxItems": 12, "items": {
