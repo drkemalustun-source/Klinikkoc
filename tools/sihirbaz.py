@@ -45,7 +45,9 @@ import zipfile
 from xml.etree import ElementTree as ET
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import anlatim_kaydi  # noqa: E402
 import depo_json  # noqa: E402
+import komut_denetle  # noqa: E402
 import makale_bulucu as mb  # noqa: E402
 import ortak  # noqa: E402
 import veri_yeri  # noqa: E402
@@ -197,6 +199,10 @@ LISTELER = {"dikkat", "yanilgilar", "sorular", "hedefler", "terimler", "kaynakla
 # onemli:   dersin önemli noktaları            {id, metin, hedef?}
 # cizimler: tahtada kullanılacak hazır çizimler {id, baslik, sablon, varyant, bitis?, sure_sn?, tarif?, hedef?}
 #           "bitis" doluysa canlandırmadır: çizim "varyant" durumundan "bitis" durumuna akar (animasyon tarifi = tarif).
+#           tur (4.1.3): sablon (varsayılan; yukarıdaki) | serbest | kavram. Serbest ve kavramsal çizim tam bir draw
+#           komutu taşır: {id, baslik, tur, komut: {type: "draw", ...}, tarif?, hedef?, onay?}. Öğretmen sihirbazda
+#           önizleyip onaylamadan (cizim_onayla) pakete girmez; komut değişirse onay düşer.
+CIZIM_TURLERI = ("sablon", "serbest", "kavram")
 # videolar: {id, tur: youtube|dosya, adres (YouTube) | dosya (ad), baslik, baslangic?, bitis? (sn), hedef?, kademe}
 YOUTUBE_KALIBI = re.compile(r"(?:youtu\.be/|youtube(?:-nocookie)?\.com/(?:watch\?(?:.*&)?v=|embed/|shorts/|live/))([A-Za-z0-9_-]{11})")
 VIDEO_UZANTILARI = (".mp4", ".m4v", ".webm", ".ogv", ".mov")
@@ -247,6 +253,20 @@ def oge_kaydet(ders, liste_adi, oge):
                 oge["dogru"] = None
             if oge["dogru"] is not None and not 0 <= oge["dogru"] < len(oge["secenekler"]):
                 raise ValueError("Doğru seçenek listede yok.")
+    if liste_adi == "cizimler":
+        onceki = next((x for x in lst if x.get("id") == oge.get("id")), None) if oge.get("id") else None
+        tur = oge.get("tur") or (onceki or {}).get("tur") or "sablon"
+        if tur not in CIZIM_TURLERI:
+            raise ValueError("Çizim türü sablon, serbest ya da kavram olmalı.")
+        if tur != "sablon":
+            komut = oge.get("komut", (onceki or {}).get("komut"))
+            sorun = cizim_komutu_sorunlari(tur, komut)
+            if sorun and sorun[0][0] == "hata":
+                raise ValueError(sorun[0][1])
+            oge["tur"] = tur
+            oge["uyarilar"] = [m for _, m in sorun]
+            if onceki is not None and "komut" in oge and oge["komut"] != onceki.get("komut"):
+                onceki.pop("onay", None)  # çizim değişti: öğretmen yeniden önizleyip onaylar
     if liste_adi == "cizimler" and "sure_sn" in oge:
         try:
             oge["sure_sn"] = max(1, min(20, int(float(oge["sure_sn"]))))
@@ -269,6 +289,65 @@ def oge_kaydet(ders, liste_adi, oge):
     else:
         lst.append(oge)
     return taslak_yaz(ders, t)
+
+
+# ---------- Serbest ve kavramsal çizimler (öğretmen onayıyla) ----------
+def _sablon_adlari():
+    return set(_json_oku(os.path.join(KOK, "tools", "sablonlar.json"), {}) or {})
+
+
+def _sablon_adi_uyarisi(c, yer):
+    ad = c.get("template")
+    if ad and _sablon_adlari() and ad not in _sablon_adlari():
+        return ["%s: '%s' adında bir şablon yok" % (yer, ad)]
+    return []
+
+
+def cizim_komutu_sorunlari(tur, komut):
+    """Serbest ya da kavramsal çizimin komutu için [("hata" | "uyari", ileti)]. hata: çizim saklanamaz.
+    uyari: komut sözlüğünün uyarısı (çizim istenen gibi görünmeyebilir); uyarısı olan çizim onaylanamaz."""
+    if not isinstance(komut, dict) or komut.get("type") != "draw":
+        return [("hata", "Serbest ya da kavramsal çizim tam bir draw komutu taşımalı: komut: {type: 'draw', ...}.")]
+    sekiller = komut.get("shapes")
+    if tur == "serbest":
+        if komut.get("template"):
+            return [("hata", "Serbest çizimde şablon (template) olmaz; hazır şablon için çizim türünü 'sablon' seçin.")]
+        if not isinstance(sekiller, list) or not sekiller:
+            return [("hata", "Serbest çizimde en az bir şekil (shapes) olmalı.")]
+    if tur == "kavram" and not komut.get("template"):
+        return [("hata", "Kavramsal çizim bir şablon adı (template) taşımalı.")]
+    d = anlatim_kaydi.bolum_denetle([{"id": "cizim", "board": [komut]}], sablon_uyarilari=_sablon_adi_uyarisi)
+    if d["hatalar"]:
+        return [("hata", d["hatalar"][0].replace("Adım cizim: ", ""))]
+    return [("uyari", u.replace("adım 1, ", "").replace("adım 1: ", "")) for u in d["uyarilar"]]
+
+
+def cizim_onayli(c):
+    """Çizim pakete girebilir mi? Şablon çizimi her zaman (şablonu seçiliyse); serbest ve kavramsal çizim yalnız
+    öğretmen önizleyip onayladıysa."""
+    if (c.get("tur") or "sablon") == "sablon":
+        return bool(c.get("sablon"))
+    return bool(c.get("onay")) and isinstance(c.get("komut"), dict)
+
+
+@_tek_yazar
+def cizim_onayla(ders, cid):
+    """Öğretmen serbest ya da kavramsal çizimi sihirbazda önizledi ve onayladı. Komut sözlüğünün uyarısı olan çizim
+    onaylanmaz (çizim eksik görünür; Claude'dan düzeltmesi istenir)."""
+    t = taslak_oku(ders)
+    c = next((x for x in t.get("cizimler", []) if x.get("id") == cid), None)
+    if not c:
+        raise ValueError("Çizim bulunamadı: %s" % cid)
+    tur = c.get("tur") or "sablon"
+    if tur == "sablon":
+        raise ValueError("Şablon çizimleri onay gerektirmez.")
+    sorun = cizim_komutu_sorunlari(tur, c.get("komut"))
+    if sorun:
+        raise ValueError("Çizim denetimden geçmedi, onaylanamaz: " + "; ".join(m for _, m in sorun[:3]))
+    c["uyarilar"] = []
+    c["onay"] = {"tarih": time.strftime("%Y-%m-%d %H:%M")}
+    taslak_yaz(ders, t)
+    return c
 
 
 def youtube_kimligi(adres):
@@ -835,6 +914,7 @@ def kural_onerileri(ders):
     return oneri_yaz(ders, {"hedefler": hedefler, "terimler": terimler[:40], "sorular": sorular}, kim="kural")
 
 
+CIZIM_TUR_ADI = {"sablon": "şablon", "serbest": "serbest çizim", "kavram": "kavramsal çizim"}
 ONERI_TURLERI = ("hedefler", "terimler", "sorular", "yanilgilar", "onemli", "cizimler")
 # Onay bilgisi taşıyan alanlar: yalnız öğretmenin sihirbazdaki onayıyla yazılır; öneriyle ya da araçla gelirse atılır.
 ONAY_ALANLARI = ("onay", "onayla", "onay_bekliyor", "ekleyen", "onerilen_kademe")
@@ -875,6 +955,8 @@ def oneri_yaz(ders, oneriler, kim="claude"):
                     x["bloom"] = bloom_oner(x.get("bloom"))
             for a in ("oneri_id", "kim") + ONAY_ALANLARI:  # onayı yalnız öğretmen verir; öneriyle gelemez
                 x.pop(a, None)
+            if tur == "cizimler" and x.get("tur") in ("serbest", "kavram"):
+                x["uyarilar"] = [m for _, m in cizim_komutu_sorunlari(x["tur"], x.get("komut"))]
             if _oneri_ozu(x) in var:
                 continue
             var.add(_oneri_ozu(x))
@@ -976,8 +1058,77 @@ ONERI_TALIMAT = """Öğretmen için ÖNERİ yaz; karar öğretmenindir. sihirbaz
   "dis", varyant "saglikli"). Bir değişimi göstermek gerekiyorsa canlandırma öner: "bitis" alanına varılacak durumu yaz
   (ör. varyant "saglikli", bitis "periodontitis", sure_sn 3); tarif = çizim akarken söylenecek bir-iki cümle
   (animasyon tarifi). Konuya uyan şablon yoksa önerme. Her hedefe en çok bir-iki çizim.
+- cizimler (serbest çizim): uyan hazır şablon yoksa ve konu çizimle daha iyi anlaşılacaksa serbest çizim önerebilirsin:
+  {baslik, tur: "serbest", komut: {type: "draw", shapes: [...]}, tarif, hedef_baslik, gerekce}. komut, tahta aracındaki
+  draw komutunun aynısıdır (şablonsuz). Görsel sırası: önce makalenin kendi şekli, yoksa hazır anatomik şablon, o da yoksa
+  serbest çizim. Kaynakta olmayan ölçü (mm) yazma. Serbest çizim, öğretmen sihirbazda önizleyip onaylamadan pakete girmez.
 Öğretmenin "dikkat edilecekler" listesine uy. Makale sonuçlarını kesinleştirme; araştırma ayrıntısı verme.
 Bitince öğretmene önerilerin sihirbaz sayfasında onay beklediğini söyle."""
+
+
+# ---------- Üretilmiş içeriğin denetimi (kaydedilmiş anlatım bölümü, serbest çizim) ----------
+# Hangi kademedeki içerik nereye gider: açık her pakete, fakülte yalnız fakülte paketine, "Hiç paylaşılmaz" yalnız bu
+# bilgisayardaki derse. Onay bekleyen not hiçbir yere gitmez.
+_ERISIM = {"acik": {"acik", "fakulte", "yerel"}, "fakulte": {"fakulte", "yerel"}, "paylasilmaz": {"yerel"}}
+_DIZILER = {}  # dosya yolu -> (değişme zamanı, boyut, sözcük dizileri): denetle sık çağrılır, kaynaklar bir kez okunur
+
+
+def _not_erisimi(n):
+    return set() if n.get("onay_bekliyor") else _ERISIM.get(n.get("kademe"), set())
+
+
+def _dosya_dizileri(yol, metin_al):
+    try:
+        st = os.stat(yol)
+    except OSError:
+        return set()
+    onbellek = _DIZILER.get(yol)
+    if not onbellek or onbellek[:2] != (st.st_mtime_ns, st.st_size):
+        if len(_DIZILER) > 400:
+            _DIZILER.clear()
+        _DIZILER[yol] = onbellek = (st.st_mtime_ns, st.st_size, anlatim_kaydi.dizi_kumesi(metin_al(yol)))
+    return onbellek[2]
+
+
+def _metin_dosyasi(yol):
+    with open(yol, encoding="utf-8", errors="replace") as f:
+        return f.read()
+
+
+def icerik_sorunlari(t, metin, kademe, ne):
+    """Öğretmenin onayladığı üretilmiş içerik (ne: "Bölüm B1" gibi adı) pakete girmeden önce: paketlemeyi DURDURAN
+    sorunlar. (1) Metin yayımlanmış bir makaleye benziyor mu (not eklerkenki yayın izi denetimi)? (2) Kendisinden daha
+    kapalı bir nottan (ör. "Hiç paylaşılmaz") uzun bir parçayı aynen içeriyor mu? (3) Bu bilgisayardaki makale
+    metinlerinden uzun bir parçayı aynen içeriyor mu? "Hiç paylaşılmaz" içerik bu bilgisayardan çıkmadığı için
+    denetlenmez."""
+    erisim = _ERISIM.get(kademe, _ERISIM["acik"])
+    if erisim == {"yerel"} or not (metin or "").strip():
+        return []
+    out = []
+    izler = yayin_izi([{"baslik": "", "metin": metin}], ilk=10 ** 9)
+    if len(izler) >= 2:
+        out.append("%s yayımlanmış bir makalenin metnine benziyor (%s). Makalenin metni pakete giremez: metni kendi "
+                   "sözlerinizle düzeltin ya da paylaşımını 'Hiç paylaşılmaz' yapın." % (ne, ", ".join(izler)))
+    for n in t.get("notlar", []):
+        if erisim <= _not_erisimi(n):
+            continue  # not, bu içeriğin gittiği her yere zaten gidiyor
+        yol = os.path.join(dosya_klasoru(t["ders"]), "notlar", n["id"], "bolumler.json")
+        parca = anlatim_kaydi.ortak_parca(metin, _dosya_dizileri(yol, lambda y: " \n".join(
+            "%s\n%s" % (b.get("baslik", ""), b.get("metin", "")) for b in (_json_oku(y, []) or []))))
+        if parca:
+            neden = "onayınızı bekleyen" if n.get("onay_bekliyor") else "'%s' kademesindeki" % KADEME_ADI.get(n.get("kademe"), "?")
+            out.append("%s, %s \"%s\" notundan uzun bir parçayı aynen içeriyor (\"%s…\"). O not bu pakete girmediği "
+                       "için metni de giremez: metni düzeltin ya da paylaşım kademesini notunkiyle aynı yapın."
+                       % (ne, neden, n.get("ad"), parca))
+    import ders_paketi
+    for yol in sorted(glob.glob(os.path.join(glob.escape(os.path.join(ders_paketi.KOK, "lessons", ortak.ozel_kimlik(t["ders"]),
+                                                                      "makale-metin")), "*", "sayfa-*.txt"))):
+        parca = anlatim_kaydi.ortak_parca(metin, _dosya_dizileri(yol, _metin_dosyasi))
+        if parca:
+            out.append("%s, makalenin metninden (%s) uzun bir parçayı aynen içeriyor (\"%s…\"). Makale metni pakete "
+                       "giremez: metni kendi sözlerinizle düzeltin." % (ne, os.path.basename(os.path.dirname(yol)), parca))
+            break
+    return out
 
 
 # ---------- Denetim ve paketleme ----------
@@ -1022,8 +1173,17 @@ def denetle(ders):
         if s.get("tur") != "secmeli" and s.get("secenekler") and s.get("dogru") is None:
             uyarilar.append("Soru %s: yedek seçenekleri var ama doğrusu işaretli değil." % s.get("id"))
     for c in t.get("cizimler", []):
-        if not c.get("sablon"):
-            hatalar.append("Çizim %s için şablon seçilmemiş." % c.get("id"))
+        tur = c.get("tur") or "sablon"
+        if tur == "sablon":
+            if not c.get("sablon"):
+                hatalar.append("Çizim %s için şablon seçilmemiş." % c.get("id"))
+        elif cizim_onayli(c):
+            hatalar += icerik_sorunlari(t, anlatim_kaydi.bolum_metni([{"board": [c.get("komut")]}]) + " " +
+                                        str(c.get("baslik") or "") + " " + str(c.get("tarif") or ""), "acik",
+                                        "Çizim %s" % c.get("id"))
+        else:
+            uyarilar.append("Çizim %s (%s): onayınızı bekliyor. Önizleyip onaylamadığınız serbest çizim pakete girmez."
+                            % (c.get("id"), c.get("baslik") or CIZIM_TUR_ADI.get(tur, tur)))
     for v in t.get("videolar", []):
         if v.get("tur") == "dosya":
             if not os.path.isfile(os.path.join(dosya_klasoru(ders), "videolar", os.path.basename(v.get("dosya") or "-"))):
@@ -1112,10 +1272,19 @@ def _ders_klasoru_yaz(t, hedef, kademeler, ders_adi):
               for n in t.get("onemli", []) if n.get("metin")]
     if onemli:
         eg["onemliNoktalar"] = onemli
-    cizimler = [{k: c[k] for k in ("id", "baslik", "sablon", "varyant", "bitis", "sure_sn", "tarif", "hedef") if c.get(k)}
-                for c in t.get("cizimler", []) if c.get("sablon")]
+    cizimler = []
+    for c in t.get("cizimler", []):
+        if (c.get("tur") or "sablon") == "sablon":
+            if c.get("sablon"):
+                cizimler.append({k: c[k] for k in ("id", "baslik", "sablon", "varyant", "bitis", "sure_sn", "tarif", "hedef")
+                                 if c.get(k)})
+        elif cizim_onayli(c):  # serbest / kavramsal: yalnız öğretmenin onayladığı
+            cizimler.append({k: c[k] for k in ("id", "baslik", "tur", "komut", "tarif", "hedef") if c.get(k)})
     if cizimler:
         eg["cizimler"] = cizimler
+        gereken = komut_denetle.gereken_surum([c["komut"] for c in cizimler if c.get("komut")])
+        if gereken:
+            eg["gereken_surum"] = gereken
     videolar, dosya_bilgisi = {}, {}
     for v in t.get("videolar", []):
         if v.get("kademe", "acik" if v.get("tur") != "dosya" else "fakulte") not in kademeler:

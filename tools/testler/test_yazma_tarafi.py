@@ -259,5 +259,130 @@ class SunucudaNotOnayi(Temel):
         self.assertEqual((kod, y["kademe"], y.get("onay_bekliyor")), (200, "fakulte", None))
 
 
+SERBEST = {"type": "draw", "title": "Cep oluşumu", "shapes": [
+    {"kind": "rect", "x": 10, "y": 10, "w": 60, "h": 30, "id": "kemik"},
+    {"kind": "text", "x": 14, "y": 28, "text": "Alveol kemiği"}]}
+
+
+class SerbestCizim(Temel):
+    """4d: çizim öğesinin türü (sablon | serbest | kavram). Serbest çizim öğretmen onayıyla pakete girer."""
+
+    def egitmen_json(self, paket="fakulte", ders="akut"):
+        ad = ("ozel-%s" % ders if paket == "fakulte" else ders) + "/egitmen.json"
+        return json.loads(self.paket_dosyalari(ders)[paket][ad])
+
+    def test_sablon_cizimi_eskisi_gibi(self):
+        d = self.taslak()
+        t = sh.oge_kaydet(d, "cizimler", {"sablon": "dis", "varyant": "saglikli", "baslik": "Diş"})
+        self.assertNotIn("tur", t["cizimler"][0], "şablon çizimine yeni alan eklenmez")
+        sh.oge_kaydet(d, "cizimler", {"baslik": "Şablonsuz"})
+        self.assertTrue(any("şablon seçilmemiş" in h for h in sh.denetle(d)["hatalar"]))
+        sh.oge_sil(d, "cizimler", "C2")
+        sh.paketle(d, cikis=self.cikis)
+        eg = self.egitmen_json()
+        self.assertEqual(eg["cizimler"], [{"id": "C1", "baslik": "Diş", "sablon": "dis", "varyant": "saglikli"}])
+        self.assertNotIn("gereken_surum", eg)
+
+    def test_serbest_cizim_onaysiz_pakete_girmez(self):
+        d = self.taslak()
+        t = sh.oge_kaydet(d, "cizimler", {"tur": "serbest", "baslik": "Cep oluşumu", "komut": SERBEST})
+        c = t["cizimler"][0]
+        self.assertEqual((c["tur"], c["uyarilar"], c.get("onay")), ("serbest", [], None))
+        den = sh.denetle(d)
+        self.assertFalse(any("şablon seçilmemiş" in h for h in den["hatalar"]), "şablon hatası yalnız şablon türünde")
+        self.assertTrue(any("C1" in u and "onayınızı bekliyor" in u for u in den["uyarilar"]))
+        sh.paketle(d, cikis=self.cikis)
+        for paket in ("acik", "fakulte"):
+            self.assertNotIn("cizimler", self.egitmen_json(paket))
+        ham = json.dumps(self.paket_dosyalari(), default=lambda b: b.decode("utf-8", "replace"), ensure_ascii=False)
+        self.assertNotIn("Alveol kemiği", ham)
+
+    def test_onaylaninca_komutuyla_girer(self):
+        d = self.taslak()
+        sh.oge_kaydet(d, "cizimler", {"tur": "serbest", "baslik": "Cep oluşumu", "komut": SERBEST, "tarif": "Kemik kaybı.",
+                                      "hedef": "H1"})
+        c = sh.cizim_onayla(d, "C1")
+        self.assertIn("tarih", c["onay"])
+        sh.paketle(d, cikis=self.cikis)
+        for paket in ("acik", "fakulte"):
+            self.assertEqual(self.egitmen_json(paket)["cizimler"], [
+                {"id": "C1", "baslik": "Cep oluşumu", "tur": "serbest", "komut": SERBEST, "tarif": "Kemik kaybı.", "hedef": "H1"}])
+
+    def test_onay_baska_yoldan_verilemez_ve_degisince_duser(self):
+        d = self.taslak()
+        t = sh.oge_kaydet(d, "cizimler", {"tur": "serbest", "komut": SERBEST, "onay": {"tarih": "x"}, "onayla": True})
+        self.assertNotIn("onay", t["cizimler"][0], "oge_kaydet onay yazamaz")
+        o = sh.oneri_yaz(d, {"cizimler": [{"baslik": "Öneri", "tur": "serbest", "komut": SERBEST, "onay": {"tarih": "x"}}]})
+        t = sh.oneri_kabul(d, "cizimler", o["cizimler"][0]["oneri_id"], {"onay": {"tarih": "x"}})
+        self.assertEqual([(c["id"], c.get("onay")) for c in t["cizimler"]], [("C1", None), ("C2", None)],
+                         "öneriyi kabul etmek çizimi onaylamak değildir")
+        sh.cizim_onayla(d, "C2")
+        t = sh.oge_kaydet(d, "cizimler", {"id": "C2", "baslik": "Yeni ad"})
+        self.assertIn("onay", t["cizimler"][1], "yalnız adı değişti: onay kalır")
+        degisik = dict(SERBEST, shapes=SERBEST["shapes"] + [{"kind": "line", "x1": 0, "y1": 0, "x2": 5, "y2": 5}])
+        t = sh.oge_kaydet(d, "cizimler", {"id": "C2", "komut": degisik})
+        self.assertNotIn("onay", t["cizimler"][1], "çizim değişti: yeniden önizlenip onaylanır")
+
+    def test_denetimden_gecmeyen_cizim(self):
+        d = self.taslak()
+        for kotu in ({"tur": "serbest"}, {"tur": "serbest", "komut": {"type": "title", "text": "x"}},
+                     {"tur": "serbest", "komut": {"type": "draw", "shapes": []}},
+                     {"tur": "serbest", "komut": {"type": "draw", "template": "dis"}},
+                     {"tur": "kavram", "komut": SERBEST}, {"tur": "karalama", "komut": SERBEST},
+                     {"tur": "serbest", "komut": {"type": "draw", "shapes": [{"kind": "text", "x": 1, "y": 1,
+                                                                             "text": "data:image/png;base64,AAAA"}]}}):
+            with self.assertRaises(ValueError, msg=kotu):
+                sh.oge_kaydet(d, "cizimler", kotu)
+        self.assertEqual(sh.taslak_oku(d)["cizimler"], [])
+        # Komut sözlüğünün uyarısı olan çizim saklanır (öğretmen görür) ama onaylanamaz.
+        t = sh.oge_kaydet(d, "cizimler", {"tur": "serbest", "komut": {"type": "draw", "shapes": [{"kind": "ucgen", "x": 1}]}})
+        self.assertTrue(any("ucgen" in u for u in t["cizimler"][0]["uyarilar"]))
+        with self.assertRaises(ValueError):
+            sh.cizim_onayla(d, "C1")
+        with self.assertRaises(ValueError):
+            sh.cizim_onayla(d, "yok")
+
+    def test_kavramsal_cizim_sablonu_gelene_kadar_onaylanamaz(self):
+        """Kavramsal şablonlar (orman grafiği vb.) sonraki aşamanın işi: tür kabul edilir, bilinmeyen şablon onaylanmaz."""
+        d = self.taslak()
+        t = sh.oge_kaydet(d, "cizimler", {"tur": "kavram", "komut": {"type": "draw", "template": "orman-grafigi", "veri": {}}})
+        self.assertTrue(t["cizimler"][0]["uyarilar"])
+        with self.assertRaises(ValueError):
+            sh.cizim_onayla(d, "C1")
+
+    def test_yeni_sekil_kullanan_cizim_gereken_surumu_tasir(self):
+        d = self.taslak()
+        kutulu = {"type": "draw", "shapes": [{"kind": "kutu", "x": 10, "y": 10, "w": 60, "text": "Plak birikimi"}]}
+        sh.oge_kaydet(d, "cizimler", {"tur": "serbest", "komut": kutulu})
+        sh.cizim_onayla(d, "C1")
+        sh.paketle(d, cikis=self.cikis)
+        self.assertEqual(self.egitmen_json()["gereken_surum"], "4.1.3")
+
+    def test_serbest_cizim_paylasilmayan_notun_metnini_tasiyamaz(self):
+        d = self.taslak(notlu=False)
+        gizli = "Cep derinliği altı milimetreyi geçince ve kanama sürüyorsa cerrahi tedavi düşünülür derim."
+        sh.not_ekle(d, ("# Not\n\n" + gizli + " " + UZUN).encode("utf-8"), "gizli.md", "paylasilmaz")
+        sh.oge_kaydet(d, "kaynaklar", {"id": "K1", "kisa": "Herrera 2018", "doi": "10.1111/jcpe.12941"})
+        komut = {"type": "draw", "shapes": [{"kind": "text", "x": 1, "y": 1, "text": gizli}]}
+        sh.oge_kaydet(d, "cizimler", {"tur": "serbest", "komut": komut})
+        sh.cizim_onayla(d, "C1")
+        h = sh.denetle(d)["hatalar"]
+        self.assertTrue(any("Çizim C1" in x and "gizli.md" in x for x in h), h)
+        with self.assertRaises(ValueError):
+            sh.paketle(d, cikis=self.cikis)
+
+
+class SunucudaCizimOnayi(SunucudaNotOnayi):
+    def test_arac_sureci_cizimi_onaylayamaz(self):
+        d = self.taslak()
+        sh.oge_kaydet(d, "cizimler", {"tur": "serbest", "komut": SERBEST})
+        kod, _ = self.iste("cizim_onayla", {"ders": d, "id": "C1"}, arac=True)
+        self.assertEqual(kod, 403)
+        self.assertNotIn("onay", sh.taslak_oku(d)["cizimler"][0])
+        kod, t = self.iste("cizim_onayla", {"ders": d, "id": "C1"})
+        self.assertEqual(kod, 200)
+        self.assertIn("onay", t["cizimler"][0])
+
+
 if __name__ == "__main__":
     unittest.main()
