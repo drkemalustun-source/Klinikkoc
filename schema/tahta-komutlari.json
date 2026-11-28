@@ -1,0 +1,242 @@
+{
+  "baslik": "KlinikKoç tahta komut sözlüğü",
+  "aciklama": "Tahtanın (js/board.js) tanıdığı her komut ve her serbest çizim şekli: alanlar, türler, zorunlular, varsayılanlar. Tek kaynak budur: tools/komut_denetle.py bu dosyayla denetler; schema/ders.schema.json içindeki komut tanımı ve js/board.js bu dosyayla aynı kalmalıdır (tools/testler/test_komut_sozlugu.py). Şablon adları ve parçaları burada değil, tools/sablonlar.json dosyasındadır. tur: metin | sayi | mantik | dizi | nesne | herhangi (ya da bunların listesi). surum: bu ögeyi tanıyan en eski program sürümü (yazılmamışsa her sürüm tanır).",
+  "sozluk_surumu": 1,
+  "ders_semasi": {
+    "description": "Tahta komutu. 'cue' verilmezse adım başında çalışır.",
+    "ortak": {
+      "cue": {
+        "type": "integer",
+        "minimum": 1
+      },
+      "gecis": {
+        "type": "number",
+        "minimum": 0,
+        "maximum": 10,
+        "description": "Yalnız anatomik şablonlu draw: tahtada aynı şablon varsa çizim eski durumdan bu komutun variant'ına bu kadar saniyede akarak geçer (canlandırma)."
+      }
+    }
+  },
+  "ortak_alanlar": {
+    "cue": {
+      "tur": "sayi",
+      "aciklama": "Anlatımdaki {n} işaretiyle eşleşir; verilmezse adım başında çalışır."
+    }
+  },
+  "komutlar": {
+    "clear": {
+      "bolge": "hepsi",
+      "alanlar": {}
+    },
+    "title": {
+      "bolge": "başlık",
+      "alanlar": {
+        "text": { "tur": "metin", "zorunlu": true },
+        "subtitle": { "tur": "metin" }
+      }
+    },
+    "bullets": {
+      "bolge": "notlar",
+      "alanlar": {
+        "items": { "tur": "dizi", "zorunlu": true },
+        "title": { "tur": "metin" }
+      }
+    },
+    "point": {
+      "bolge": "notlar",
+      "alanlar": {
+        "text": { "tur": "metin", "zorunlu": true }
+      }
+    },
+    "text": {
+      "bolge": "notlar",
+      "alanlar": {
+        "text": { "tur": "metin", "zorunlu": true },
+        "style": { "tur": "metin", "secenekler": [ "note", "key", "warn" ], "varsayilan": "note" }
+      }
+    },
+    "term": {
+      "bolge": "notlar",
+      "alanlar": {
+        "term": { "tur": "metin", "zorunlu": true },
+        "definition": { "tur": "metin", "zorunlu": true }
+      }
+    },
+    "image": {
+      "bolge": "görsel",
+      "alanlar": {
+        "asset": { "tur": "metin", "zorunlu": true },
+        "caption": { "tur": "metin" }
+      }
+    },
+    "highlight": {
+      "bolge": "görsel üstü",
+      "alanlar": {
+        "region": { "tur": "dizi", "zorunlu": true },
+        "label": { "tur": "metin" },
+        "color": { "tur": "metin", "varsayilan": "accent" },
+        "shape": { "tur": "metin", "secenekler": [ "rect", "ellipse" ], "varsayilan": "rect" },
+        "id": { "tur": [ "metin", "sayi" ] }
+      }
+    },
+    "unhighlight": {
+      "bolge": "görsel üstü",
+      "alanlar": {
+        "id": { "tur": [ "metin", "sayi" ] }
+      }
+    },
+    "zoom": {
+      "bolge": "görsel",
+      "alanlar": {
+        "region": { "tur": "dizi", "zorunlu": true }
+      }
+    },
+    "unzoom": {
+      "bolge": "görsel",
+      "alanlar": {}
+    },
+    "table": {
+      "bolge": "görsel",
+      "alanlar": {
+        "headers": { "tur": "dizi", "zorunlu": true },
+        "rows": { "tur": "dizi", "zorunlu": true },
+        "title": { "tur": "metin" },
+        "caption": { "tur": "metin" },
+        "secenekler": { "tur": "nesne" },
+        "sutun_secenekleri": { "tur": "nesne" },
+        "dogru": { "tur": "nesne" }
+      }
+    },
+    "flow": {
+      "bolge": "görsel",
+      "alanlar": {
+        "nodes": { "tur": "dizi", "zorunlu": true },
+        "direction": { "tur": "metin", "secenekler": [ "row", "column" ], "varsayilan": "row" },
+        "title": { "tur": "metin" }
+      }
+    },
+    "draw": {
+      "bolge": "görsel",
+      "zorunlu_biri": ["shapes", "template"],
+      "alanlar": {
+        "shapes": { "tur": "dizi", "aciklama": "Serbest şekiller (bkz. sekiller)." },
+        "title": { "tur": "metin" },
+        "viewBox": { "tur": "metin", "varsayilan": "0 0 160 90" },
+        "gecis": { "tur": "sayi", "en_az": 0, "en_cok": 10, "aciklama": "Saniye. Aynı şablonda variant değişimi ya da aynı id'li serbest şekil akarak değişir." },
+        "template": { "tur": "metin", "aciklama": "Şablon adı (tools/sablonlar.json)." },
+        "variant": { "tur": "metin" },
+        "labels": { "tur": [ "dizi", "metin" ] },
+        "highlight": { "tur": [ "dizi", "metin" ] },
+        "probe": { "tur": "mantik" },
+        "olcu": { "tur": "mantik", "varsayilan": true },
+        "isaretle": { "tur": "nesne" },
+        "etiket_surukle": { "tur": "nesne" }
+      }
+    },
+    "compare": {
+      "bolge": "görsel",
+      "alanlar": {
+        "columns": { "tur": "dizi", "zorunlu": true },
+        "title": { "tur": "metin" }
+      }
+    },
+    "tree": {
+      "bolge": "görsel",
+      "alanlar": {
+        "nodes": { "tur": "dizi", "zorunlu": true },
+        "title": { "tur": "metin" },
+        "path": { "tur": "dizi" },
+        "caption": { "tur": "metin" }
+      }
+    },
+    "video": {
+      "bolge": "görsel",
+      "alanlar": {
+        "video": { "tur": "metin" },
+        "src": { "tur": "metin" },
+        "youtube": { "tur": "metin" },
+        "baslangic": { "tur": "sayi" },
+        "bitis": { "tur": "sayi" },
+        "oynat": { "tur": "mantik", "varsayilan": true },
+        "sessiz": { "tur": "mantik", "varsayilan": false },
+        "caption": { "tur": "metin" },
+        "credit": { "tur": "metin" }
+      }
+    },
+    "video_kontrol": {
+      "bolge": "görsel",
+      "alanlar": {
+        "eylem": { "tur": "metin", "secenekler": [ "oynat", "duraklat", "git" ], "varsayilan": "oynat" },
+        "saniye": { "tur": "sayi" },
+        "oynat": { "tur": "mantik", "varsayilan": true }
+      }
+    },
+    "kaynak": {
+      "bolge": "notlar",
+      "alanlar": {
+        "text": { "tur": "metin" },
+        "makale": { "tur": [ "metin", "sayi" ] },
+        "sayfa": { "tur": "sayi" }
+      }
+    }
+  },
+  "sekil_ortak": {
+    "kind": { "tur": "metin", "zorunlu": true },
+    "id": { "tur": [ "metin", "sayi" ] },
+    "color": { "tur": "metin", "varsayilan": "chalk" },
+    "fill": { "tur": [ "mantik", "metin" ] },
+    "opacity": { "tur": "sayi" },
+    "stroke": { "tur": [ "metin", "mantik" ] },
+    "width": { "tur": "sayi" },
+    "dashed": { "tur": "mantik" }
+  },
+  "sekiller": {
+    "line": {
+      "alanlar": {
+        "x1": { "tur": "sayi", "zorunlu": true },
+        "y1": { "tur": "sayi", "zorunlu": true },
+        "x2": { "tur": "sayi", "zorunlu": true },
+        "y2": { "tur": "sayi", "zorunlu": true }
+      }
+    },
+    "arrow": {
+      "alanlar": {
+        "x1": { "tur": "sayi", "zorunlu": true },
+        "y1": { "tur": "sayi", "zorunlu": true },
+        "x2": { "tur": "sayi", "zorunlu": true },
+        "y2": { "tur": "sayi", "zorunlu": true }
+      }
+    },
+    "rect": {
+      "alanlar": {
+        "x": { "tur": "sayi", "zorunlu": true },
+        "y": { "tur": "sayi", "zorunlu": true },
+        "w": { "tur": "sayi", "zorunlu": true },
+        "h": { "tur": "sayi", "zorunlu": true },
+        "r": { "tur": "sayi", "varsayilan": 0 }
+      }
+    },
+    "ellipse": {
+      "alanlar": {
+        "cx": { "tur": "sayi", "zorunlu": true },
+        "cy": { "tur": "sayi", "zorunlu": true },
+        "rx": { "tur": "sayi", "zorunlu": true },
+        "ry": { "tur": "sayi", "aciklama": "Verilmezse rx." }
+      }
+    },
+    "path": {
+      "alanlar": {
+        "d": { "tur": "metin", "zorunlu": true }
+      }
+    },
+    "text": {
+      "alanlar": {
+        "x": { "tur": "sayi", "zorunlu": true },
+        "y": { "tur": "sayi", "zorunlu": true },
+        "text": { "tur": [ "metin", "sayi" ], "zorunlu": true },
+        "size": { "tur": "sayi", "varsayilan": 5 },
+        "anchor": { "tur": "metin", "secenekler": [ "start", "middle", "end" ], "varsayilan": "middle" }
+      }
+    }
+  }
+}

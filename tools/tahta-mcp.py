@@ -44,6 +44,7 @@ import ders_sonu  # noqa: E402
 import sinav as sinav_  # noqa: E402
 import degerlendirme  # noqa: E402
 import karne as karne_  # noqa: E402
+import komut_denetle  # noqa: E402
 import kayit_aktar  # noqa: E402
 import kayit_deposu as kd  # noqa: E402
 import makale_bulucu  # noqa: E402
@@ -2016,13 +2017,8 @@ def dikte_durumu(d):
     return out
 
 
-# Serbest çizim (draw.shapes) alanları: tahta bilinmeyen alanı sessizce yok sayar; Claude yanlış tahmin etmesin diye uyarılır.
-SEKIL_ORTAK = {"kind", "id", "color", "fill", "opacity", "stroke", "width", "dashed"}
-SEKIL_ALANLARI = {
-    "line": ({"x1", "y1", "x2", "y2"}, set()), "arrow": ({"x1", "y1", "x2", "y2"}, set()),
-    "rect": ({"x", "y", "w", "h"}, {"r"}), "ellipse": ({"cx", "cy", "rx"}, {"ry"}),
-    "path": ({"d"}, set()), "text": ({"x", "y", "text"}, {"size", "anchor"}),
-}
+# Serbest çizim (draw.shapes) alanları ve bütün tahta komutları tek yerde tanımlıdır: schema/tahta-komutlari.json.
+# Denetleyici tools/komut_denetle.py'dir; tahta bilinmeyen alanı sessizce yok saydığı için Claude uyarılır.
 
 
 _SABLONLAR = {}
@@ -2123,29 +2119,7 @@ def sablon_uyarilari(c, yer):
 
 def cizim_uyarilari(adimlar):
     """draw komutlarında: şekillerde bilinmeyen tür/alan ya da eksik zorunlu alan; şablonlarda bilinmeyen ad."""
-    out = []
-    for i, adim in enumerate(adimlar or [], 1):
-        for c in (adim or {}).get("komutlar") or []:
-            if not isinstance(c, dict) or c.get("type") != "draw":
-                continue
-            out += sablon_uyarilari(c, "adım %d" % i)
-            for j, sh in enumerate(c.get("shapes") or [], 1):
-                if not isinstance(sh, dict):
-                    continue
-                yer = "adım %d, şekil %d%s" % (i, j, " (id %s)" % sh["id"] if sh.get("id") else "")
-                tur = sh.get("kind")
-                if tur not in SEKIL_ALANLARI:
-                    out.append("%s: bilinmeyen kind %r (line|arrow|rect|ellipse|path|text); şekil çizilmedi" % (yer, tur))
-                    continue
-                gerekli, istege = SEKIL_ALANLARI[tur]
-                eksik = sorted(gerekli - set(sh))
-                fazla = sorted(set(sh) - gerekli - istege - SEKIL_ORTAK)
-                if eksik:
-                    out.append("%s: %s için eksik alan %s" % (yer, tur, ", ".join(eksik)))
-                if fazla:
-                    out.append("%s: %s bu alanları tanımıyor, yok sayıldı: %s (geçerli: %s)" % (
-                        yer, tur, ", ".join(fazla), ", ".join(sorted(gerekli | istege | SEKIL_ORTAK))))
-    return out
+    return komut_denetle.cizim_uyarilari(adimlar, sablon_uyarilari)
 
 
 def dersle_ilgili_sablonlar(ders, eg, d, en_cok=4):
@@ -2193,11 +2167,14 @@ def ar_tahta(a):
     if a.get("ders"):
         komut["ders"] = a["ders"]
     uyari = cizim_uyarilari(adimlar)
+    komut_uyari = komut_denetle.komut_uyarilari(adimlar)  # yalnız uyarır; komut olduğu gibi gider
     r = gonder(komut, a.get("bekle", True) is not False)
     _anlatim_izle(r, a.get("ders") or OTURUM.ders, _hedefler(a.get("hedef")))
     if uyari and isinstance(r, dict):
         r["cizim_uyarilari"] = uyari[:12]
         r["cizim_notu"] = "Bu şekiller istediğin gibi çizilmemiş olabilir; tahta_durumu(goruntu: true) ile bak."
+    if komut_uyari and isinstance(r, dict):
+        r["komut_uyarilari"] = komut_uyari[:12]
     return metin(r)
 
 
