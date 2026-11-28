@@ -103,6 +103,30 @@ class Denetleyici(unittest.TestCase):
         self.assertEqual(g([{"type": "draw", "ekle": True, "shapes": []}]), "4.1.3")
         self.assertEqual(g([{"type": "draw", "ekle": True, "sil": ["a"]}]), "4.1.3")
 
+    def test_ders_dosyasi_damgalanir(self):
+        """Yeni şekil kullanan ders gereken_surum taşır; kullanmayan taşımaz (alan ders şemasında tanımlıdır)."""
+        import io
+        import re
+        import tempfile
+        from contextlib import redirect_stdout
+        with open(os.path.join(KOK, "schema", "ders.schema.json"), encoding="utf-8") as f:
+            alan = json.load(f)["properties"]["gereken_surum"]
+        self.assertTrue(re.match(alan["pattern"], "4.1.3"))
+        ders = {"sections": [{"steps": [{"board": [{"type": "draw", "shapes": [{"kind": "kutu", "x": 1, "y": 1, "w": 20, "text": "a"}]}]}]}]}
+        self.assertEqual(kd.surum_damgala(dict(ders))["gereken_surum"], "4.1.3")
+        eski = {"gereken_surum": "4.1.3", "sections": [{"steps": [{"board": [{"type": "title", "text": "a"}]}]}]}
+        self.assertNotIn("gereken_surum", kd.surum_damgala(eski))
+        with tempfile.TemporaryDirectory() as t:
+            yol = os.path.join(t, "ders.json")
+            with open(yol, "w", encoding="utf-8") as f:
+                json.dump(ders, f)
+            with redirect_stdout(io.StringIO()) as cikti:
+                kd.main(["komut_denetle.py", yol])
+                self.assertIn("--damgala", cikti.getvalue())
+                kd.main(["komut_denetle.py", "--damgala", yol])
+            with open(yol, encoding="utf-8") as f:
+                self.assertEqual(json.load(f)["gereken_surum"], "4.1.3")
+
 
 DURUM = """() => {
   const w = document.querySelector('.board-draw');

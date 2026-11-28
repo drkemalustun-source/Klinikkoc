@@ -9,7 +9,8 @@ Sözlük okunamazsa uyarı üretmez (araç süreci çalışmayı sürdürür).
   ders_gereken_surumu(ders)                   bir dersin bütün adımları için aynısı
   ders_semasi_komutu()                        schema/ders.schema.json içindeki $defs/command'ın sözlükten üretilmiş hâli
 
-Komut satırı:  python tools/komut_denetle.py <ders.json>   dersin tahta komutlarını denetler, gereken sürümü yazar.
+Komut satırı:  python tools/komut_denetle.py <ders.json>             dersin tahta komutlarını denetler, gereken sürümü söyler
+               python tools/komut_denetle.py --damgala <ders.json>   gereken_surum alanını dosyaya yazar (gerekmiyorsa kaldırır)
 """
 import json
 import os
@@ -278,16 +279,29 @@ def ders_semasi_komutu():
 
 
 def main(argv):
-    if len(argv) != 2:
+    damgala = "--damgala" in argv
+    yollar = [a for a in argv[1:] if not a.startswith("--")]
+    if len(yollar) != 1:
         print(__doc__)
         return 2
-    with open(argv[1], encoding="utf-8") as f:
+    with open(yollar[0], encoding="utf-8") as f:
         ders = json.load(f)
     adimlar = [{"komutlar": a.get("board") or []} for b in ders.get("sections") or [] for a in b.get("steps") or []]
     uyarilar = cizim_uyarilari(adimlar) + komut_uyarilari(adimlar)
     for u in uyarilar:
         print(u)
-    print("%d uyarı. Gereken sürüm: %s" % (len(uyarilar), ders_gereken_surumu(ders) or "yok (her sürüm)"))
+    gereken = ders_gereken_surumu(ders)
+    print("%d uyarı. Gereken sürüm: %s" % (len(uyarilar), gereken or "yok (her sürüm)"))
+    if ders.get("gereken_surum") != gereken:
+        if damgala:
+            surum_damgala(ders)
+            with open(yollar[0], "w", encoding="utf-8") as f:
+                json.dump(ders, f, ensure_ascii=False, indent=2)
+                f.write("\n")
+            print("gereken_surum alanı güncellendi.")
+        else:
+            print("Dosyadaki gereken_surum: %s. Düzeltmek için: python tools/komut_denetle.py --damgala %s"
+                  % (ders.get("gereken_surum") or "yok", yollar[0]))
     return 0
 
 
