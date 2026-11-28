@@ -128,7 +128,12 @@ kaydındaki hedef düzeylerini değiştirmez. Metni `egitmenler/nilgun.md` dosya
 - **Sonuç:** puan ve öğrencinin tahminiyle farkı, emin ama yanlış cevaplar, her soruda beklenen cevap ve ölçütler,
   güçlü ve zayıf hedefler, kendi önceki sınavıyla karşılaştırma, çalışma tavsiyesi. Kaçırılan sorular tekrar kartına
   yazılır. Rapor ve sınav dosyası kayıt klasöründeki `sinavlar` alt klasöründedir.
-- Sınav şimdilik yalnız ders paketlerinden yapılır; öğrencinin kendi PDF'lerinden sınav sonraki aşamadır.
+- **Kendi makalelerinden sınav (4.1.3):** ana ekranda yalnız kendi PDF'leriniz işaretliyken **Sözlü sınav ol**'a basın. Bu sınavda
+  hedefleri öğretmen değil, Nilgün belirler; rapor bunu ilk satırında söyler. Program, hedeflerin sayfalarının o makalede
+  olduğunu denetler ve dayanağı yalnız seçtiğiniz makalelerde arar. Dayanağı zayıf soru bu sınavda sorulabilir ve raporda
+  "program doğrulayamadı" diye işaretlenir; dayanağı olmayan soru hiçbir sınavda sorulmaz. Ders ve PDF birlikte
+  işaretliyse sınav yalnız derslerden yapılır. Bu sınav önceki sınavla karşılaştırılmaz ve ders kaydına yazılmaz;
+  programın doğrulayamadığı sorular tekrar kartına girmez.
 
 Program derssiz gelir; önce öğretmenin verdiği ders paketini ekleyin (Claude'a **"İndirilenler'deki ders paketini kur"**
 deyin ya da paketi **Ders paketleri ve makaleler** sayfasına bırakın). Sonra Claude'a yazın:
