@@ -15,6 +15,7 @@ import json
 import shutil
 import subprocess
 import tempfile
+import time
 import unittest
 
 KOK = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
@@ -265,6 +266,130 @@ class Sayfa(unittest.TestCase):
         self.assertIn("this.onPlan", govde)
         self.assertIn("return null", govde)
         self.assertNotIn("bolumPlani", js, "board.js sayaç modülüne bağlı olmamalı (oynatıcı onu yüklemez)")
+
+    def test_canli_html_sayac_ogelerini_ve_modulu_tasir(self):
+        with open(os.path.join(KOK, "canli.html"), encoding="utf-8") as f:
+            html = f.read()
+        self.assertLess(html.index('src="js/bolum-plani.js"'), html.index('src="js/canli.js"'))
+        self.assertRegex(html, r'id="bolumSayac"[^>]*\bhidden\b', "sayaç plan gelene kadar gizli olmalı")
+        self.assertRegex(html, r'id="hazirlaniyorAlt"[^>]*\bhidden\b')
+
+    def test_css_gizleme_sinav_ve_azaltilmis_hareket(self):
+        with open(os.path.join(KOK, "css", "canli.css"), encoding="utf-8") as f:
+            css = f.read()
+        for kural in (".canli-bolum-sayac[hidden] { display: none; }", ".hazirlaniyor small[hidden] { display: none; }",
+                      ".canli.sinav-modu .canli-bolum-sayac { display: none; }",
+                      "@media (prefers-reduced-motion: reduce) { .bolum-cubuk i { transition: none; } }"):
+            self.assertIn(kural, css)
+
+
+import tarayici  # noqa: E402
+
+
+@unittest.skipUnless(tarayici.var(), "Playwright/Chromium yok")
+class GercekSayfa(unittest.TestCase):
+    """canli.html gerçek betikleriyle açılır; komutlar gerçek yoldan (/api/canli/al yanıtı) verilir."""
+
+    def calistir(self, iletiler, bekle_ms=600, ayar=None):
+        """iletiler sırayla gönderilir; (sayfanın son durumu, tahtanın bildirdiği sonuçlar) döner."""
+        import functools
+        import http.server
+        import threading
+        from playwright.sync_api import sync_playwright
+        sunucu = http.server.ThreadingHTTPServer(("127.0.0.1", 0), functools.partial(tarayici._Sessiz, directory=KOK))
+        threading.Thread(target=sunucu.serve_forever, daemon=True).start()
+        durum = {"verilen": 0, "biten": []}
+
+        def yol(route):
+            u = route.request.url
+            if "/api/canli/merhaba" in u:
+                return route.fulfill(json={"sayac": 0})
+            if "/api/canli/bitti" in u:
+                durum["biten"].append(json.loads(route.request.post_data or "{}"))
+                return route.fulfill(json={})
+            if "/api/canli/al" in u and durum["verilen"] < len(iletiler):
+                durum["verilen"] += 1
+                return route.fulfill(json={"komutlar": [dict(iletiler[durum["verilen"] - 1], no=durum["verilen"], tur="adimlar")]})
+            if "/api/canli/al" in u:
+                time.sleep(0.2)
+                return route.fulfill(json={"komutlar": []})
+            return route.fulfill(json={})
+        try:
+            with sync_playwright() as p:
+                b = p.chromium.launch()
+                s = b.new_page(viewport={"width": 1200, "height": 760})
+                s.add_init_script("localStorage.setItem('klinikkoc.tahtaAyar', JSON.stringify(%s))" % json.dumps(ayar or {}))
+                s.route("**/api/**", yol)
+                s.goto("http://127.0.0.1:%d/canli.html" % sunucu.server_address[1])
+                try:
+                    s.get_by_text("Pencerede başlat").click(timeout=3000)
+                except Exception:
+                    pass
+                for _ in range(100):
+                    if len(durum["biten"]) >= len(iletiler):
+                        break
+                    s.wait_for_timeout(100)
+                s.wait_for_timeout(bekle_ms)
+                sayfa = s.evaluate("""() => { const k = document.querySelector('#bolumSayac'); return {
+                    gizli: k.hidden, yazi: k.hidden ? '' : k.textContent, baslik: k.title,
+                    dilim: [...k.querySelectorAll('.bolum-cubuk i')].map((i) => i.className),
+                    isaret: document.querySelector('#hazirlaniyor').hidden ? null : document.querySelector('#hazirlaniyor').innerText,
+                    alt_gizli: document.querySelector('#hazirlaniyorAlt').hidden,
+                    akis: [...document.querySelectorAll('#akisListe li')].map((x) => x.className + ':' + x.textContent),
+                    planli: document.querySelector('#akisListe').classList.contains('planli'),
+                    adim: document.querySelector('#akisAdim').textContent,
+                    tahta: (document.querySelector('.board-title h2') || {}).textContent }; }""")
+                s.unroute_all(behavior='ignoreErrors')
+                b.close()
+        finally:
+            sunucu.shutdown()
+            sunucu.server_close()
+        return sayfa, [x.get("sonuc") for x in durum["biten"]]
+
+    @staticmethod
+    def adim(*komutlar, **alanlar):
+        return dict({"adimlar": [{"komutlar": list(komutlar)}]}, **alanlar)
+
+    def test_plan_ve_bolum_sayaci_ilerletir(self):
+        plan = {"type": "plan", "bolumler": ALTI}
+        s, sonuc = self.calistir([self.adim(plan, {"type": "title", "text": "Kanıt nedir"}, bolum=1),
+                                  self.adim({"type": "title", "text": "PICO"}, bolum="pico")], ayar={"akis": True})
+        self.assertEqual(sonuc, [{"durum": "bitti"}, {"durum": "bitti"}])
+        self.assertEqual((s["gizli"], s["yazi"], s["baslik"]), (False, "2 / 6· PICO", "Bölüm 2 / 6: PICO"))
+        self.assertEqual(s["dilim"], ["gecti", "simdi", "sirada", "sirada", "sirada", "sirada"])
+        self.assertTrue(s["planli"])
+        self.assertEqual(s["akis"][:3], ["gecti:Kanıt nedir", "simdi:PICO", "sirada:Kanıt düzeyleri"])
+        self.assertEqual(len(s["akis"]), 6)
+        self.assertTrue(s["adim"].startswith("Bölüm 2 / 6"))
+        self.assertEqual(s["tahta"], "PICO")
+
+    def test_hazirlaniyor_isareti_siradaki_bolumu_soyler(self):
+        plan = {"type": "plan", "bolumler": ALTI, "aktif": "pico"}
+        s, _ = self.calistir([self.adim(plan, {"type": "title", "text": "PICO"})], bekle_ms=3600)
+        self.assertEqual(s["isaret"], "Sıradaki bölüm hazırlanıyor…\n3 / 6 · Kanıt düzeyleri")
+        s, _ = self.calistir([self.adim(dict(plan, aktif=6), {"type": "title", "text": "Klinik karar"})], bekle_ms=3600)
+        self.assertEqual((s["isaret"], s["alt_gizli"]), ("Sıradaki bölüm hazırlanıyor…", True), "son bölümde alt satır olmaz")
+
+    def test_plan_yokken_bugunku_gorunum(self):
+        s, sonuc = self.calistir([self.adim({"type": "title", "text": "Kanıt nedir"}), self.adim({"type": "title", "text": "PICO"})],
+                                 bekle_ms=3600, ayar={"akis": True})
+        self.assertEqual(sonuc, [{"durum": "bitti"}, {"durum": "bitti"}])
+        self.assertTrue(s["gizli"])
+        self.assertEqual((s["isaret"], s["alt_gizli"]), ("Sıradaki bölüm hazırlanıyor…", True))
+        self.assertEqual((s["planli"], s["akis"], s["adim"]), (False, [":Kanıt nedir", "simdi:PICO"], ""))
+
+    def test_plansiz_ya_da_planda_olmayan_bolum_uyarilir(self):
+        _, sonuc = self.calistir([self.adim({"type": "title", "text": "a"}, bolum=2)])
+        self.assertIn("Bölüm planı yok", sonuc[0]["uyarilar"][0])
+        s, sonuc = self.calistir([self.adim({"type": "plan", "bolumler": ALTI, "aktif": 1}), self.adim({"type": "title", "text": "a"}, bolum="yok")])
+        self.assertEqual(sonuc[1]["uyarilar"], ["Bölüm planda yok: yok"])
+        self.assertTrue(s["yazi"].startswith("1 / 6"), "olmayan bölüm sayacı değiştirmemeli")
+
+    def test_bos_plan_sayaci_kaldirir(self):
+        s, _ = self.calistir([self.adim({"type": "plan", "bolumler": ALTI, "aktif": 3}), self.adim({"type": "plan", "bolumler": []})])
+        self.assertTrue(s["gizli"])
+        s, _ = self.calistir([self.adim({"type": "plan", "bolumler": ALTI})])
+        self.assertEqual((s["yazi"], s["baslik"]), ("6 bölüm", "Bu derste 6 bölüm var"))
 
 
 if __name__ == "__main__":

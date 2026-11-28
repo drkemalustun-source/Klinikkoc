@@ -861,6 +861,7 @@
   // Tablodaki "?" hücresine verilen cevap Claude'a öğrencinin sözü olarak gider.
   function tabloYanitiBagla(b) {
     b.onYanit = (metin) => sozGonder(metin, { motor: 'yazi' }); // şablonda işaretleme / etiket sürükleme
+    b.onPlan = (c) => planKur(c); // plan komutu: bölüm sayacı (tahta yenilense de plan kalır)
     b.onTabloYanit = (y) => {
       const yer = [y.tablo, y.satir, y.sutun].filter(Boolean).join(' · ');
       if (y.yaz) {
@@ -946,11 +947,61 @@
   }
 
   // ---------- Komutlar ----------
+  // ---------- Bölüm planı (4.1.3): "2 / 6 · başlık" ----------
+  // Eğitmen planı bir kez plan komutuyla gönderir; sonraki tahta çağrıları bolum ile hangi bölümün anlatıldığını söyler.
+  // Sayaç, o anlatım OYNAMAYA BAŞLAYINCA ilerler (bekle:false ile sıraya giren bölüm sırası gelince sayılır).
+  // Plan yokken hiçbir şey gösterilmez; Ders akışı paneli bugünkü gibi tahtaya gelen başlıkları izler.
+  // Mantık js/bolum-plani.js'te; plan bu sayfada durur (tahta nesnesi ders yüklenince yenilenir, plan kalır).
+  const BP = AT.bolumPlani;
+  let plan = null, planDers = null, bolumBekleyen = null;
+  function planGoster() {
+    const kutu = $('#bolumSayac');
+    const yazi = BP.sayac(plan);
+    kutu.hidden = !yazi;
+    if (yazi) {
+      const ayrac = yazi.indexOf(' · ');
+      $('#bolumSayacNo').textContent = ayrac < 0 ? yazi : yazi.slice(0, ayrac);
+      $('#bolumSayacAd').textContent = ayrac < 0 ? '' : '· ' + yazi.slice(ayrac + 3);
+      $('#bolumSayacCubuk').replaceChildren(...BP.liste(plan).map((b) => el('i', b.durum)));
+      kutu.title = plan.aktif >= 0 ? 'Bölüm ' + yazi.replace(' · ', ': ') : 'Bu derste ' + yazi + ' var';
+      kutu.setAttribute('aria-label', kutu.title);
+    }
+    hazirlaniyorAltGoster();
+    if (ayar.akis) akisGoster();
+  }
+  function planKur(c) {
+    plan = BP.kur(c, plan);
+    planDers = plan ? dersId : null;
+    // Planla aynı çağrıda bolum de geldiyse (plan o an yoktu) şimdi uygulanır.
+    if (plan && bolumBekleyen && BP.sec(plan, bolumBekleyen.bolum)) bolumBekleyen = null;
+    planGoster();
+  }
+  function bolumSec(bolum) {
+    if (!plan || !BP.sec(plan, bolum)) return false;
+    planGoster();
+    return true;
+  }
+
   async function adimlar(k) {
+    const sonuc = await adimlariOynat(k);
+    if (bolumBekleyen === k) {
+      // bolum verildi ama plan yok ya da bölüm planda değil: sayaç değişmedi, Claude'a söylenir
+      bolumBekleyen = null;
+      sonuc.uyarilar = (sonuc.uyarilar || []).concat(plan ? 'Bölüm planda yok: ' + k.bolum
+        : 'Bölüm planı yok, bolum yok sayıldı: önce plan komutunu gönder');
+    }
+    return sonuc;
+  }
+
+  async function adimlariOynat(k) {
     const uyarilar = [];
     if (k.ders) {
       try { await dersYukle(k.ders); } catch (e) { uyarilar.push('Ders yüklenemedi: ' + k.ders); }
+      // Plan bir derse aittir: başka derse geçilince kalkar (plan ders seçilmeden geldiyse ilk derse bağlanır).
+      if (plan && planDers && dersId !== planDers) { plan = null; planDers = null; planGoster(); }
+      else if (plan && !planDers) planDers = dersId;
     }
+    if (k.bolum != null && !bolumSec(k.bolum)) bolumBekleyen = k;
     const liste = Array.isArray(k.adimlar) ? k.adimlar : [];
     for (let i = 0; i < liste.length; i++) {
       await durak.bekle(); // duraklatıldıysa sıradaki adım bekler (iptal edilmez)
@@ -1364,11 +1415,20 @@
     return !calisan && !sira.length && !araCalisan && !araSira.length && qEl.hidden && !durak.aktif &&
       !claudeDinliyor && !(AT.molada && AT.molada()) && !askidaki();
   }
+  // Plan varsa işaretin alt satırı sıradaki bölümü söyler ("3 / 6 · başlık"); plan yoksa ya da son bölümdeyse boştur.
+  function hazirlaniyorAltGoster() {
+    const alt = $('#hazirlaniyorAlt');
+    if (!alt) return;
+    const yazi = BP.siradaki(plan);
+    alt.textContent = yazi;
+    alt.hidden = !yazi;
+  }
   function hazirlaniyorKur(sonTur) {
     hazirlaniyorGizle();
     if (!hazirlaniyorEl || sonTur !== 'adimlar') return;
     hazirlaniyorT = setTimeout(() => {
       if (!hazirlaniyorUygun()) return;
+      hazirlaniyorAltGoster();
       hazirlaniyorEl.hidden = false;
       hazirlaniyorBitis = setTimeout(hazirlaniyorGizle, HAZIRLANIYOR_EN_COK * 1000);
     }, HAZIRLANIYOR_SN * 1000);
@@ -1597,15 +1657,32 @@
   let akisDers = null;
   function akisGoster() {
     const liste = $('#akisListe');
-    liste.replaceChildren(...akis.map((t, i) => { const li = el('li', i === akis.length - 1 ? 'simdi' : '', t); return li; }));
-    $('#akisBos').hidden = akis.length > 0;
+    // Plan varsa bölümlerin hepsi baştan listelenir (geçen ✓, şimdiki kalın, sıradakiler soluk); yoksa bugünkü gibi
+    // tahtaya gelen başlıklar sırayla eklenir.
+    const bolumler = BP.liste(plan);
+    liste.classList.toggle('planli', bolumler.length > 0);
+    if (bolumler.length) {
+      liste.replaceChildren(...bolumler.map((b) => {
+        const li = el('li', b.durum, b.baslik);
+        if (b.durum === 'simdi') li.setAttribute('aria-current', 'step');
+        return li;
+      }));
+    } else liste.replaceChildren(...akis.map((t, i) => { const li = el('li', i === akis.length - 1 ? 'simdi' : '', t); return li; }));
+    $('#akisBos').hidden = bolumler.length > 0 || akis.length > 0;
     const y = kaldigiYer();
     const adim = $('#akisAdim');
+    adim.replaceChildren();
+    if (bolumler.length) {
+      adim.appendChild(el('div', 'bolum-satir', plan.aktif >= 0 ? 'Bölüm ' + (plan.aktif + 1) + ' / ' + bolumler.length : bolumler.length + ' bölüm'));
+      const c = el('div', 'bolum-cubuk');
+      c.replaceChildren(...bolumler.map((b) => el('i', b.durum)));
+      adim.appendChild(c);
+    }
     if (y && y.toplam) {
-      adim.replaceChildren(document.createTextNode('Anlatım: adım ' + y.adim + ' / ' + y.toplam + (y.askida ? ' (beklemede)' : '')));
+      adim.appendChild(document.createTextNode('Anlatım: adım ' + y.adim + ' / ' + y.toplam + (y.askida ? ' (beklemede)' : '')));
       const c = el('div', 'cubuk'); const i = el('i'); i.style.width = Math.round(100 * y.adim / y.toplam) + '%'; c.appendChild(i);
       adim.appendChild(c);
-    } else adim.replaceChildren();
+    }
   }
   new MutationObserver(() => {
     const h = boardEl.querySelector('.board-title h2');

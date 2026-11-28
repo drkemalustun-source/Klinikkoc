@@ -325,6 +325,21 @@ body:has(.canli) { background: #EAE5DC; }
 .canli-surum { flex: none; align-self: center; margin-left: .5em; padding: .1em .5em; border-radius: 6px;
   font-size: .62em; font-weight: 600; color: #5b6478; background: rgba(27,54,123,.08); white-space: nowrap; }
 .canli-surum:empty { display: none; }
+/* Bölüm sayacı (üst çubuk, 4.1.3): yalnız eğitmen plan gönderdiyse görünür. "2 / 6 · başlık" ve bölüm dilimleri.
+   Üst çubuğun öteki hapları gibi kil görünümde; zemin kart mavisi, yazı kobalt (açık ve koyu tahtada aynı). */
+.canli-bolum-sayac { flex: 0 1 auto; min-width: 0; height: 34px; padding: 0 14px; border-radius: 999px; display: inline-flex;
+  align-items: center; gap: 8px; font-size: 13px; white-space: nowrap; color: #1B367B; background: #CADEF2;
+  box-shadow: inset 0 1px 0 rgba(255,255,255,.9), inset 0 -3px 0 rgba(0,0,0,.08), 0 3px 8px -3px rgba(80,60,30,.35); }
+.canli-bolum-sayac[hidden] { display: none; }
+.canli-bolum-sayac b { flex: none; font-weight: 700; font-variant-numeric: tabular-nums; }
+.canli-bolum-sayac .canli-bolum-ad { min-width: 0; max-width: 26ch; overflow: hidden; text-overflow: ellipsis; font-weight: 600; }
+.canli-bolum-sayac .canli-bolum-ad:empty { display: none; }
+.canli-bolum-sayac .bolum-cubuk { flex: none; width: clamp(48px, 7vw, 84px); }
+.canli-bolum-sayac .bolum-cubuk i { background: rgba(27,54,123,.18); }
+.canli-bolum-sayac .bolum-cubuk i.gecti { background: rgba(27,54,123,.6); }
+.canli-bolum-sayac .bolum-cubuk i.simdi { background: #E06826; }
+.canli.sinav-modu .canli-bolum-sayac { display: none; }
+@media (max-width: 760px) { .canli-bolum-sayac .bolum-cubuk, .canli-bolum-sayac .canli-bolum-ad { display: none; } }
 .canli-surum.uyumsuz { color: #fff; background: #c0392b; }
 .canli-ses.yukleniyor::after { content: " ⏳"; animation: canli-yanip 1.4s ease-in-out infinite; }
 @keyframes canli-yanip { 50% { opacity: .35; } }
@@ -414,6 +429,17 @@ body:has(.canli) { background: #EAE5DC; }
 .canli-akis li.simdi { color: var(--chalk); font-weight: 700; }
 .canli-akis li.simdi::marker { color: #E06826; }
 .canli-panel-bos { margin: 0; color: var(--chalk-dim); font-size: .85em; }
+/* Bölüm planı (4.1.3): plan gönderildiyse liste bölümleri baştan gösterir. Geçen bölüm ✓, şimdiki kalın (yukarıdaki
+   .simdi), sıradakiler soluk. Bölüm çubuğu, adım çubuğuyla (.cubuk) aynı boy ve renktedir; her bölüm bir dilimdir. */
+.canli-akis.planli li.gecti { list-style-type: "✓  "; }
+.canli-akis.planli li.gecti::marker { color: #E06826; }
+.canli-panel-adim .bolum-satir { color: var(--chalk); font-weight: 700; }
+.bolum-cubuk { display: flex; gap: 2px; height: 6px; }
+.bolum-cubuk i { flex: 1 1 0; min-width: 2px; border-radius: 3px; background: var(--board-line); transition: background-color .3s ease-out; }
+.bolum-cubuk i.gecti { background: var(--chalk-dim); }
+.bolum-cubuk i.simdi { background: #E06826; }
+.canli-panel-adim .bolum-cubuk { margin: 4px 0 8px; }
+@media (prefers-reduced-motion: reduce) { .bolum-cubuk i { transition: none; } }
 .canli-ilerleme { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
 .canli-ilerleme li { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 2px 8px; align-items: start; line-height: 1.25; }
 .canli-ilerleme .nokta { width: 12px; height: 12px; border-radius: 50%; margin-top: .2em; background: var(--board-line); grid-row: span 2; }
@@ -457,6 +483,7 @@ body:has(.canli) { background: #EAE5DC; }
   stroke-dasharray: 1; animation: hazirlaniyor-ciz 2.4s ease-in-out infinite; }
 .hazirlaniyor b { font-weight: 600; display: block; }
 .hazirlaniyor small { display: block; font-size: .9em; opacity: .85; }
+.hazirlaniyor small[hidden] { display: none; }
 .canli:not([data-zemin="koyu"]) .hazirlaniyor { background: #CADEF2; color: #1B367B; }
 @keyframes hazirlaniyor-ciz { 0% { stroke-dashoffset: 1; } 60%, 85% { stroke-dashoffset: 0; } 100% { stroke-dashoffset: -1; } }
 @media (prefers-reduced-motion: reduce) { .hazirlaniyor path { animation: none; stroke-dashoffset: 0; } }
