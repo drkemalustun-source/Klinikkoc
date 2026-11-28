@@ -348,6 +348,28 @@ gerekmez:
   için çizimi baştan kurar. Bunları kullanan ders dosyası `gereken_surum: "4.1.3"` alanını taşır;
   `python tools/komut_denetle.py --damgala <ders.json>` alanı kendisi yazar.
 
+## Bölüm planı ve bölüm sayacı (4.1.3)
+
+Eğitmen dersin bölümlerini bir kez `plan` komutuyla gönderirse üst çubukta bir sayaç görünür: **2 / 6 · PICO**.
+⚙ Ayarlar › **Ders akışı** paneli açıksa bölümlerin hepsi baştan listelenir (geçen bölüm ✓, şimdiki kalın).
+Bölümler arasındaki "Sıradaki bölüm hazırlanıyor…" işareti de sıradaki bölümü söyler (3 / 6 · Kanıt düzeyleri).
+
+```json
+{ "bolum": 1, "adimlar": [ { "komutlar": [
+  { "type": "plan", "bolumler": [ { "id": "kanit", "baslik": "Kanıt nedir" }, { "id": "pico", "baslik": "PICO" },
+                                  { "id": "duzey", "baslik": "Kanıt düzeyleri" } ] },
+  { "type": "title", "text": "Kanıt nedir" } ] } ] }
+```
+
+- Sonraki `tahta` çağrılarında anlatılan bölüm `bolum` alanıyla verilir: `"bolum": "pico"` (bölümün `id`'si) ya da
+  `"bolum": 2` (1'den başlayan sıra). Sayaç, o anlatım tahtada **oynamaya başlayınca** ilerler.
+- `plan` tahtaya bir şey çizmez. Boş `bolumler` planı kaldırır; başka derse geçilince plan kendiliğinden kalkar.
+- Kurulu derste bölüm bilgisi varsa `egitmen_hazirla` yanıtında `ders.bolum_plani` döner (sırayla: `ders.json`
+  bölümleri, yoksa `egitmen.json` içindeki `bolumler`, yoksa `oturumlar`). Program planı tahtaya kendiliğinden
+  göndermez; eğitmen gönderir.
+- Plan gönderilmezse hiçbir şey değişmez: sayaç görünmez, Ders akışı tahtaya gelen başlıkları izler.
+- Oynatıcı (hazır anlatım) `plan` komutunu yok sayar.
+
 ## Kullanım ipuçları
 
 - Konuyu siz seçersiniz: "Defekt morfolojisi bölümünü 10 dakikada anlat", "Şekil 4'teki farkı göster",

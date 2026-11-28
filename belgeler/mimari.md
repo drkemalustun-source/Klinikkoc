@@ -112,6 +112,14 @@ kaldığını testler denetler (`tools/testler/test_komut_sozlugu.py`). Yeni kom
 yazın. `kutu`, `ekle` ya da `sil` kullanan ders `gereken_surum: "4.1.3"` taşır
 (`python tools/komut_denetle.py --damgala <ders.json>`).
 
+`plan` komutu (4.1.3) tahtaya çizmez; canlı tahtadaki bölüm sayacını kurar (ayrıntı: [canli-tahta.md](canli-tahta.md),
+"Bölüm planı"). Sayaç mantığı `js/bolum-plani.js` dosyasındadır.
+
+Kurulu dersi okuyan tek yer `tools/ders_modeli.py` dosyasıdır (4.1.3): `egitmen.json`, `ders.json` ve
+`kaynaklar/kaynaklar.json` tek nesnede sunulur (kart, hedefler, bölümler, bölüm planı, görseller). Karne, vaka
+denetimi, eğitmen araçları ve ana ekran dersi buradan okur; dosya biçimleri değişmemiştir. Derse yeni bir alan
+eklerken önce modele ekleyin.
+
 Metinlerde `**kalın**` ve `_italik_` kullanılabilir. HTML yorumlanmaz.
 
 ### Soru türleri
