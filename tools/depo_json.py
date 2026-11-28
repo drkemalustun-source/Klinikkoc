@@ -84,6 +84,12 @@ class kilit:
             return True
         except FileExistsError:
             return False
+        except PermissionError:
+            # Windows: az önce silinen kilit dosyası bir an "silinmeyi bekliyor" durumunda kalır ve yeniden
+            # oluşturulamaz. Bu "kilit dolu" demektir; kilitsiz sürmek iki yazarı aynı anda çalıştırırdı.
+            if os.path.isdir(os.path.dirname(self.yol)):
+                return False
+            raise
 
     def __enter__(self):
         tutulan = _TUTULAN.__dict__.setdefault("sayac", {})
@@ -106,7 +112,10 @@ class kilit:
                     if devraldi:
                         break  # devralınan kilit de alınamadı: kilitsiz sürer
                     devraldi = True
-                    os.remove(self.yol)  # çökmüş ya da çok uzun süren işlemin kilidi devralınır
+                    try:
+                        os.remove(self.yol)  # çökmüş ya da çok uzun süren işlemin kilidi devralınır
+                    except FileNotFoundError:
+                        pass
                     bitis = time.time() + self.bekleme_sn
                     continue
                 time.sleep(0.03)
@@ -128,11 +137,28 @@ class kilit:
         return False
 
 
+def _oku_guncellemek_icin(yol, varsayilan):
+    """Dosya yoksa ya da bozuksa varsayılan. Var ama o an açılamıyorsa (Windows'ta virüs tarayıcı ya da yedekleme
+    dosyayı kısa süre tutabilir) birkaç kez dener, olmazsa hata verir: varsayılanı yazıp dosyanın içeriğini
+    silmektense işlemin başarısız olması yeğdir."""
+    for deneme in range(10):
+        try:
+            return oku_kati(yol)
+        except FileNotFoundError:
+            return varsayilan
+        except ValueError:
+            return varsayilan
+        except PermissionError:
+            if deneme == 9:
+                raise
+            time.sleep(0.1 * (deneme + 1))
+
+
 def guncelle(yol, islev, varsayilan=None, girinti=1):
     """Dosyayı kilit altında okur, islev(veri) ile değiştirir ve yazar. islev yeni veriyi döndürür (None dönerse
     verdiğimiz nesnenin yerinde değiştirildiği kabul edilir). Yazılan veriyi döndürür."""
     with kilit(yol):
-        veri = oku(yol, varsayilan)
+        veri = _oku_guncellemek_icin(yol, varsayilan)
         yeni = islev(veri)
         if yeni is None:
             yeni = veri
