@@ -237,6 +237,21 @@
         "size": { "tur": "sayi", "varsayilan": 5 },
         "anchor": { "tur": "metin", "secenekler": [ "start", "middle", "end" ], "varsayilan": "middle" }
       }
+    },
+    "kutu": {
+      "surum": "4.1.3",
+      "aciklama": "Yazılı kutu: yazı w genişliğine sözcük sözcük satırlara bölünür; yükseklik yazıya göre büyür.",
+      "alanlar": {
+        "x": { "tur": "sayi", "zorunlu": true },
+        "y": { "tur": "sayi", "zorunlu": true },
+        "w": { "tur": "sayi", "zorunlu": true },
+        "text": { "tur": [ "metin", "sayi" ], "zorunlu": true },
+        "h": { "tur": "sayi", "aciklama": "En az yükseklik; yazı sığmazsa kutu büyür." },
+        "size": { "tur": "sayi", "varsayilan": 4 },
+        "pad": { "tur": "sayi", "aciklama": "İç boşluk; varsayılan size × 0,7." },
+        "align": { "tur": "metin", "secenekler": [ "center", "left" ], "varsayilan": "center" },
+        "r": { "tur": "sayi", "varsayilan": 1.5 }
+      }
     }
   }
 }

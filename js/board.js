@@ -51,6 +51,46 @@
     return Number.isFinite(n) ? Math.min(Math.max(n, 0), 1) : varsayilan;
   }
 
+  // "kutu" şekli: yazıyı en çok enCok genişliğinde satırlara böler. olc(metin) yazının genişliğini verir (tarayıcıda
+  // gerçek ölçüm). Sözcükler bölünmez; tek başına sığmayan uzun sözcük harf harf bölünür. Satır sonu (\n) korunur.
+  function satirlaraBol(metin, enCok, olc) {
+    const satirlar = [];
+    const sigar = (s) => olc(s) <= enCok;
+    for (const paragraf of String(metin == null ? '' : metin).split('\n')) {
+      let satir = '';
+      for (let kelime of paragraf.split(/\s+/).filter(Boolean)) {
+        const aday = satir ? satir + ' ' + kelime : kelime;
+        if (sigar(aday)) { satir = aday; continue; }
+        if (satir) { satirlar.push(satir); satir = ''; }
+        while (!sigar(kelime)) {
+          const harfler = Array.from(kelime);
+          if (harfler.length <= 1) break; // tek harf de sığmıyorsa olduğu gibi kalır (döngü biter)
+          let n = 1;
+          while (n < harfler.length - 1 && sigar(harfler.slice(0, n + 1).join(''))) n++;
+          satirlar.push(harfler.slice(0, n).join(''));
+          kelime = harfler.slice(n).join('');
+        }
+        satir = kelime;
+      }
+      satirlar.push(satir);
+    }
+    return satirlar;
+  }
+  // Kutunun ölçüleri (yazı satırlara bölündükten sonra): yükseklik en az h, yazı sığmıyorsa büyür; yazı dikeyde ortalanır.
+  function kutuOlculeri(sh, olc) {
+    const say = (v, vars) => (Number.isFinite(Number(v)) && v != null && v !== '' ? Number(v) : vars);
+    const size = Math.max(say(sh.size, 4), 0.1) || 4;
+    const pad = Math.max(say(sh.pad, size * 0.7), 0);
+    const x = say(sh.x, 0), y = say(sh.y, 0), w = Math.max(say(sh.w, 0), 0);
+    const aralik = size * 1.25;
+    const satirlar = satirlaraBol(sh.text, Math.max(w - 2 * pad, 0), (m) => olc(m, size));
+    const icH = satirlar.length * aralik;
+    const h = Math.max(say(sh.h, 0), icH + 2 * pad);
+    const sol = sh.align === 'left';
+    return { x, y, w, h, size, pad, aralik, satirlar, sol, r: Math.max(say(sh.r, 1.5), 0),
+      yaziX: sol ? x + pad : x + w / 2, ilkY: y + (h - icH) / 2 + size * 0.88 };
+  }
+
   // Kaynak sayfası penceresi (tahtanın üstünde; dokununca ya da Esc ile kapanır).
   function kaynakAc(src, baslik) {
     const eski = document.querySelector('.kaynak-pencere');
@@ -731,11 +771,7 @@
         const node = this._shape(sh);
         if (!node) continue;
         s.appendChild(node);
-        if (!instant) {
-          node.style.animationDelay = (eskiSekiller ? gecisSure * 0.5 : 0) + delay + 's';
-          node.classList.add(sh.kind === 'text' ? 'fade-in' : 'stroke-in');
-          delay += sh.kind === 'text' ? 0.2 : 0.5;
-        }
+        if (!instant) delay += this._belir(node, sh, (eskiSekiller ? gecisSure * 0.5 : 0) + delay);
       }
       if (eskiSekiller) {
         // Yeni çizimde olmayan eski şekiller yavaşça solar.
@@ -783,6 +819,11 @@
             a.yeniNode = this._shape(yeni);
             if (a.yeniNode) { a.yeniNode.style.opacity = '0'; node.after(a.yeniNode); }
           }
+        } else if (eski.kind === 'kutu') {
+          // Kutu bir gruptur (çerçeve + satırlar); satırlar yeniden bölündüğü için eski kutu solar, yenisi belirir.
+          a.tur = 'capraz';
+          a.yeniNode = this._shape(yeni);
+          if (a.yeniNode) { a.yeniNode.style.opacity = '0'; node.after(a.yeniNode); }
         } else {
           a.tur = 'sayi';
           a.alanlar = (ATTR[eski.kind] || []).filter((k) => Number.isFinite(Number(eski[k])) || Number.isFinite(Number(yeni[k])));
@@ -904,12 +945,22 @@
 
     // Şekil rengi: color (çizgi ve yazı), fill (true | renk adı | doku adı | hex), opacity (dolgunun saydamlığı,
     // 0–1), stroke (çizgi rengi ya da "none"), width (çizgi kalınlığı).
+    // kutu bir gruptur: aynı kurallar çerçevesine (rect gibi) ve yazısına (text gibi) ayrı ayrı uygulanır.
     _shape(sh) {
       const node = this._shapeNode(sh);
       if (!node) return null;
+      if (node._kutu) {
+        this._boya(node._kutu.cerceve, sh, false);
+        this._boya(node._kutu.yazi, sh, true);
+        return node;
+      }
+      return this._boya(node, sh, sh.kind === 'text');
+    }
+
+    _boya(node, sh, yazi) {
       const renk = renkCoz(sh.color);
       const ozel = renk && renk.deger;
-      if (sh.kind === 'text') {
+      if (yazi) {
         if (ozel) node.style.fill = renk.deger;
         return node;
       }
@@ -933,6 +984,47 @@
       }
       if (node.style.fill && sh.kind !== 'line' && sh.kind !== 'arrow') node.classList.add('dolgu-belir');
       return node;
+    }
+
+    // Yeni şeklin belirme canlandırması: çizgiler çizilir, yazı solarak gelir; kutuda önce çerçeve, sonra yazı.
+    // Bir sonraki şeklin ne kadar sonra başlayacağını (sn) döndürür.
+    _belir(node, sh, gecikme) {
+      if (node._kutu) {
+        node._kutu.cerceve.style.animationDelay = gecikme + 's';
+        node._kutu.cerceve.classList.add('stroke-in');
+        node._kutu.yazi.style.animationDelay = (gecikme + 0.3) + 's';
+        node._kutu.yazi.classList.add('fade-in');
+        return 0.5;
+      }
+      node.style.animationDelay = gecikme + 's';
+      node.classList.add(sh.kind === 'text' ? 'fade-in' : 'stroke-in');
+      return sh.kind === 'text' ? 0.2 : 0.5;
+    }
+
+    // Yazı genişliğini tahtanın kendi yazı tipiyle ölçer: tahtaya görünmez bir svg eklenir, iş bitince kaldırılır.
+    // Ölçüm büyük puntoda yapılıp oranlanır (küçük puntoda yuvarlama hatası olmasın). Ölçülemezse (tahta gizli,
+    // tarayıcı dışı ortam) harf sayısından kestirilir.
+    _yaziOlcer(sinif) {
+      const OLCEK = 100;
+      let s = null, t = null;
+      try {
+        const kok = this.root && this.root.isConnected ? this.root : null;
+        if (kok) {
+          s = svg('svg', { width: 0, height: 0, 'aria-hidden': 'true', style: 'position:absolute;left:-9999px;top:0;visibility:hidden' });
+          t = svg('text', { class: 'shape-text ' + sinif, 'font-size': OLCEK });
+          s.appendChild(t);
+          kok.appendChild(s);
+        }
+      } catch (e) { s = null; }
+      const kestir = (m, size) => Array.from(m).length * size * 0.56;
+      const olc = (m, size) => {
+        if (!m) return 0;
+        if (!s) return kestir(m, size);
+        let w = 0;
+        try { t.textContent = m; w = t.getComputedTextLength(); } catch (e) { w = 0; }
+        return w > 0 ? w * size / OLCEK : kestir(m, size);
+      };
+      return { olc, bitir: () => { if (s) s.remove(); } };
     }
 
     _shapeNode(sh) {
@@ -960,6 +1052,23 @@
           t.textContent = sh.text;
           return t;
         }
+        case 'kutu': {
+          // Yazılı kutu: yazı w genişliğine satır satır sığdırılır, yükseklik yazıya göre büyür (kutuOlculeri).
+          const olcer = this._yaziOlcer(sinif);
+          const k = kutuOlculeri(sh, olcer.olc);
+          olcer.bitir();
+          const g = svg('g', { class: 'kutu' });
+          const cerceve = svg('rect', { x: k.x, y: k.y, width: k.w, height: k.h, rx: k.r, class: cls, pathLength: pl });
+          const yazi = svg('text', { class: 'shape-text ' + sinif, 'text-anchor': k.sol ? 'start' : 'middle', 'font-size': k.size });
+          k.satirlar.forEach((satir, i) => {
+            const ts = svg('tspan', { x: +k.yaziX.toFixed(3), y: +(k.ilkY + i * k.aralik).toFixed(3) });
+            ts.textContent = satir;
+            yazi.appendChild(ts);
+          });
+          g.append(cerceve, yazi);
+          g._kutu = { cerceve, yazi, olcu: k };
+          return g;
+        }
         default:
           console.warn('Bilinmeyen şekil:', sh.kind);
           return null;
@@ -968,6 +1077,8 @@
   }
 
   Board.renkCoz = renkCoz; // testler ve belge için
+  Board.satirlaraBol = satirlaraBol;
+  Board.kutuOlculeri = kutuOlculeri;
   Board.DOKU_RENK = DOKU_RENK;
   Board.animDurdu = false; // canlı tahtada Duraklat tuşu canlandırmayı da bekletir
   AT.Board = Board;
