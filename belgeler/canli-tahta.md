@@ -88,7 +88,11 @@ kalıcı veri klasöründeki `ayarlar.json`'a `"profil": "ogretmen"` (ya da `"og
 | `ses_yeniden_baslat` | Pocket sesi açılamadıysa ya da durduysa beklemeden yeniden başlatır (kendiliğinden de bir dakikada bir dener) |
 
 Tahta komutları: başlık, madde, terim, not, tablo, akış, karşılaştırma, ders görseli,
-görselde işaretleme ve yakınlaştırma, serbest çizim (çizgi, ok, kutu, elips, yazı).
+görselde işaretleme ve yakınlaştırma, serbest çizim (çizgi, ok, dikdörtgen, elips, eğri, yazı, yazılı kutu).
+Komutların ve şekillerin tam listesi tek dosyadadır: `schema/tahta-komutlari.json` (komut sözlüğü). Claude'un
+gönderdiği her komut bu sözlüğe göre denetlenir (`tools/komut_denetle.py`). Denetim hiçbir komutu durdurmaz ya da
+değiştirmez; yalnız uyarır: çizimle ilgili uyarılar sonuçta `cizim_uyarilari`, öteki komutlarınki (bilinmeyen komut,
+eksik zorunlu alan, yanlış türde alan) `komut_uyarilari` olarak Claude'a döner.
 
 ## Eğitmenler: İnci ve Mercan
 
@@ -275,6 +279,69 @@ sonda cep tabanını izleyerek derine iner, kemik geriler. Ders dosyasında da a
 - Geçişin ilk yarısında eski etiketler dokuyla birlikte kayar; sonda yeni durumun etiketleri belirir.
 - Claude bütün animasyonu tek `tahta` çağrısıyla gönderir; ek bekleme ya da araç çağrısı gerekmez.
 - Şablonu olmayan yapılar (flep, alet hareketi, greft) için henüz canlandırma yoktur.
+
+## Serbest çizim: yazılı kutu ve artımlı çizim (4.1.3)
+
+**Yazılı kutu (`kutu`).** Akış şeması ya da kavram haritası çizerken dikdörtgen ile yazıyı ayrı ayrı göndermek
+yerine tek şekil kullanılır. Yazı verilen genişliğe sözcük sözcük satırlara bölünür; kutunun yüksekliği yazıya
+göre kendiliğinden büyür, yazı kutunun dışına taşmaz.
+
+```json
+{"type": "draw", "shapes": [
+  {"id": "k1", "kind": "kutu", "x": 4, "y": 26, "w": 27, "h": 28, "size": 3.6, "text": "Soru sor (PICO)"},
+  {"id": "k2", "kind": "kutu", "x": 35, "y": 26, "w": 27, "h": 28, "size": 3.6, "text": "En iyi kanıtı ara",
+   "color": "accent", "fill": true},
+  {"kind": "arrow", "x1": 31.5, "y1": 40, "x2": 34.5, "y2": 40}
+]}
+```
+
+| Alan | Anlamı | Varsayılan |
+|---|---|---|
+| `x`, `y`, `w` | Sol üst köşe ve genişlik (zorunlu) | |
+| `text` | Yazı (zorunlu); satır sonu `\n` ile zorlanabilir | |
+| `h` | En az yükseklik; yazı sığmazsa kutu büyür | yazıya göre |
+| `size` | Punto | 4 |
+| `pad` | İç boşluk | punto × 0,7 |
+| `align` | `center` (ortalı) ya da `left` (sola yaslı) | `center` |
+| `r` | Köşe yuvarlaklığı | 1,5 |
+
+Renk kuralları öteki şekillerle aynıdır (`color`, `fill`, `opacity`, `stroke`, `width`, `dashed`): `color` hem
+çerçeveyi hem yazıyı boyar. Satır aralığı punto × 1,25'tir; yazı dikeyde ortalanır. Tek başına sığmayan çok uzun
+bir sözcük harf harf bölünür. Aynı `id`'li kutu `gecis` ile yeniden gönderilirse eskisi solar, yenisi belirir.
+
+**Artımlı çizim (`ekle`, `sil`).** Adım adım büyüyen bir çizimde her seferinde bütün şekilleri yeniden göndermek
+gerekmez:
+
+```json
+{"adimlar": [
+  {"komutlar": [{"type": "draw", "shapes": [
+     {"id": "a", "kind": "kutu", "x": 10, "y": 30, "w": 36, "text": "Soru sor"},
+     {"id": "b", "kind": "kutu", "x": 62, "y": 30, "w": 36, "text": "Kanıtı ara"}]}],
+   "anlat": "Önce soruyu kurarız, sonra kanıtı ararız."},
+  {"komutlar": [{"type": "draw", "ekle": true, "shapes": [
+     {"id": "c", "kind": "kutu", "x": 114, "y": 30, "w": 36, "text": "Değerlendir"},
+     {"kind": "arrow", "x1": 99, "y1": 35, "x2": 113, "y2": 35}]}],
+   "anlat": "Bulduğumuz kanıtı eleştirel olarak değerlendiririz."},
+  {"komutlar": [{"type": "draw", "ekle": true, "sil": ["a"]}], "anlat": "İlk adımı kaldıralım."}
+]}
+```
+
+- `ekle: true`: tahtadaki çizim yerinde kalır. Gönderilen şekiller eklenir; tahtada aynı `id`'li şekil varsa
+  yerinde güncellenir (sırası değişmez), birebir aynıysa hiç dokunulmaz. Yalnız yeni ya da değişen şekil canlanır.
+  `gecis` de verilirse değişen şekil yeni hâline akarak geçer.
+- `sil: ["id", …]`: bu `id`'li şekiller solarak kalkar. Yalnız `ekle: true` ile çalışır; yalnız silmek için
+  `shapes` yazmak gerekmez. Silinebilmesi ya da güncellenebilmesi için şeklin `id`'si olmalıdır.
+- `ekle` verilmezse davranış eskisiyle aynıdır: çizim baştan kurulur, gönderilmeyen şekiller kalkar.
+- Kural, **`ekle` yalnız serbest şekillere uygulanır**: tahtada bir şablon (ör. `template: "dis"`) varsa şablon,
+  etiketleri ve süren öğrenci etkileşimi olduğu gibi kalır, şekiller üstüne eklenir. `ekle` komutunda `template`
+  yazılmaz; yazılırsa `ekle` yok sayılır, çizim baştan kurulur ve Claude'a uyarı döner.
+- Tahtadaki çizimin `viewBox`'ı korunur (komuttaki `viewBox` yok sayılır); `title` verilirse başlık değişir.
+- Tahtada çizim yokken (boş tahta ya da tablo, görsel gibi başka bir içerik) `ekle` düz çizim gibi çalışır.
+- Ders dosyasında da kullanılabilir. Oynatıcı geri sarınca bölümün komutlarını baştan sırayla çalıştırdığı için
+  sonuç aynıdır; `ekle`'nin dayandığı çizim aynı bölümde olmalıdır (yeni bölüm tahtayı temizler).
+- **Eski sürümler:** `kutu`, `ekle` ve `sil` 4.1.3 ile geldi. 4.1.2 ve öncesi `kutu`'yu çizmez, `ekle`'yi bilmediği
+  için çizimi baştan kurar. Bunları kullanan ders dosyası `gereken_surum: "4.1.3"` alanını taşır;
+  `python tools/komut_denetle.py --damgala <ders.json>` alanı kendisi yazar.
 
 ## Kullanım ipuçları
 

@@ -96,12 +96,21 @@ Bir bölüm içindeki komutlar birikir; yeni bölüm tahtayı temizler. Bölüm 
 | `table` | `headers[]`, `rows[][]`, `title?`, `caption?` | görsel |
 | `flow` | `nodes[]`, `direction?`: `row` · `column`, `title?` | görsel |
 | `compare` | `columns[]` = `{title, items?[], asset?, caption?, color?}`, `title?`; `asset` verilen sütunda fotoğraf gösterilir (yan yana karşılaştırma) | görsel |
-| `draw` | `shapes[]`, `viewBox?` (vars. `0 0 160 90`), `title?` | görsel |
+| `draw` | `shapes[]`, `viewBox?` (vars. `0 0 160 90`), `title?`, `ekle?`, `sil?[]` (artımlı çizim, 4.1.3) | görsel |
 | `clear` | | hepsi |
 
 `draw` şekilleri: `line`/`arrow` (`x1,y1,x2,y2`), `rect` (`x,y,w,h,r?`), `ellipse` (`cx,cy,rx,ry`),
-`path` (`d`), `text` (`x,y,text,size?,anchor?`). Ortak: `color` (`chalk` · `accent` · `ok` · `warn` · `info` · `muted`),
-`dashed`, `fill`. Çizgiler sırayla "elle çiziliyormuş" gibi belirir.
+`path` (`d`), `text` (`x,y,text,size?,anchor?`), `kutu` (`x,y,w,text,h?,size?,pad?,align?,r?`: yazıyı genişliğe
+sığdıran yazılı kutu, 4.1.3). Ortak: `color` (`chalk` · `accent` · `ok` · `warn` · `info` · `muted`),
+`dashed`, `fill`. Çizgiler sırayla "elle çiziliyormuş" gibi belirir. `ekle: true` tahtadaki çizimi yerinde bırakıp
+yalnız gönderilen şekilleri ekler ya da günceller, `sil` verilen `id`'leri kaldırır
+(ayrıntı: [canli-tahta.md](canli-tahta.md), "Serbest çizim").
+
+Komutların, şekillerin, alanların ve varsayılanların tek kaynağı `schema/tahta-komutlari.json` dosyasıdır (komut
+sözlüğü). `tools/komut_denetle.py` bu dosyayla denetler; ders şemasındaki komut tanımı ve `js/board.js` ile aynı
+kaldığını testler denetler (`tools/testler/test_komut_sozlugu.py`). Yeni komut ya da alan eklerken önce sözlüğe
+yazın. `kutu`, `ekle` ya da `sil` kullanan ders `gereken_surum: "4.1.3"` taşır
+(`python tools/komut_denetle.py --damgala <ders.json>`).
 
 Metinlerde `**kalın**` ve `_italik_` kullanılabilir. HTML yorumlanmaz.
 
