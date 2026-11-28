@@ -25,6 +25,8 @@ Onaylanan, metne sonraki aşamalarda girecek cümleler (29 Kasım 2026, Kemal Ü
 
 Aynı gün alınan, metne girmeyen kararlar: "önce anlat" denetimi vaka karar sorularını engellemez (vaka kartı açılan derste ya da etiketinde "vaka" geçen soruda); kendi PDF'inden sınavda hedefleri Nilgün belirler ve rapor bunu yazar.
 
+`nilgun.md` cümlesi metne girdi (Aşama 8). Bu değişiklikle kural izleri: `nilgun` 886bf71904 (`inci` bed88cbde9, `mercan` 67b1855b72, değişmedi).
+
 ## 4.1.2 (yayımlandı: 27 Kasım 2026)
 
 Yayımdaki kural izleri: `inci` 73aa226834, `mercan` e01a157225, `nilgun` 698004732a.
