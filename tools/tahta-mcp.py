@@ -238,10 +238,13 @@ def sunucuyu_baslat():
 
 
 def gonder(komut, bekle=True):
+    # bekletir: bu araç süreci bekletmeyi biliyor (4.1.3). Öğrencinin cevaplanmamış sözü varken gelen anlatımı sunucu
+    # reddetmek yerine bekletir ("bekletildi"); anlatima_devam ile oynar. Eski sunucu bu alanı yok sayar.
     try:
         if not bekle:
-            return istek("gonder", {"komut": komut, "bekle": 0.5}, zaman=30)
-        ilk = istek("gonder", {"komut": komut, "bekle": int(max(1, min(PARCA_SN, _kalan() - 2)))}, zaman=PARCA_SN + 20)
+            return istek("gonder", {"komut": komut, "bekle": 0.5, "bekletir": True}, zaman=30)
+        ilk = istek("gonder", {"komut": komut, "bekle": int(max(1, min(PARCA_SN, _kalan() - 2))), "bekletir": True},
+                    zaman=PARCA_SN + 20)
         no = ilk.get("no") if isinstance(ilk, dict) else None
         if no is None:
             return ilk
@@ -812,7 +815,11 @@ def _oturum_isle(a):
 
 
 def _anlatim_izle(r, ders, hedefler):
-    """tahta komutu gönderildi (r: ilk sonuç). Hedefleri bitince işaretlenmek üzere komut numarasıyla izlenir."""
+    """tahta komutu gönderildi (r: ilk sonuç). Hedefleri bitince işaretlenmek üzere komut numarasıyla izlenir.
+    Sunucu komutu beklettiyse (numarası yok, jetonu var) jetonla saklanır; anlatima_devam numarasını öğrenince izlenir."""
+    if isinstance(r, dict) and r.get("durum") == "bekletildi" and r.get("bekletme") is not None:
+        OTURUM.bekletildi(r["bekletme"], ders, hedefler)
+        return
     if not isinstance(r, dict) or r.get("gonderilmedi") or r.get("no") is None:
         return
     OTURUM.anlatim_bekliyor(int(r["no"]), ders, hedefler)
@@ -2491,21 +2498,58 @@ def videolari_coz(adimlar, ders):
             c.pop("video", None)
 
 
+def _bekletilenleri_izle(r):
+    """anlatima_devam sonucu: bekletilen anlatımlar numara aldı (r['bekletilen']: [{bekletme, no}]). Hedefleri artık
+    numarayla izlenir. Döner: numaralar (oynama sırasıyla)."""
+    nolar = []
+    for x in (r.get("bekletilen") or []) if isinstance(r, dict) else []:
+        if not isinstance(x, dict) or x.get("no") is None:
+            continue
+        nolar.append(int(x["no"]))
+        iz = OTURUM.bekletilen_al(x.get("bekletme"))
+        if iz:
+            OTURUM.anlatim_bekliyor(int(x["no"]), iz[0], iz[1])
+    return nolar
+
+
+def _bitenleri_isle(nolar):
+    """Bitişi tek tek beklenmemiş komutların (bekletilip sırayla oynayanlar) sonuçlarını sorar ve işler. Beklemez,
+    öğrencinin sözüne dokunmaz. Eski sunucuda bu istek yoktur; o zaman bir şey yapmaz."""
+    if not nolar:
+        return
+    try:
+        y = _ham_istek("sonuclar?no=" + ",".join(str(n) for n in nolar), zaman=5)
+    except Exception:
+        return
+    for n, sonuc in ((y or {}).get("sonuclar") or {}).items():
+        _anlatim_sonucu(int(n), sonuc)
+
+
 def ar_anlatima_devam(a):
     birak = a.get("birak") is True
     r = gonder({"tur": "devam", "birak": birak}, bekle=True)
     no = r.get("anlatim_no")
     if birak:
-        OTURUM.bekleyenleri_birak()  # bırakılan anlatımın hedefi anlatılmış sayılmaz
-    if birak or r.get("durum") not in ("devam_ediyor", "zaten_suruyor") or not no:
+        OTURUM.bekleyenleri_birak()  # bırakılan anlatımın hedefi anlatılmış sayılmaz (bekletilenler de bırakılır)
+    bekletilen = [] if birak else _bekletilenleri_izle(r)
+    suruyor = r.get("durum") in ("devam_ediyor", "zaten_suruyor") and bool(no)
+    if birak or not (suruyor or bekletilen):
         return metin(r)
-    # Anlatım sürüyor: bitişini tahta aracındaki gibi bekle (kullanıcı yine konuşursa hemen döner).
+    # Anlatım sürüyor: bitişini tahta aracındaki gibi bekle (kullanıcı yine konuşursa hemen döner). Bekletilen
+    # anlatımlar onun ardından sırayla oynar; sonuncusunun bitişi beklenir.
     try:
-        s = _suruyor_notu(uzun_bekle(int(no)))
+        s = _suruyor_notu(uzun_bekle(int(no))) if suruyor else None
+        if s is not None:
+            _anlatim_sonucu(int(no), s)  # araya girilen anlatım devamla bittiyse hedefi anlatılmış sayılır
+        if bekletilen and (s is None or s.get("durum") == "bitti"):
+            s = _suruyor_notu(uzun_bekle(bekletilen[-1]))
+            _anlatim_sonucu(bekletilen[-1], s)
+            _bitenleri_isle(bekletilen[:-1])
     except urllib.error.URLError:
         return metin(r)
-    _anlatim_sonucu(int(no), s)  # araya girilen anlatım devamla bittiyse hedefi anlatılmış sayılır
     s["devam"] = r.get("durum")
+    if bekletilen:
+        s["bekletilen"] = bekletilen  # bekletilip şimdi sırayla oynayan komutların numaraları
     return metin(s)
 
 

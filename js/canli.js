@@ -1501,7 +1501,7 @@
             // anlatımı bırakmak istiyor; duraklayan cevap (açık soru dahil) kapanır, devam/bırak hemen uygulanır.
             if (araCalisan && (durak.soz || durak.aktif)) araCevabiBirak();
             if (araCalisan || araSira.length) { araSira.push(k); araIsle(); } else anlatimaDon(k);
-          } else if (calisan && calisan.tur === 'adimlar' && (durak.soz || durak.aktif || calisan.askida)) {
+          } else if (!k.bekletilmis && calisan && calisan.tur === 'adimlar' && (durak.soz || durak.aktif || calisan.askida)) {
             // Elle duraklatılmışken (⏸) gelen yeni cevap da beklemez: duraklayan anlatım askıya alınır,
             // cevap hemen tahtaya gelir; ▶ ile anlatım kaldığı yerden sürer.
             // Söz alınıp duraklayan bir cevap varsa o bırakılır; yeni cevap onun yerine geçer.
@@ -1509,6 +1509,8 @@
             araSira.push(k);
             araIsle();
           } else {
+            // Bekletilmiş komut (k.bekletilmis: öğrencinin sözü cevaplanana kadar sunucuda bekledi) araya girmiş
+            // cevap değildir: her zaman sıranın sonuna girer, süren anlatımın ardından oynar.
             // Duraklatma bir anlatıma bağlı değilse (ör. video) yeni komut onu beklemesin.
             if (durak.aktif && !(calisan && calisan.tur === 'adimlar')) durak.sifirla();
             sira.push(k);

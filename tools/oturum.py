@@ -7,6 +7,7 @@ OTURUM, _SON_EGITMEN, _AKTIF, _sessizlik):
   - son araç çağrısı         aktif {ogrenci, ders}          (araç hatası o dersin değerlendirme formuna yazılır)
   - anlatılan hedefler       anlatilanlar / anlatildi       (yalnız anlatımı GERÇEKTEN biten hedefler)
   - bitişi beklenen anlatım  anlatim_bekliyor / anlatim_al  (komut no -> ders, hedefler)
+  - bekletilen anlatım       bekletildi / bekletilen_al     (bekletme jetonu -> ders, hedefler)
   - sessizlik sayacı         sessizlik_bas                  (uzun sessizlikte dinlemeyi bırakma)
 
 Diskte, öğrenci + ders başına küçük bir dosya:  <veri>/oturum/<öğrenci kimliği>/<ders>.json
@@ -46,6 +47,7 @@ class Oturum:
         self.sessizlik_bas = None  # kesintisiz sessizliğin başladığı an (yoksa None)
         self._anlatilan = {}      # ders -> {hedef}: bu çalıştırmada anlatımı biten hedefler (öğrenci bilinmese de)
         self._bekleyen = {}       # komut no -> (ders, [hedef]): gönderilmiş, bitişi henüz görülmemiş anlatımlar
+        self._bekletilen = {}     # bekletme jetonu -> (ders, [hedef]): sunucunun beklettiği, henüz numara almamış anlatımlar
         self.vaka_dersleri = set()  # vaka kartı açık dersler: vaka_oku ekler; hedefli tahta ya da egitmen_hazirla çıkarır (vaka soruları muaf)
         self._kilit = threading.RLock()  # araçlar ayrı iş parçacıklarında çalışır
 
@@ -141,3 +143,17 @@ class Oturum:
     def bekleyenleri_birak(self):
         with self._kilit:
             self._bekleyen.clear()
+            self._bekletilen.clear()
+
+    # ---- sunucunun beklettiği anlatımlar (öğrencinin sözü cevaplanana kadar) ----
+    def bekletildi(self, jeton, ders, hedefler):
+        """Sunucu anlatımı bekletti (numarası yok, jetonu var). anlatima_devam ile numara alınca izlenir."""
+        with self._kilit:
+            self._bekletilen[jeton] = (ders, list(hedefler or []))
+            for eski in sorted(self._bekletilen)[:-EN_COK_BEKLEYEN]:
+                del self._bekletilen[eski]
+
+    def bekletilen_al(self, jeton):
+        """Bekletilen anlatımın (ders, hedefler) kaydını kaldırıp döndürür; yoksa None."""
+        with self._kilit:
+            return self._bekletilen.pop(jeton, None)
