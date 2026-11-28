@@ -195,7 +195,11 @@ def kart_guncelle(ders, alanlar):
 
 
 LISTELER = {"dikkat", "yanilgilar", "sorular", "hedefler", "terimler", "kaynaklar", "notlar", "vakalar", "gorseller",
-            "onemli", "cizimler", "videolar"}
+            "onemli", "cizimler", "videolar", "bolumler"}
+# bolumler (4.1.3): öğretmenin onayladığı hazır anlatım bölümleri (canlı anlatımdan kaydedilen ya da elle yazılmış
+#           ders.json'dan bir kez içe alınan). {id, baslik, hedefler [hedef id], kademe, adimlar [{id, say?, board?, ...}],
+#           canli {adım id: [yalnız canlı tahtada çalışan özellikler]}, uyarilar, kaynak, onay}. Bu listeye yalnız
+#           bolum_kabul ve ders_json_ice_al ekler; oge_kaydet eklemez. Paketle bunlardan ders.json'ı üretir.
 # onemli:   dersin önemli noktaları            {id, metin, hedef?}
 # cizimler: tahtada kullanılacak hazır çizimler {id, baslik, sablon, varyant, bitis?, sure_sn?, tarif?, hedef?}
 #           "bitis" doluysa canlandırmadır: çizim "varyant" durumundan "bitis" durumuna akar (animasyon tarifi = tarif).
@@ -213,6 +217,8 @@ def oge_kaydet(ders, liste_adi, oge):
     """Bir listeye öğe ekler ya da aynı id'li öğeyi günceller (öğretmenin elle yazdığı ya da düzelttiği)."""
     if liste_adi not in LISTELER:
         raise ValueError("Bilinmeyen liste: %s" % liste_adi)
+    if liste_adi == "bolumler":
+        raise ValueError("Bölüm bu yoldan eklenmez: canlı anlatımdan kaydedilir (anlatimi_kaydet) ve sihirbazda onaylanır.")
     t = taslak_oku(ders)
     lst = t.setdefault(liste_adi, [])
     if liste_adi == "terimler":
@@ -1066,6 +1072,169 @@ ONERI_TALIMAT = """Öğretmen için ÖNERİ yaz; karar öğretmenindir. sihirbaz
 Bitince öğretmene önerilerin sihirbaz sayfasında onay beklediğini söyle."""
 
 
+# ---------- Hazır anlatım bölümleri: öneri -> öğretmen onayı -> bolumler ----------
+ADIM_ALANLARI = ("id", "say", "board", "question", "pauseAfter", "sourceRef", "basis")  # schema/ders.schema.json: step
+
+
+def taslak_gorselleri(t):
+    """Bölümlerin gösterebileceği görsel kimlikleri: taslaktaki makale şekilleri, içe alınmış dersin görselleri ve bu
+    bilgisayara kurulu dersin görselleri."""
+    out = {g.get("id") for g in t.get("gorseller", []) if g.get("id")}
+    out |= set(((t.get("ders_iskeleti") or {}).get("assets") or {}))
+    try:
+        import ders_modeli
+        import ders_paketi
+        m = ders_modeli.oku(os.path.join(ders_paketi.KOK, "lessons", ortak.ozel_kimlik(t["ders"])), kati=False)
+        out |= set(m.gorseller()) | set(((m.ders_json or {}).get("assets") or {}))
+    except Exception:
+        pass
+    return out
+
+
+def _adimlari_temizle(adimlar):
+    """Yalnız ders şemasının adım alanları kalır; boş adım atılır."""
+    out = []
+    for a in adimlar or []:
+        if not isinstance(a, dict):
+            continue
+        x = {k: copy.deepcopy(a[k]) for k in ADIM_ALANLARI if a.get(k) not in (None, "", [])}
+        if len(x) > 1 or (x and "id" not in x):
+            out.append(x)
+    return out
+
+
+def _adim_duzeltmeleri(adimlar, duzeltmeler):
+    """Öğretmenin önizlemedeki düzeltmeleri: [{id, say?, sil?}]. Okunan metin değişebilir, adım silinebilir; tahta
+    komutları ve sıra değişmez."""
+    duz = {d.get("id"): d for d in duzeltmeler or [] if isinstance(d, dict)}
+    out = []
+    for a in adimlar:
+        d = duz.get(a.get("id"))
+        if d and d.get("sil"):
+            continue
+        a = dict(a)
+        if d and "say" in d:
+            metin = str(d.get("say") or "").strip()
+            if metin:
+                a["say"] = metin
+            else:
+                a.pop("say", None)
+        if len(a) > 1:
+            out.append(a)
+    return out
+
+
+def _bolumu_denetle(t, b):
+    """Bölümün denetim bilgilerini (uyarilar, canli) yeniler; bölümün saklanmasını engelleyen hataları döndürür."""
+    d = anlatim_kaydi.bolum_denetle(b.get("adimlar"), gorseller=taslak_gorselleri(t), sablon_uyarilari=_sablon_adi_uyarisi)
+    b["uyarilar"], b["canli"] = d["uyarilar"], d["canli"]
+    hatalar = list(d["hatalar"])
+    if not str(b.get("baslik") or "").strip():
+        hatalar.append("Bölümün başlığı yok.")
+    if b.get("kademe", "fakulte") not in KADEMELER:
+        hatalar.append("Kademe fakulte, acik ya da paylasilmaz olmalı.")
+    return hatalar
+
+
+def _bolum_alanlari(t, b, alanlar):
+    """Öğretmenin düzeltebildiği alanlar: baslik, hedefler, kademe, adimlar (okunan metin, adım silme)."""
+    alanlar = alanlar or {}
+    if "baslik" in alanlar:
+        b["baslik"] = str(alanlar["baslik"] or "").strip()
+    if "kademe" in alanlar:
+        b["kademe"] = alanlar["kademe"]
+    if "hedefler" in alanlar:
+        var = {h.get("id") for h in t.get("hedefler", [])}
+        b["hedefler"] = [h for h in (alanlar["hedefler"] or []) if h in var]
+    if "adimlar" in alanlar:
+        b["adimlar"] = _adim_duzeltmeleri(b.get("adimlar") or [], alanlar["adimlar"])
+
+
+@_tek_yazar
+def bolum_onerisi_yaz(ders, baslik, adimlar, hedefler=None, kim="claude", kaynak=None):
+    """Canlı anlatımdan çevrilmiş bir bölümü taslağa "bölüm önerisi" olarak yazar (bekleyen önerilere eklenir).
+    Öğretmen sihirbazda önizleyip onaylayana kadar bolumler listesine ve pakete girmez. Denetimden geçmeyen bölüm
+    yazılmaz (ValueError)."""
+    t = taslak_oku(ders)
+    var = {h.get("id") for h in t.get("hedefler", [])}
+    x = {"baslik": str(baslik or "").strip(), "adimlar": _adimlari_temizle(adimlar),
+         "hedefler": [h for h in (hedefler or []) if h in var]}
+    hatalar = _bolumu_denetle(t, x)
+    if hatalar:
+        raise ValueError("Bölüm kaydedilemedi: " + " ".join(hatalar))
+    bilinmeyen = [h for h in (hedefler or []) if h not in var]
+    if bilinmeyen:
+        x["uyarilar"] = x["uyarilar"] + ["Taslakta olmayan hedef çıkarıldı: %s" % ", ".join(map(str, bilinmeyen))]
+    if kaynak:
+        x["kaynak"] = kaynak
+    o = t.setdefault("oneriler", {})
+    lst = [y for y in o.get("bolumler") or [] if isinstance(y, dict)]
+    ayni = next((y for y in lst if y.get("baslik") == x["baslik"] and y.get("adimlar") == x["adimlar"]), None)
+    if ayni:
+        return ayni  # aynı bölüm zaten onay bekliyor
+    sayaclar = t.setdefault("oneri_sayaclari", {})
+    anahtar = "%s-b" % kim
+    sayaclar[anahtar] = int(sayaclar.get(anahtar) or 0) + 1
+    x.update(oneri_id="%s-%d" % (anahtar, sayaclar[anahtar]), kim=kim, tarih=time.strftime("%Y-%m-%d %H:%M"))
+    o["bolumler"] = lst + [x]
+    taslak_yaz(ders, t)
+    return x
+
+
+@_tek_yazar
+def bolum_kabul(ders, oneri_id, duzeltme=None):
+    """Öğretmen bölüm önerisini önizledi ve (düzelttiği hâliyle) onayladı: bolumler listesine geçer. Varsayılan
+    paylaşım kademesi "fakulte"dir (öğretmen onaylarken değiştirebilir). Yalnız sihirbaz sayfasından çağrılır."""
+    t = taslak_oku(ders)
+    lst = (t.get("oneriler") or {}).get("bolumler") or []
+    x = next((y for y in lst if y.get("oneri_id") == oneri_id), None)
+    if not x:
+        raise ValueError("Öneri bulunamadı (yenilenmiş olabilir).")
+    b = {"baslik": x.get("baslik"), "hedefler": list(x.get("hedefler") or []), "kademe": "fakulte",
+         "adimlar": copy.deepcopy(x.get("adimlar") or [])}
+    _bolum_alanlari(t, b, duzeltme)
+    bolumler = t.setdefault("bolumler", [])
+    kullanilan = {y.get("id") for y in bolumler} | {a.get("id") for y in bolumler for a in y.get("adimlar") or []}
+    n = len(bolumler) + 1
+    while "B%d" % n in kullanilan or any(str(k).startswith("B%d-" % n) for k in kullanilan):
+        n += 1
+    b["id"] = "B%d" % n
+    for i, a in enumerate(b["adimlar"], 1):  # adım kimlikleri ders içinde benzersiz ve kalıcıdır
+        a["id"] = "%s-a%d" % (b["id"], i)
+    hatalar = _bolumu_denetle(t, b)
+    if hatalar:
+        raise ValueError("Bölüm onaylanamadı: " + " ".join(hatalar))
+    b["kaynak"] = "canli"
+    b["onay"] = {"tarih": time.strftime("%Y-%m-%d %H:%M")}
+    bolumler.append(b)
+    t["oneriler"]["bolumler"] = [y for y in lst if y.get("oneri_id") != oneri_id]
+    taslak_yaz(ders, t)
+    return b
+
+
+@_tek_yazar
+def bolum_guncelle(ders, bid, alanlar):
+    """Öğretmen onaylı bir bölümü düzeltir (başlık, hedefler, kademe, okunan metin, adım silme). Düzelten öğretmen
+    olduğu için onay kalır. Yalnız sihirbaz sayfasından çağrılır."""
+    t = taslak_oku(ders)
+    b = next((y for y in t.get("bolumler", []) if y.get("id") == bid), None)
+    if not b:
+        raise ValueError("Bölüm bulunamadı: %s" % bid)
+    yeni = copy.deepcopy(b)
+    _bolum_alanlari(t, yeni, alanlar)
+    hatalar = _bolumu_denetle(t, yeni)
+    if hatalar:
+        raise ValueError("Bölüm kaydedilemedi: " + " ".join(hatalar))
+    b.clear()
+    b.update(yeni)
+    taslak_yaz(ders, t)
+    return b
+
+
+def bolum_onayli(b):
+    return bool(b.get("onay")) and bool(b.get("adimlar"))
+
+
 # ---------- Üretilmiş içeriğin denetimi (kaydedilmiş anlatım bölümü, serbest çizim) ----------
 # Hangi kademedeki içerik nereye gider: açık her pakete, fakülte yalnız fakülte paketine, "Hiç paylaşılmaz" yalnız bu
 # bilgisayardaki derse. Onay bekleyen not hiçbir yere gitmez.
@@ -1184,6 +1353,16 @@ def denetle(ders):
         else:
             uyarilar.append("Çizim %s (%s): onayınızı bekliyor. Önizleyip onaylamadığınız serbest çizim pakete girmez."
                             % (c.get("id"), c.get("baslik") or CIZIM_TUR_ADI.get(tur, tur)))
+    for b in t.get("bolumler", []):
+        if not bolum_onayli(b):
+            continue
+        ad = "Bölüm %s (%s)" % (b.get("id"), b.get("baslik"))
+        hatalar += ["%s: %s" % (ad, h) for h in _bolumu_denetle(t, copy.deepcopy(b))]
+        hatalar += icerik_sorunlari(t, "%s \n%s" % (b.get("baslik") or "", anlatim_kaydi.bolum_metni(b.get("adimlar"))),
+                                    b.get("kademe", "fakulte"), ad)
+        if b.get("canli"):
+            uyarilar.append("%s: %d adımda yalnız canlı tahtada tam çalışan özellik var; oynatıcıda o adımlar eksik "
+                            "görünür (bölümün önizlemesinde işaretli)." % (ad, len(b["canli"])))
     for v in t.get("videolar", []):
         if v.get("tur") == "dosya":
             if not os.path.isfile(os.path.join(dosya_klasoru(ders), "videolar", os.path.basename(v.get("dosya") or "-"))):

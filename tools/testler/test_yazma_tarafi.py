@@ -384,5 +384,181 @@ class SunucudaCizimOnayi(SunucudaNotOnayi):
         self.assertIn("onay", t["cizimler"][0])
 
 
+ADIMLAR = [{"id": "a1", "say": "Dişeti cebi, epitelin apikale göç etmesiyle derinleşir.",
+            "board": [{"type": "title", "text": "Cep oluşumu"}, dict(SERBEST)]},
+           {"id": "a2", "say": "Şimdi şekle bakalım.", "board": [{"type": "draw", "template": "dis", "variant": "saglikli", "gecis": 3}]}]
+
+
+class BolumOnerisi(Temel):
+    """4a.3: bölüm önerisi -> öğretmen onayı -> taslağın bolumler listesi."""
+
+    def oner(self, d, **kw):
+        return sh.bolum_onerisi_yaz(d, kw.pop("baslik", "Cep oluşumu"), kw.pop("adimlar", ADIMLAR), kw.pop("hedefler", ["H1"]), **kw)
+
+    def test_oneri_bekler_onaysiz_bolumlere_girmez(self):
+        d = self.taslak()
+        x = self.oner(d, hedefler=["H1", "H9"], kaynak={"cagrilar": [1, 2]})
+        self.assertEqual((x["oneri_id"], x["kim"], x["hedefler"]), ("claude-b-1", "claude", ["H1"]))
+        self.assertEqual(list(x["canli"]), ["a2"], "gecis kullanan adım yalnız canlı diye işaretlenir")
+        self.assertTrue(any("H9" in u for u in x["uyarilar"]))
+        t = sh.taslak_oku(d)
+        self.assertEqual(t.get("bolumler", []), [])
+        self.assertEqual(len(t["oneriler"]["bolumler"]), 1)
+        self.assertTrue(any("1 öneri onay bekliyor" in u for u in sh.denetle(d)["uyarilar"]))
+        # Aynı bölüm ikinci kez önerilirse çoğalmaz; başka öneri türleri bölüm önerisini silmez.
+        self.assertEqual(self.oner(d, hedefler=["H1", "H9"])["oneri_id"], "claude-b-1")
+        sh.oneri_yaz(d, {"hedefler": [{"baslik": "Yeni hedef"}]})
+        self.assertEqual(len(sh.taslak_oku(d)["oneriler"]["bolumler"]), 1)
+
+    def test_gecersiz_bolum_yazilmaz(self):
+        d = self.taslak()
+        for kw in ({"baslik": " "}, {"adimlar": []}, {"adimlar": [{"id": "a1", "board": [{"type": "image", "asset": "yok"}]}]},
+                   {"adimlar": [{"id": "a1", "say": "data:image/png;base64,AAAA"}]}):
+            with self.assertRaises(ValueError, msg=kw):
+                self.oner(d, **kw)
+        self.assertNotIn("bolumler", sh.taslak_oku(d)["oneriler"])
+
+    def test_sihirbaz_oner_bolum_yazamaz(self):
+        """Bölüm yalnız canlı anlatımdan (anlatimi_kaydet) gelir: genel öneri yolu bölüm kabul etmez."""
+        d = self.taslak()
+        self.assertNotIn("bolumler", sh.ONERI_TURLERI)
+        o = sh.oneri_yaz(d, {"bolumler": [{"baslik": "Sızan", "adimlar": ADIMLAR}]})
+        self.assertNotIn("bolumler", o)
+        self.oner(d)
+        with self.assertRaises(ValueError):
+            sh.oneri_kabul(d, "bolumler", "claude-b-1")  # genel kabul yolu bölümü onaylayamaz
+        with self.assertRaises(ValueError):
+            sh.oge_kaydet(d, "bolumler", {"baslik": "Elle", "adimlar": ADIMLAR, "onay": {"tarih": "x"}})
+        self.assertEqual(sh.taslak_oku(d).get("bolumler", []), [])
+
+    def test_onay_duzeltmeyle_ve_kalici_kimliklerle(self):
+        d = self.taslak()
+        self.oner(d)
+        b = sh.bolum_kabul(d, "claude-b-1", {"baslik": "Cep nasıl oluşur", "adimlar": [{"id": "a1", "say": "Düzeltilmiş cümle."}]})
+        self.assertEqual((b["id"], b["baslik"], b["kademe"], b["kaynak"]), ("B1", "Cep nasıl oluşur", "fakulte", "canli"))
+        self.assertEqual([(a["id"], a.get("say")) for a in b["adimlar"]],
+                         [("B1-a1", "Düzeltilmiş cümle."), ("B1-a2", "Şimdi şekle bakalım.")])
+        self.assertEqual(list(b["canli"]), ["B1-a2"])
+        self.assertIn("tarih", b["onay"])
+        t = sh.taslak_oku(d)
+        self.assertEqual((len(t["bolumler"]), t["oneriler"]["bolumler"]), (1, []))
+        with self.assertRaises(ValueError):
+            sh.bolum_kabul(d, "claude-b-1")
+        # İkinci bölüm: kimlikler çakışmaz; silinen bölümün kimliği adım kimlikleriyle karışmaz.
+        self.oner(d, baslik="İkinci")
+        self.assertEqual(sh.bolum_kabul(d, "claude-b-2")["id"], "B2")
+        self.assertTrue(any("yalnız canlı" in u for u in sh.denetle(d)["uyarilar"]))
+
+    def test_ogretmen_duzeltir_adim_siler_reddeder(self):
+        d = self.taslak()
+        self.oner(d)
+        sh.bolum_kabul(d, "claude-b-1")
+        b = sh.bolum_guncelle(d, "B1", {"kademe": "acik", "hedefler": ["H1", "yok"],
+                                        "adimlar": [{"id": "B1-a2", "sil": True}, {"id": "B1-a1", "say": "Yeni metin."}]})
+        self.assertEqual((b["kademe"], b["hedefler"], [a["id"] for a in b["adimlar"]], b["adimlar"][0]["say"], b["canli"]),
+                         ("acik", ["H1"], ["B1-a1"], "Yeni metin.", {}))
+        self.assertIn("onay", b, "öğretmenin kendi düzeltmesi onayı düşürmez")
+        with self.assertRaises(ValueError):
+            sh.bolum_guncelle(d, "B1", {"adimlar": [{"id": "B1-a1", "sil": True}]})  # adımsız bölüm olmaz
+        with self.assertRaises(ValueError):
+            sh.bolum_guncelle(d, "B1", {"kademe": "herkes"})
+        self.assertEqual(sh.taslak_oku(d)["bolumler"][0]["kademe"], "acik", "başarısız düzeltme bölümü bozmaz")
+        self.oner(d, baslik="Reddedilecek")
+        sh.oneri_reddet(d, "bolumler", "claude-b-2")
+        self.assertEqual(sh.taslak_oku(d)["oneriler"]["bolumler"], [])
+        self.assertEqual(sh.oge_sil(d, "bolumler", "B1")["bolumler"], [])
+
+
+class SunucudaBolumOnayi(SunucudaNotOnayi):
+    def test_arac_sureci_bolumu_onaylayamaz_duzeltemez(self):
+        d = self.taslak()
+        sh.bolum_onerisi_yaz(d, "Cep oluşumu", ADIMLAR, ["H1"])
+        kod, _ = self.iste("bolum_kabul", {"ders": d, "oneri_id": "claude-b-1"}, arac=True)
+        self.assertEqual(kod, 403)
+        self.assertEqual(sh.taslak_oku(d).get("bolumler", []), [])
+        kod, t = self.iste("bolum_kabul", {"ders": d, "oneri_id": "claude-b-1", "duzeltme": {"kademe": "acik"}})
+        self.assertEqual((kod, t["bolumler"][0]["kademe"]), (200, "acik"))
+        kod, _ = self.iste("bolum_guncelle", {"ders": d, "id": "B1", "alanlar": {"baslik": "Araçtan"}}, arac=True)
+        self.assertEqual(kod, 403)
+        kod, t = self.iste("bolum_guncelle", {"ders": d, "id": "B1", "alanlar": {"baslik": "Öğretmenden"}})
+        self.assertEqual(t["bolumler"][0]["baslik"], "Öğretmenden")
+
+
+@unittest.skipIf(sh is None, "öğrenci sürümü: ders hazırlama dosyaları yok")
+class AnlatimiKaydetAraci(Temel):
+    """4a.2: anlatimi_kaydet aracı günlükteki çağrıları bölüm önerisine çevirir."""
+
+    def setUp(self):
+        super().setUp()
+        import importlib.util
+        import anlatim_kaydi
+        self.ak = anlatim_kaydi
+        spec = importlib.util.spec_from_file_location("tahta_mcp_kayit", os.path.join(KOK, "tools", "tahta-mcp.py"))
+        self.m = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(self.m)
+
+    def arac(self, **a):
+        r = self.m.ISLEYICILER["anlatimi_kaydet"](a)
+        return bool(r.get("isError")), json.loads(r["content"][0]["text"])
+
+    def gunluk(self):
+        self.ak.gunluge_yaz("ozel-akut", [{"anlat": "Dişeti cebi, epitelin apikale göç etmesiyle derinleşir.",
+                                           "komutlar": [{"type": "plan", "bolumler": [{"baslik": "Cep"}]},
+                                                        {"type": "title", "text": "Cep oluşumu"}]}], ["H1"], bolum=1)
+        self.ak.gunluge_yaz("ozel-akut", [{"anlat": "Sorunuzun cevabı şu."}], araya_girdi=True)
+        self.ak.gunluge_yaz("ozel-akut", [{"anlat": "Hangi parça mine?", "komutlar": [
+            {"type": "draw", "template": "dis", "variant": "saglikli", "isaretle": {"soru": "Mine?", "dogru": ["mine"]}}]},
+            {"komutlar": [{"type": "kaynak", "text": "Herrera 2018, s. 3"}], "anlat": "Kaynağımız bu."}], ["H1"])
+
+    def test_listeler_cevirir_oneri_yazar(self):
+        d = self.taslak()
+        self.gunluk()
+        hata, y = self.arac(ders="ozel-akut")
+        self.assertFalse(hata)
+        self.assertEqual([(c["sira"], c.get("araya_girdi")) for c in y["cagrilar"]], [(1, None), (2, True), (3, None)])
+        self.assertEqual(y["cagrilar"][0]["ilk_cumle"], "Dişeti cebi, epitelin apikale göç etmesiyle derinleşir.")
+        self.assertEqual(sh.taslak_oku(d)["oneriler"], {}, "listelemek taslağa bir şey yazmaz")
+        hata, y = self.arac(ders="akut", baslik="Cep oluşumu", cagrilar=[1, 3])
+        self.assertFalse(hata, y)
+        self.assertEqual((y["durum"], y["adim"], y["hedefler"], list(y["yalniz_canli"])), ("öneri yazıldı", 3, ["H1"], ["a2"]))
+        x = sh.taslak_oku(d)["oneriler"]["bolumler"][0]
+        self.assertEqual(x["adimlar"][0], {"id": "a1", "say": "Dişeti cebi, epitelin apikale göç etmesiyle derinleşir.",
+                                           "board": [{"type": "title", "text": "Cep oluşumu"}]})
+        self.assertEqual(x["adimlar"][2]["board"], [{"type": "kaynak", "text": "Herrera 2018, s. 3"}])
+        self.assertEqual(x["kaynak"]["cagrilar"], [1, 3])
+        self.assertEqual(sh.taslak_oku(d).get("bolumler", []), [], "araç bölümü onaylayamaz; öneri öğretmeni bekler")
+
+    def test_gecersiz_istekler(self):
+        d = self.taslak()
+        self.gunluk()
+        for a in ({"ders": d, "cagrilar": [1]}, {"ders": d, "baslik": "X", "cagrilar": [9]},
+                  {"ders": d, "baslik": "X", "cagrilar": "1,2"}, {"ders": ""}):
+            with self.assertRaises(ValueError, msg=a):
+                self.m.ISLEYICILER["anlatimi_kaydet"](a)
+
+    def test_derste_olmayan_gorsel_kaydedilmez(self):
+        d = self.taslak()
+        self.ak.gunluge_yaz("ozel-akut", [{"anlat": "Şekle bakın.", "komutlar": [{"type": "image", "asset": "sekil9"}]}])
+        hata, y = self.arac(ders=d, baslik="Şekil", cagrilar=[1])
+        self.assertTrue(hata)
+        self.assertIn("sekil9", y["neden"])
+        sh.oge_kaydet(d, "gorseller", {"id": "sekil9", "baslik": "Şekil 9", "makaleden": {"kaynak": "K1", "sayfa": 2}})
+        hata, y = self.arac(ders=d, baslik="Şekil", cagrilar=[1])
+        self.assertFalse(hata, y)
+
+    def test_taslagi_olmayan_derste_acikca_soyler(self):
+        self.ak.gunluge_yaz("kendi-makalelerim", [{"anlat": "Bir şey."}])
+        for ders in ("kendi-makalelerim", "betikle-uretilen-ders"):
+            hata, y = self.arac(ders=ders, baslik="X", cagrilar=[1])
+            self.assertTrue(hata)
+            self.assertIn("sihirbaz taslağı yok", y["not"])
+
+    def test_bos_gunluk(self):
+        d = self.taslak()
+        hata, y = self.arac(ders=d)
+        self.assertEqual((hata, y["cagrilar"]), (False, []))
+        self.assertIn("ozel-akut", y["not"])
+
+
 if __name__ == "__main__":
     unittest.main()

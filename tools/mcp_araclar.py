@@ -345,6 +345,24 @@ ARACLAR = [
             "required": ["ders", "dosya"]},
     },
     {
+        "name": "anlatimi_kaydet",
+        "description": "Öğretmen için: tahtada anlattığın bir konuyu dersin hazır bölümü olarak ÖNERİR. Önce cagrilar vermeden "
+                       "çağır: bu derste tahtada biten tahta çağrılarının listesi (sıra, saat, ilk cümle) döner. Sonra bölüme "
+                       "girecek çağrıları sırasıyla cagrilar ile, başlığı baslik ile ver. Araç adımları bölüme çevirir (anlat → "
+                       "okunacak metin, komutlar → tahta), komutları ve görsel kimliklerini denetler, oynatıcının yapamadığı canlı "
+                       "özellikleri (gecis, isaretle, etiket_surukle, tabloda '?', video bitince anlatım) 'yalnız canlı' diye "
+                       "işaretler ve bölümü sihirbazda öğretmenin onayına bırakır; öğretmen önizleyip onaylamadan pakete girmez. "
+                       "Yalnız sihirbazla hazırlanmış derste çalışır. Bölüme makale metni ya da görselin kendisi girmez (yalnız "
+                       "görsel kimliği ve kaynak komutu); ses üretilmez.",
+        "inputSchema": {"type": "object", "properties": {
+            "ders": {"type": "string", "description": "ders kimliği"},
+            "baslik": {"type": "string", "description": "bölümün başlığı"},
+            "hedef": {"type": "string", "description": "bölümün işlediği hedef kimlikleri, virgülle (verilmezse çağrıların hedefleri)"},
+            "cagrilar": {"type": "array", "items": {"type": "integer"},
+                         "description": "bölüme girecek tahta çağrılarının sıra numaraları, anlatım sırasıyla"}},
+            "required": ["ders"]},
+    },
+    {
         "name": "ders_bitir",
         "description": "Öğrenci dersi bitirince (bütün hedefler ele alındı ya da öğrenci 'bitirdim' dedi) çağır. Tamamlama "
                        "raporunu öğrencinin bilgisayarına yazar (hedefler, zorlandığı konular, vakalar, çalışma süresi, "

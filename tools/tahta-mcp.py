@@ -97,7 +97,7 @@ from mcp_araclar import ARACLAR, KOMUT_SEMASI, TALIMAT  # noqa: E402,F401  (ara�
 # Öğretmen profili: KLINIK_KOC_PROFIL=ogretmen, ayarlar.json'da "profil": "ogretmen" ya da bu bilgisayarda ders
 # sihirbazı kullanılmışsa (veri klasöründe sihirbaz/ taslakları) kendiliğinden.
 OGRETMEN_ARACLARI = {"sihirbaz_oku", "sihirbaz_oner", "makale_sayfasi_bak", "makale_sekli_ekle", "degerlendirme_ozeti",
-                     "sihirbaz_taslak_ac", "sihirbaz_not_ekle"}
+                     "sihirbaz_taslak_ac", "sihirbaz_not_ekle", "anlatimi_kaydet"}
 GIZLI_ARACLAR = {"dinle"}  # eski ad: bekle'ye yönlenir; eski sohbetler çağırırsa çalışır ama listede görünmez
 
 
@@ -2899,6 +2899,68 @@ def ar_sihirbaz_not_ekle(a):
     return metin(out)
 
 
+# ---- Canlı anlatımı ders bölümü olarak kaydetme (4.1.3; yalnız öğretmen) ----
+TASLAKSIZ_NOTU = ("Bu dersin sihirbaz taslağı yok (betikle üretilmiş ders ya da 'Kendi makalelerim'). Canlı anlatım yalnız "
+                  "ders hazırlama sihirbazıyla hazırlanmış bir derse bölüm olarak kaydedilebilir; bu derste kaydedilemez.")
+GUNLUK_SECIM_NOTU = ("Bu derste tahtada biten tahta çağrıları (eskiden yeniye). Bölüme girecek olanların sıra numaralarını "
+                     "cagrilar ile, bölümün başlığını baslik ile vererek yeniden çağır. Öğrencinin sorusuna araya giren "
+                     "cevapları (araya_girdi) bölüme alma.")
+BOLUM_ONERI_NOTU = ("Bölüm sihirbaza 'bölüm önerisi' olarak yazıldı; pakete girmedi. Öğretmene söyle: sihirbazın 8. adımında "
+                    "bölümü küçük tahtada adım adım önizleyip düzeltir, onaylar ya da siler. 'yalniz_canli' adımları oynatıcıda "
+                    "eksik görünür; öğretmen önizlemede görür. Bölümün hazır sesi yoktur (oynatıcı tarayıcı sesiyle okur).")
+
+
+def ar_anlatimi_kaydet(a):
+    if anlatim_kaydi is None or sihirbaz is None:
+        raise ValueError("Anlatımı bölüm olarak kaydetme yalnız öğretmen sürümünde vardır.")
+    ders = (a.get("ders") or OTURUM.ders or "").strip()
+    if not ders:
+        raise ValueError("Hangi ders? ders alanını ver.")
+    taslak = sihirbaz.kurulu_dersin_taslagi(ders)
+    if not taslak:
+        return metin({"durum": "kaydedilemez", "ders": ders, "not": TASLAKSIZ_NOTU}, hata=True)
+    kurulu = ortak.ozel_kimlik(taslak)
+    _gunluk_tara()
+    kayitlar = anlatim_kaydi.gunluk(kurulu)
+    istenen = a.get("cagrilar")
+    if not istenen:
+        out = {"ders": kurulu, "taslak": taslak, "cagrilar": anlatim_kaydi.gunluk_ozeti(kayitlar)[-60:], "not": GUNLUK_SECIM_NOTU}
+        if not kayitlar:
+            out["not"] = ("Bu ders için günlükte biten tahta çağrısı yok. Günlüğe yalnız tahtada sonuna kadar oynayan tahta "
+                          "çağrıları girer; tahta çağrılarına ders alanını ('%s') ver." % kurulu)
+        return metin(out)
+    if not isinstance(istenen, list):
+        raise ValueError("cagrilar bir sıra numarası listesi olmalı (ör. [3, 4, 5]).")
+    sirali = {k.get("sira"): k for k in kayitlar}
+    try:
+        istenen = [int(x) for x in istenen]
+    except (TypeError, ValueError):
+        raise ValueError("cagrilar bir sıra numarası listesi olmalı (ör. [3, 4, 5]).")
+    yok = [x for x in istenen if x not in sirali]
+    if yok:
+        raise ValueError("Günlükte bu sıra numaraları yok: %s. Önce cagrilar vermeden çağırıp listeye bak." % ", ".join(map(str, yok)))
+    baslik = (a.get("baslik") or "").strip()
+    if not baslik:
+        raise ValueError("Bölümün başlığını ver (baslik).")
+    secilen = [sirali[x] for x in istenen]
+    adimlar = anlatim_kaydi.cevir(secilen)
+    hedefler = _hedefler(a.get("hedef")) or list(dict.fromkeys(h for k in secilen for h in k.get("hedef") or []))
+    # Görsel kimlikleri kurulu derste tanımlı olmalı (taslaktakiler de sayılır: sihirbaz ikisine de bakar).
+    try:
+        x = sihirbaz.bolum_onerisi_yaz(taslak, baslik, adimlar, hedefler, kim="claude",
+                                       kaynak={"ders": kurulu, "cagrilar": istenen,
+                                               "saat": [secilen[0].get("saat"), secilen[-1].get("saat")]})
+    except ValueError as e:
+        return metin({"durum": "kaydedilmedi", "neden": str(e)}, hata=True)
+    out = {"durum": "öneri yazıldı", "taslak": taslak, "oneri_id": x.get("oneri_id"), "baslik": x.get("baslik"),
+           "adim": len(x.get("adimlar") or []), "hedefler": x.get("hedefler"), "not": BOLUM_ONERI_NOTU}
+    if x.get("canli"):
+        out["yalniz_canli"] = x["canli"]
+    if x.get("uyarilar"):
+        out["komut_uyarilari"] = x["uyarilar"][:12]
+    return metin(out)
+
+
 # ---------- Ders sonu: tamamlama raporu, tekrar kartları, depolama, arşiv ----------
 def sayfayi_ac(adres):
     if not sunucu_acik():
@@ -3152,6 +3214,7 @@ ISLEYICILER = {"egitmen_hazirla": ar_egitmen_hazirla, "kayit_oku": ar_kayit_oku,
                "makale_bul": ar_makale_bul, "makale_ekle": ar_makale_ekle,
                "sihirbaz_oku": ar_sihirbaz_oku, "sihirbaz_oner": ar_sihirbaz_oner,
                "sihirbaz_taslak_ac": ar_sihirbaz_taslak_ac, "sihirbaz_not_ekle": ar_sihirbaz_not_ekle,
+               "anlatimi_kaydet": ar_anlatimi_kaydet,
                "ders_bitir": ar_ders_bitir, "program_onerisi": ar_program_onerisi,
                "calisma_secimi": ar_calisma_secimi, "sablon_bilgisi": ar_sablon_bilgisi, "degerlendirme_notu": ar_degerlendirme_notu,
                "degerlendirme_ozeti": ar_degerlendirme_ozeti,
