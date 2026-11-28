@@ -716,7 +716,9 @@ ARACLAR = [
                 "type": "object", "properties": {
                     "komutlar": {"type": "array", "items": KOMUT_SEMASI},
                     "anlat": {"type": "string", "description": "bu adımda sesli okunacak metin"}}}},
-            "bekle": {"type": "boolean", "description": "anlatımın bitmesini bekle (varsayılan: evet)"}},
+            "bekle": {"type": "boolean", "description": "anlatımın bitmesini bekle (varsayılan: evet)"},
+            "hedef": {"type": "string", "description": "bu anlatımın ait olduğu ders hedefi, ör. 'H3' (birden çoksa "
+                      "virgülle). Ver: 'önce anlat' kipinde soru_sor bu hedefin anlatıldığını buradan bilir."}},
             "required": ["adimlar"]},
     },
     {
@@ -734,7 +736,11 @@ ARACLAR = [
             "dogru": {"type": "integer", "description": "doğru seçeneğin sırası, 0'dan başlar (isteğe bağlı)"},
             "aciklama": {"type": "string", "description": "cevaptan sonra kartta görünecek kısa açıklama"},
             "anlat": {"type": "string", "description": "soruyu sesli okumak için metin (isteğe bağlı)"},
-            "etiket": {"type": "string", "description": "kartın üstündeki küçük etiket, ör. 'Ön test · 3/12'"}},
+            "etiket": {"type": "string", "description": "kartın üstündeki küçük etiket, ör. 'Ön test · 3/12'"},
+            "hedef": {"type": "string", "description": "sorunun yokladığı ders hedefi, ör. 'H3'. 'Önce anlat' kipinde "
+                      "(varsayılan) bu oturumda anlatılmamış ve daha önce hiç çalışılmamış bir hedefin sorusu tahtaya "
+                      "gönderilmez, 'gonderilmedi' döner: önce anlat (tahta'ya aynı hedefi ver), sonra yeniden sor."},
+            "ders": {"type": "string", "description": "dersin kimliği (verilmezse son kayit_oku/kayit_yaz'daki ders)"}},
             "required": ["soru", "secenekler"]},
     },
     {

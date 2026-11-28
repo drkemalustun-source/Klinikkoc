@@ -779,7 +779,59 @@ def ar_egitmen_hazirla(a):
     return metin(out)
 
 
+# ---------- "Önce anlat" denetimi (Kemal'in kararı, 28 Kasım 2026) ----------
+# Buse'nin raporu: öğrenci sorudan önce anlatım istedi, ama bir kez bölüm anlatılmadan soru geldi. "Önce anlat" kipinde
+# (varsayılan) bu oturumda anlatılmamış ve daha önce hiç çalışılmamış bir hedeften soru_sor gelirse soru tahtaya
+# GÖNDERİLMEZ; eğitmene önce anlatması söylenir. Denetim için eğitmen tahta'ya ve soru_sor'a hedef verir.
+OTURUM = {"ders": None, "ogrenci": None, "anlatilan": {}}
+
+
+def _oturum_isle(a):
+    if a.get("ders"):
+        OTURUM["ders"] = a["ders"]
+    if a.get("ogrenci"):
+        OTURUM["ogrenci"] = a["ogrenci"]
+
+
+def _hedefler(deger):
+    if isinstance(deger, list):
+        return [str(x).strip() for x in deger if str(x).strip()]
+    return [x.strip() for x in str(deger or "").split(",") if x.strip()]
+
+
+def once_anlat_denetle(a):
+    """soru_sor gönderilmeden önce. Engel varsa sonuç sözlüğü, yoksa None döner. Emin olunamazsa engellemez."""
+    hedefler = _hedefler(a.get("hedef"))
+    ders = a.get("ders") or OTURUM["ders"]
+    if not hedefler or not ders or not OTURUM["ogrenci"]:
+        return None
+    if re.match(r"\s*(ön|son)\s*test", str(a.get("etiket") or ""), re.I):
+        return None
+    try:
+        k = kayit_yukle(OTURUM["ogrenci"], ders)
+    except Exception:
+        return None
+    if k.get("mod", "once_anlat") != "once_anlat":
+        return None
+    anlatilan = OTURUM["anlatilan"].get(ders, set())
+    eksik = []
+    for h in hedefler:
+        onceki = (k.get("hedefler") or {}).get(h) or {}
+        if h in anlatilan or onceki.get("kanitlar") or onceki.get("durum") or onceki.get("yardimsiz_duzey") \
+                or onceki.get("destekle_duzey"):
+            continue
+        eksik.append(h)
+    if not eksik:
+        return None
+    return {"durum": "gonderilmedi", "neden": "once_anlat", "hedef": eksik,
+            "not": ("Soru tahtaya gönderilmedi: çalışma modu 'önce anlat' ve %s bu oturumda henüz anlatılmadı. "
+                    "Önce o bölümü tahta ile anlat (tahta çağrısına hedef: \"%s\" ekle), sonra soruyu yeniden sor. "
+                    "Anlattıysan ama tahta çağrısında hedef vermediysen, kısa bir özet adımını hedefiyle gönder."
+                    % (", ".join(eksik), eksik[0]))}
+
+
 def ar_kayit_oku(a):
+    _oturum_isle(a)
     k = kayit_yukle(a.get("ogrenci"), a.get("ders"))
     eg = egitmen_json(a.get("ders"))
     out = kayit_ozeti(k, eg)
@@ -792,6 +844,7 @@ def ar_kayit_oku(a):
 
 
 def ar_kayit_yaz(a):
+    _oturum_isle(a)
     k = kayit_yukle(a.get("ogrenci"), a.get("ders"))
     eg = egitmen_json(a.get("ders")) or {}
     gecerli = {x["id"] for x in eg.get("hedefler", [])}
@@ -2107,6 +2160,10 @@ def ar_tahta(a):
         komut["ders"] = a["ders"]
     uyari = cizim_uyarilari(adimlar)
     r = gonder(komut, a.get("bekle", True) is not False)
+    hedefler = _hedefler(a.get("hedef"))
+    if hedefler and isinstance(r, dict) and r.get("durum") not in ("hata", "bağlı değil", "kullanici_konustu") \
+            and not r.get("gonderilmedi"):
+        OTURUM["anlatilan"].setdefault(a.get("ders") or OTURUM["ders"], set()).update(hedefler)
     if uyari and isinstance(r, dict):
         r["cizim_uyarilari"] = uyari[:12]
         r["cizim_notu"] = "Bu şekiller istediğin gibi çizilmemiş olabilir; tahta_durumu(goruntu: true) ile bak."
@@ -2114,6 +2171,9 @@ def ar_tahta(a):
 
 
 def ar_soru_sor(a):
+    engel = once_anlat_denetle(a)
+    if engel:
+        return metin(engel)
     komut = {"tur": "soru", "soru": a.get("soru"), "secenekler": a.get("secenekler")}
     for k in ("dogru", "aciklama", "anlat", "etiket"):
         if a.get(k) is not None:
