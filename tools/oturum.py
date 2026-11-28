@@ -1,18 +1,28 @@
 """Çalışma oturumunun durumu (araç süreci, tools/tahta-mcp.py): tek yerde ve diskte.
 
-Şimdilik "önce anlat" denetiminin gerektirdiği kadar: hangi öğrenci, hangi ders ve bu oturumda hangi hedeflerin
-anlatımı GERÇEKTEN bitti. Öğrenci + ders başına küçük bir dosyada saklanır:
-  <veri>/oturum/<öğrenci kimliği>/<ders>.json
+Araç sürecinin oturumla ilgili bildiği her şey tek bir Oturum nesnesinde durur (eskiden dört ayrı genel değişkendi:
+OTURUM, _SON_EGITMEN, _AKTIF, _sessizlik):
+  - kim, hangi ders          ogrenci, ders, kimlik          ("önce anlat" denetimi)
+  - seçilen eğitmen          egitmenler[ders]               (sürüm damgası)
+  - son araç çağrısı         aktif {ogrenci, ders}          (araç hatası o dersin değerlendirme formuna yazılır)
+  - anlatılan hedefler       anlatilanlar / anlatildi       (yalnız anlatımı GERÇEKTEN biten hedefler)
+  - bitişi beklenen anlatım  anlatim_bekliyor / anlatim_al  (komut no -> ders, hedefler)
+  - sessizlik sayacı         sessizlik_bas                  (uzun sessizlikte dinlemeyi bırakma)
+
+Diskte, öğrenci + ders başına küçük bir dosya:  <veri>/oturum/<öğrenci kimliği>/<ders>.json
+  {surum, ogrenci, ders, egitmen, baslangic, baslangic_t, son_etkinlik_t, anlatilan: [hedef]}
 Claude masaüstü yeniden açılırsa (araç süreci yeniden başlar) oturum kaldığı yerden sürer. Son etkinliğin üzerinden
-OMUR_SN geçmişse oturum bitmiş sayılır ve yeni oturum boş başlar. Dosya öğrencinin cihazında kalır; kayıt klasörüne,
-pakete ya da arşive girmez. Yalnız Python'un kendi kitaplığını kullanır.
+OMUR_SN geçmişse oturum bitmiş sayılır ve yeni oturum boş başlar. Bellekte kalanlar (eğitmen seçimi, son çağrı,
+bekleyen anlatımlar, sessizlik sayacı) yalnız o çalıştırmaya aittir; diskten geri yüklenmez.
+
+Burada KURAL yoktur: nesne yalnız durumu tutar. Hangi durumda ne yapılacağına araçlar karar verir.
+Dosya öğrencinin cihazında kalır; kayıt klasörüne, pakete ya da arşive girmez. Yalnız Python'un kendi kitaplığını kullanır.
 """
-import json
 import os
 import threading
 import time
 
-import kayit_deposu as kd
+import depo_json
 import veri_yeri
 
 SURUM = 1
@@ -30,17 +40,31 @@ class Oturum:
         self.kok = kok            # None: veri klasöründeki "oturum" (her kullanımda sorulur; testler değiştirebilir)
         self.ders = None
         self.ogrenci = None       # egitmen_hazirla'dan kimlik; kayit_oku / kayit_yaz'dan ad ya da kimlik
+        self.kimlik = None        # ogrenci'nin çözülmüş kalıcı kimliği (çözülebildiyse)
+        self.egitmenler = {}      # ders -> bu çalıştırmada egitmen_hazirla'nın seçtiği eğitmen
+        self.aktif = {}           # {ogrenci, ders}: öğrenci ve ders verilen son araç çağrısı
+        self.sessizlik_bas = None  # kesintisiz sessizliğin başladığı an (yoksa None)
         self._anlatilan = {}      # ders -> {hedef}: bu çalıştırmada anlatımı biten hedefler (öğrenci bilinmese de)
         self._bekleyen = {}       # komut no -> (ders, [hedef]): gönderilmiş, bitişi henüz görülmemiş anlatımlar
         self._kilit = threading.RLock()  # araçlar ayrı iş parçacıklarında çalışır
 
     # ---- kim, hangi ders ----
-    def ac(self, ogrenci=None, ders=None):
+    def ac(self, ogrenci=None, ders=None, kimlik=None):
+        """Oturumun öğrencisini ve dersini işler (verilmeyen alan olduğu gibi kalır). kimlik: ogrenci'nin çözülmüş
+        kalıcı kimliği; verilirse oturum diske de işlenir (yeni oturumsa başlangıç saati yazılır)."""
         with self._kilit:
             if ders:
                 self.ders = ders
             if ogrenci:
                 self.ogrenci = ogrenci
+                self.kimlik = kimlik
+            if ogrenci and kimlik and self.ders:
+                self._yaz(kimlik, self.ders)
+
+    def baslangic(self, kimlik, ders):
+        """Süren oturumun başlangıç anı (time.time() değeri); süren oturum yoksa None."""
+        d = self._oku(kimlik, ders) if kimlik and ders else None
+        return d.get("baslangic_t") if d else None
 
     # ---- diskteki durum ----
     def klasor(self):
@@ -56,12 +80,11 @@ class Oturum:
         yol = self.yol(kimlik, ders)
         if not yol or not os.path.exists(yol):
             return None
+        d = depo_json.oku(yol)
         try:
-            with open(yol, encoding="utf-8") as f:
-                d = json.load(f)
-        except (OSError, ValueError):
-            return None
-        if not isinstance(d, dict) or time.time() - float(d.get("son_etkinlik_t") or 0) > OMUR_SN:
+            if not isinstance(d, dict) or time.time() - float(d.get("son_etkinlik_t") or 0) > OMUR_SN:
+                return None
+        except (TypeError, ValueError):
             return None
         return d
 
@@ -74,9 +97,11 @@ class Oturum:
                                         "baslangic": time.strftime("%Y-%m-%d %H:%M:%S", time.localtime(simdi)),
                                         "anlatilan": []}
         d.update(alanlar)
+        if self.egitmenler.get(ders):
+            d["egitmen"] = self.egitmenler[ders]
         d["son_etkinlik_t"] = simdi
         try:
-            kd.atomik_yaz(yol, d, yedekle=False)
+            depo_json.yaz(yol, d)
         except OSError:
             pass  # disk yazılamasa da ders sürer; durum bellekte kalır
 

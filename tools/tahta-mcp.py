@@ -579,7 +579,9 @@ def tekrar_zamani_gelenler(k):
 # Hangi oturumun hangi eğitmen metniyle yapıldığı kayıttan okunabilsin diye: programın sürümü, eğitmen ve eğitmen
 # metninin parmak izi (ortak.md + kişilik dosyası). Metin değişince iz kendiliğinden değişir; elle sürüm tutulmaz.
 # Değişikliklerin ne olduğu egitmenler/DEGISIKLIKLER.md'de yazar.
-_SON_EGITMEN = {}  # ders -> bu çalıştırmada egitmen_hazirla'nın seçtiği eğitmen
+# Oturumun durumu tek nesnede (tools/oturum.py): öğrenci, ders, seçilen eğitmen, anlatılan hedefler, bekleyen anlatımlar,
+# son araç çağrısı, sessizlik sayacı. Öğrenci + ders başına diskte de durur; Claude yeniden açılırsa oturum sürer.
+OTURUM = oturum_.Oturum()
 
 
 def kural_izi(egitmen):
@@ -596,7 +598,7 @@ def kural_izi(egitmen):
 
 
 def surum_damgasi(ders, eg=None):
-    e = _SON_EGITMEN.get(ders) or (eg or {}).get("egitmen") or "inci"
+    e = OTURUM.egitmenler.get(ders) or (eg or {}).get("egitmen") or "inci"
     return {"program": SURUM, "egitmen": e, "kural_izi": kural_izi(e)}
 
 
@@ -696,7 +698,7 @@ def ar_egitmen_hazirla(a):
         secilen = eg.get("egitmen")
     if secilen not in EGITMENLER:
         raise ValueError("Bilinmeyen eğitmen: %s" % secilen)
-    _SON_EGITMEN[ders] = secilen
+    OTURUM.egitmenler[ders] = secilen
     kurallar = _metin_oku(os.path.join(KOK, "egitmenler", "ortak.md")) + "\n\n" + \
         _metin_oku(os.path.join(KOK, "egitmenler", secilen + ".md"))
     out = {"egitmen": EGITMENLER[secilen], "izinli_egitmenler": [EGITMENLER.get(x, x) for x in izinli],
@@ -724,7 +726,7 @@ def ar_egitmen_hazirla(a):
     if not_:
         out["not"] = not_
     kimlik, soru = ogrenci_sec(a)
-    OTURUM.ac(ogrenci=kimlik, ders=ders)  # oturum burada açılır: "önce anlat" denetimi ilk sorudan itibaren çalışır
+    OTURUM.ac(ogrenci=kimlik, ders=ders, kimlik=kimlik)  # oturum burada açılır: "önce anlat" ilk sorudan çalışır
     if kimlik:
         k = kayit_yukle(kimlik, ders)
         out["ogrenci"] = {"ad": k["ogrenci"], "kimlik": kimlik, "kayit": kayit_ozeti(k, eg),
@@ -785,12 +787,19 @@ def ar_egitmen_hazirla(a):
 # (sonuç "bitti") anlatılmış sayılır: süren, duraklayan ya da öğrencinin araya girdiği anlatımın numarası izlenir ve
 # bitişi bekle(no), tahta_durumu(no) ya da anlatima_devam ile görülünce işaretlenir. İptal, durdurma ve hatada
 # işaret konmaz. Durum diskte de durur (tools/oturum.py): Claude yeniden açılırsa oturum kaldığı yerden sürer.
-OTURUM = oturum_.Oturum()
 ANLATIM_SURUYOR = ("sürüyor", "duraklatildi", "kullanici_konustu", "iptal_edildi")  # bitiş henüz görülmedi
 
 
+def _oturum_kimligi(ogrenci):
+    """Oturum dosyası için öğrencinin kalıcı kimliği; çözülemiyorsa (ör. aynı adla iki kayıt) None."""
+    try:
+        return ogrenci_kimligi(ogrenci) if ogrenci else None
+    except Exception:
+        return None
+
+
 def _oturum_isle(a):
-    OTURUM.ac(ogrenci=a.get("ogrenci"), ders=a.get("ders"))
+    OTURUM.ac(ogrenci=a.get("ogrenci"), ders=a.get("ders"), kimlik=_oturum_kimligi(a.get("ogrenci")))
 
 
 def _anlatim_izle(r, ders, hedefler):
@@ -810,11 +819,8 @@ def _anlatim_sonucu(no, r):
     iz = OTURUM.anlatim_al(int(no))
     if iz and durum == "bitti":
         ders, hedefler = iz
-        try:
-            kimlik = ogrenci_kimligi(OTURUM.ogrenci) if OTURUM.ogrenci else None
-        except Exception:
-            kimlik = None  # öğrenci belirsiz: yalnız bu çalıştırma için bellekte tutulur
-        OTURUM.anlatildi(kimlik, ders, hedefler)
+        # Öğrenci belirsizse (kimlik None) işaret yalnız bu çalıştırma için bellekte tutulur.
+        OTURUM.anlatildi(OTURUM.kimlik or _oturum_kimligi(OTURUM.ogrenci), ders, hedefler)
 
 
 def _hedefler(deger):
@@ -2336,7 +2342,6 @@ def ar_anlatima_devam(a):
 
 SESSIZ_SINIR_SN = 600  # kullanıcı bu kadar süre hiç konuşmazsa dinleme döngüsü bırakılır
 UYANDIRMALI_SINIR_SN = 180  # otomatik uyandırma açıksa Claude dinlemeyi daha erken bırakabilir: söz sohbete düşer
-_sessizlik = {"bas": None}
 
 
 def ar_bekle(a):
@@ -2352,9 +2357,9 @@ def ar_dinle(a):
         y = uzun_bekle(None)
         if isinstance(y, dict) and y.get("durum") == "sessiz":
             simdi = time.time()
-            if _sessizlik["bas"] is None:
-                _sessizlik["bas"] = bas
-            gecen = int(simdi - _sessizlik["bas"])
+            if OTURUM.sessizlik_bas is None:
+                OTURUM.sessizlik_bas = bas
+            gecen = int(simdi - OTURUM.sessizlik_bas)
             uyandirmali = bool(y.pop("uyandirma", False))
             sinir = UYANDIRMALI_SINIR_SN if uyandirmali else SESSIZ_SINIR_SN
             y["sessiz_sn"] = gecen
@@ -2362,7 +2367,7 @@ def ar_dinle(a):
             if y["devam"]:
                 y["not"] = "Kullanıcı ara vermiş olabilir; hemen yeniden bekle çağır."
             else:
-                _sessizlik["bas"] = None
+                OTURUM.sessizlik_bas = None
                 if uyandirmali:
                     y["not"] = ("Uzun sessizlik: beklemeyi bırak, sohbete tek cümlelik kısa bir not yaz. Otomatik uyandırma "
                                 "açık: öğrenci tahtada konuşunca sözü bu sohbete 'Tahtadan sesli soru: ...' diye kendiliğinden "
@@ -2371,7 +2376,7 @@ def ar_dinle(a):
                     y["not"] = ("Uzun sessizlik: beklemeyi bırak. Sohbete kısa not yaz: tahtaya dönünce mikrofona basıp "
                                 "konuşsun ya da buraya 'tahtaya bak' yazsın.")
         else:
-            _sessizlik["bas"] = None
+            OTURUM.sessizlik_bas = None
             if isinstance(y, dict):
                 y.pop("uyandirma", None)
         return metin(y)
@@ -2920,7 +2925,7 @@ def isle(m):
             raise LookupError("Bilinmeyen araç: %s" % p.get("name"))
         arg = p.get("arguments") or {}
         if arg.get("ogrenci") and arg.get("ders"):
-            _AKTIF.update(ogrenci=arg["ogrenci"], ders=arg["ders"])
+            OTURUM.aktif.update(ogrenci=arg["ogrenci"], ders=arg["ders"])
         try:
             return f(arg)
         except Exception as e:
@@ -2931,14 +2936,12 @@ def isle(m):
     raise NotImplementedError(yontem)
 
 
-_AKTIF = {}  # son çalışılan öğrenci + ders: araç hataları o dersin değerlendirme formuna kendiliğinden yazılır
-
-
+# OTURUM.aktif (son çalışılan öğrenci + ders): araç hataları o dersin değerlendirme formuna kendiliğinden yazılır.
 def _hatayi_forma_yaz(arac, hata):
-    if not _AKTIF.get("ders") or arac in ("degerlendirme_notu", "degerlendirme_ozeti"):
+    if not OTURUM.aktif.get("ders") or arac in ("degerlendirme_notu", "degerlendirme_ozeti"):
         return
     try:
-        degerlendirme.otomatik_not(ogrenci_kimligi(_AKTIF["ogrenci"]), _AKTIF["ders"],
+        degerlendirme.otomatik_not(ogrenci_kimligi(OTURUM.aktif["ogrenci"]), OTURUM.aktif["ders"],
                                    {"tur": "teknik", "ayrinti": "%s aracı hata verdi: %s" % (arac, str(hata)[:300])})
     except Exception:
         pass
