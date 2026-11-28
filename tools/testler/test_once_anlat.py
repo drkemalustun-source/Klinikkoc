@@ -72,6 +72,26 @@ class OnceAnlat(unittest.TestCase):
     def soru(self, **a):
         return self.arac("soru_sor", soru="Hangisi?", secenekler=["A", "B"], **a)
 
+    def test_vaka_sorulari_muaf(self):
+        """Kemal, 29 Kasım: vaka çalışması uygulamadır; vaka kartı açılan derste karar soruları engellenmez."""
+        self.arac("kayit_oku", ogrenci="Buse", ders=DERS)
+        self.assertEqual(self.soru(hedef="H1.a")["durum"], "gonderilmedi")
+        # Etiketinde "vaka" geçen soru (ör. "Vaka · 2/5") muaf.
+        self.assertNotEqual(self.soru(hedef="H1.a", etiket="Vaka · 1/3").get("durum"), "gonderilmedi")
+        # Vaka kartı açıldıktan sonra etiketsiz soru da muaf.
+        import vaka_denetle
+        eski = (self.m.vaka_yolu, vaka_denetle.denetle)
+        yol = os.path.join(self.gecici.name, "vaka.json")
+        with open(yol, "w", encoding="utf-8") as f:
+            f.write("{}")
+        try:
+            self.m.vaka_yolu = lambda ders, vaka: yol
+            vaka_denetle.denetle = lambda y: ([], [], {"kimlik": "v1"})
+            self.arac("vaka_oku", ders=DERS, vaka="v1")
+        finally:
+            self.m.vaka_yolu, vaka_denetle.denetle = eski
+        self.assertNotEqual(self.soru(hedef="H1.a").get("durum"), "gonderilmedi")
+
     def test_anlatilmamis_hedefin_sorusu_gitmez(self):
         self.arac("kayit_oku", ogrenci="Buse", ders=DERS)
         r = self.soru(hedef="H1.a")

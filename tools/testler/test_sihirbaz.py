@@ -465,10 +465,17 @@ class SihirbazTest(unittest.TestCase):
                 self.assertIn("egitmen.json", uretilen)
                 self.assertIn("terimler.json", uretilen)
                 self.assertFalse(set(uretilen) & set(elle), "elle eklenen dosya üretilenler listesine girmez")
-                # Paketlerin içeriği değişmedi: fakülte paketine yalnız ders.json ve listedeki görseli, açık pakete hiçbiri.
+                # Fakülte paketine ders.json, ondan üretilen ders.js (Kemal, 29 Kasım) ve listedeki görsel girer; kaynak
+                # dizini girmez ("Hiç paylaşılmaz" notların metni sızmasın). Açık pakete hiçbiri.
                 with zipfile.ZipFile(r["paketler"]["fakulte"]["dosya"]) as z:
                     fak = {a.split("/", 1)[1] for a in z.namelist()}
-                self.assertEqual(fak & set(elle), {"ders.json", "gorseller/orman.png"})
+                    kok_ad = z.namelist()[0].split("/", 1)[0]
+                    dj = json.loads(z.read(kok_ad + "/ders.json").decode("utf-8"))
+                    djs = z.read(kok_ad + "/ders.js").decode("utf-8")
+                self.assertEqual(fak & set(elle), {"ders.json", "ders.js", "gorseller/orman.png"})
+                self.assertIn("AT.registerLesson(", djs)
+                govde = djs.split("AT.registerLesson(", 1)[1].rsplit(");", 1)[0]
+                self.assertEqual(json.loads(govde), dj, "paketteki ders.js paketteki ders.json'dan üretilir")
                 self.assertNotIn(ders_paketi.URETILEN_DOSYASI, fak)
                 with zipfile.ZipFile(r["paketler"]["acik"]["dosya"]) as z:
                     acik = {a.split("/", 1)[1] for a in z.namelist()}

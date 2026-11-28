@@ -376,6 +376,8 @@ class DersSonuTest(unittest.TestCase):
         with zipfile.ZipFile(r["dosya"]) as z:
             adlar = set(z.namelist())
             self.assertIn("makaleden", z.read("ders/%s/egitmen.json" % DERS).decode("utf-8"), "şeklin tanımı arşivde kalır")
+            self.assertIn("telif nedeniyle bu arşivde yoktur", z.read("BENIOKU.txt").decode("utf-8"),
+                          "BENİOKU şekillerin neden olmadığını söyler (Kemal, 29 Kasım)")
         self.assertNotIn("ders/%s/gorseller/sekil1.png" % DERS, adlar, "makaleden kesilen şekil arşive girmez")
         self.assertIn("ders/%s/gorseller/cizim.png" % DERS, adlar, "öğretmenin kendi görseli arşive girer")
         self.assertFalse(os.path.exists(klasor), "ders arşive kaldırıldı")

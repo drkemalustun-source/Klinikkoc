@@ -1139,6 +1139,14 @@ def _elle_eklenenleri_koy(liste, klasor):
             continue
         os.makedirs(os.path.dirname(hedef), exist_ok=True)
         shutil.copy2(kaynak, hedef)
+        if rel == "ders.json" and not os.path.exists(os.path.join(klasor, "ders.js")):
+            # Dosyadan doğrudan açma için ders.js (tools/paketle.mjs'nin ürettiğinin aynısı; Kemal, 29 Kasım: fakülte
+            # paketine girsin). Her zaman paketteki ders.json'dan üretilir; eski bir ders.js kopyalanmaz.
+            ders_ = _json_oku(hedef, None)
+            if isinstance(ders_, dict):
+                with open(os.path.join(klasor, "ders.js"), "w", encoding="utf-8") as f:
+                    f.write("/* Otomatik üretildi: tools/paketle.mjs. Düzenlemeyin; ders.json'u düzenleyin. */\n"
+                            "AT.registerLesson(%s);\n" % json.dumps(ders_, ensure_ascii=False, separators=(",", ":")))
 
 
 def _klasordeki_dosyalar(klasor):

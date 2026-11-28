@@ -837,6 +837,8 @@ def once_anlat_denetle(a):
         return None
     if re.match(r"\s*(ön|son)\s*test", str(a.get("etiket") or ""), re.I):
         return None
+    if ders in OTURUM.vaka_dersleri or re.search(r"vaka", str(a.get("etiket") or ""), re.I):
+        return None  # vaka çalışması uygulamadır; karar soruları engellenmez (Kemal, 29 Kasım)
     try:
         k = kayit_yukle(OTURUM.ogrenci, ders)
     except Exception:
@@ -1200,6 +1202,8 @@ def ar_vaka_oku(a):
     if not os.path.exists(yol):
         raise ValueError("Vaka yok. vakalar aracıyla listeye bak.")
     hatalar, uyarilar, v = vaka_denetle.denetle(yol)
+    if not hatalar and a.get("ders"):
+        OTURUM.vaka_dersleri.add(a.get("ders"))  # Kemal, 29 Kasım: vaka karar soruları "önce anlat"tan muaf
     if hatalar:
         return metin({"durum": "kullanılamaz", "hatalar": hatalar,
                       "not": "Bu vaka kartında hata var; öğrenciye açma. Öğretmen tools/vaka_denetle.py ile düzeltmeli."}, hata=True)

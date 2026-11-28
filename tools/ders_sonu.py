@@ -546,6 +546,9 @@ Dersi geri getirmek için: KlinikKoç'ta "Makaleler ve ders paketleri" sayfasın
 zip'i bırakın. KlinikKoç PDF'leri önce o klasörde arar, bulamadıklarını yeniden indirmeyi dener; ilerlemeniz
 kaldığı yerden sürer.
 
+Makaleden kesilen şekiller telif nedeniyle bu arşivde yoktur; arşivi geri yüklediğinizde kendi PDF'inizden
+yeniden çizilir.
+
 Arşivlenme tarihi: {tarih}
 """
 
