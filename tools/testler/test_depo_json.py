@@ -1,11 +1,12 @@
 """Tek JSON deposu (tools/depo_json.py): tek okuyucu, atomik tek yazar, kilitli oku–değiştir–yaz.
 Çalıştırma:  python -m unittest discover -s tools/testler -v
 """
-import yalitim  # noqa: F401  (ilk içe aktarma: test yalıtımı)
-import json
 import os
-import subprocess
 import sys
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))  # tek dosya çalıştırılırken de yalitim bulunsun
+import yalitim  # noqa: E402,F401  (ilk içe aktarma: test yalıtımı)
+import json
+import subprocess
 import tempfile
 import threading
 import time

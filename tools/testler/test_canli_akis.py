@@ -6,13 +6,14 @@ beklemeyi iptal edince söz kaybolmaz; bekleme sürerken ping ve başka çağrı
 kuyruğa döner; otomatik uyandırma ne zaman çalışır; uzun anlatım tek çağrıda beklenir.
 Çalıştırma:  python -m unittest discover -s tools/testler -v
 """
-import yalitim  # noqa: F401  (ilk içe aktarma: test yalıtımı)
+import os
+import sys
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))  # tek dosya çalıştırılırken de yalitim bulunsun
+import yalitim  # noqa: E402,F401  (ilk içe aktarma: test yalıtımı)
 import http.server
 import json
-import os
 import queue
 import subprocess
-import sys
 import tempfile
 import threading
 import time
@@ -221,6 +222,68 @@ class Donmaz(AkisTemeli):
         self.assertEqual(y["durum"], "kullanici_konustu")
         self.assertEqual(y["kullanici_konustu"], "durun bir sorum var")
         self.assertNotIn("teslim", y)
+
+
+class OnceAnlatGercekAkis(AkisTemeli):
+    """'Önce anlat' denetimi gerçek sunucu ve gerçek araç süreciyle (B3): sonuç adları taklit edilmez, sunucudan gelir."""
+
+    @classmethod
+    def setUpClass(cls):
+        sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+        import ornek_ders
+        cls.ornek = ornek_ders
+        ornek_ders.kur()
+
+    @classmethod
+    def tearDownClass(cls):
+        cls.ornek.kaldir()
+
+    def sayfa_baslat(self):
+        """Sahte tahta sayfası: anlatımı başlatır ama bitirmez; 'devam' gelince sürdürüp bitirir; soruyu cevaplar."""
+        def sayfa():
+            son, anlatim = 0, None
+            while True:
+                try:
+                    r = json.loads(urllib.request.urlopen(
+                        "http://127.0.0.1:%d/api/canli/al?son=%d" % (self.port, son), timeout=30).read())
+                except OSError:
+                    return  # sunucu kapandı
+                for k in r["komutlar"]:
+                    son = max(son, k["no"])
+                    if k["tur"] == "adimlar":
+                        anlatim = k["no"]
+                    elif k["tur"] == "devam":
+                        self.c.bitti(k["no"], {"durum": "devam_ediyor", "anlatim_no": anlatim}, {})
+                        time.sleep(0.3)
+                        self.c.bitti(anlatim, {"durum": "bitti"}, {})
+                    elif k["tur"] == "soru":
+                        self.c.bitti(k["no"], {"durum": "cevaplandi", "secim": 0}, {})
+        threading.Thread(target=sayfa, daemon=True).start()
+
+    def test_araya_girilen_anlatim_devamla_bitince_soru_gecer(self):
+        ders = self.ornek.DERS
+        cl = self.sahte_claude()
+        soru = {"soru": "Hangisi?", "secenekler": ["A", "B"], "hedef": "H1.a"}
+        self.assertIn("hedefler", cl.icerik(cl.yanit(cl.arac("kayit_oku", {"ogrenci": "Buse", "ders": ders}), 20)))
+        y = cl.icerik(cl.yanit(cl.arac("soru_sor", soru), 10))
+        self.assertEqual((y["durum"], y["neden"]), ("gonderilmedi", "once_anlat"), "anlatılmadan soru gitmez")
+        self.sayfa_baslat()
+        no = cl.arac("tahta", {"adimlar": [{"anlat": "Uzun bir anlatım."}], "hedef": "H1.a", "ders": ders})
+        self.assertTrue(self.bekle_ki(lambda: self.c.claude_bekliyor > 0))
+        self.soyle("durun bir sorum var")
+        self.assertEqual(cl.icerik(cl.yanit(no, 10))["durum"], "kullanici_konustu")
+        y = cl.icerik(cl.yanit(cl.arac("soru_sor", soru), 10))
+        self.assertEqual((y["durum"], y.get("neden")), ("gonderilmedi", "once_anlat"), "anlatım yarıda: soru gitmez")
+        y = cl.icerik(cl.yanit(cl.arac("anlatima_devam"), 20))
+        self.assertEqual((y["durum"], y["devam"]), ("bitti", "devam_ediyor"))
+        y = cl.icerik(cl.yanit(cl.arac("soru_sor", soru), 10))
+        self.assertEqual(y["durum"], "cevaplandi", "devamla biten anlatımın sorusu tahtaya gider")
+        # Oturum diskte: araç süreci yeniden başlasa da (Claude yeniden açılırsa) hedef anlatılmış kalır.
+        cl.kapat()
+        cl = self.sahte_claude()
+        cl.yanit(cl.arac("kayit_oku", {"ogrenci": "Buse", "ders": ders}), 20)
+        self.assertEqual(cl.icerik(cl.yanit(cl.arac("soru_sor", soru), 10))["durum"], "cevaplandi")
+        self.assertEqual(cl.icerik(cl.yanit(cl.arac("soru_sor", dict(soru, hedef="H1.b")), 10))["durum"], "gonderilmedi")
 
 
 class Ogrenme(unittest.TestCase):

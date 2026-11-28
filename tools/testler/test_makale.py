@@ -3,12 +3,13 @@
 İnternete çıkmaz: indirici (Ag) sahte bir nesneyle değiştirilir. PDF okuyucu (pypdf) yoksa PDF'e dayanan
 testler atlanır.
 """
-import yalitim  # noqa: F401  (ilk içe aktarma: test yalıtımı)
+import os
+import sys
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))  # tek dosya çalıştırılırken de yalitim bulunsun
+import yalitim  # noqa: E402,F401  (ilk içe aktarma: test yalıtımı)
 import importlib.util
 import io
 import json
-import os
-import sys
 import tempfile
 import unittest
 os.environ.setdefault("KLINIK_KOC_ANLAM_KURMA", "1")  # testler anlam aramasını arka planda kurmaya kalkmasın

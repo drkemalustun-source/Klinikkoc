@@ -2,11 +2,12 @@
 ses/ses-ayari.json değişmez, Erkek 2'nin düzeyi eşitlenir.
 Çalıştırma:  python -m unittest discover -s tools/testler -v
 """
-import yalitim  # noqa: F401  (ilk içe aktarma: test yalıtımı)
-import io
 import os
-import struct
 import sys
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))  # tek dosya çalıştırılırken de yalitim bulunsun
+import yalitim  # noqa: E402,F401  (ilk içe aktarma: test yalıtımı)
+import io
+import struct
 import unittest
 import wave
 

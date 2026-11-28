@@ -2,12 +2,13 @@
 
 İnternete çıkmaz: künye sorguları sahte bir ağ nesnesiyle yanıtlanır. Word belgesi test içinde üretilir.
 """
-import yalitim  # noqa: F401  (ilk içe aktarma: test yalıtımı)
+import os
+import sys
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))  # tek dosya çalıştırılırken de yalitim bulunsun
+import yalitim  # noqa: E402,F401  (ilk içe aktarma: test yalıtımı)
 import copy
 import io
 import json
-import os
-import sys
 import tempfile
 import unittest
 os.environ.setdefault("KLINIK_KOC_ANLAM_KURMA", "1")  # testler anlam aramasını arka planda kurmaya kalkmasın

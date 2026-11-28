@@ -5,12 +5,13 @@
   - Bloom düzeyleri: Python ve tarayıcı kopyaları aynı sırada.
 Çalıştırma:  python -m unittest discover -s tools/testler -v
 """
-import yalitim  # noqa: F401  (ilk içe aktarma: test yalıtımı)
+import os
+import sys
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))  # tek dosya çalıştırılırken de yalitim bulunsun
+import yalitim  # noqa: E402,F401  (ilk içe aktarma: test yalıtımı)
 import importlib.util
 import json
-import os
 import re
-import sys
 import unittest
 
 KOK = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))

@@ -1,12 +1,13 @@
 """Sürüm damgası ve 27 Kasım 2026 eğitmen metni değişiklikleri.
 Çalıştırma:  python -m unittest discover -s tools/testler -v   (internete çıkmaz)
 """
-import yalitim  # noqa: F401  (ilk içe aktarma: test yalıtımı)
+import os
+import sys
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))  # tek dosya çalıştırılırken de yalitim bulunsun
+import yalitim  # noqa: E402,F401  (ilk içe aktarma: test yalıtımı)
 import importlib.util
 import json
-import os
 import shutil
-import sys
 import tempfile
 import unittest
 os.environ.setdefault("KLINIK_KOC_ANLAM_KURMA", "1")
