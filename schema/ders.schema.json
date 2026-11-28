@@ -1,7 +1,7 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://akilli-tahta.local/schema/ders.schema.json",
-  "title": "Akıllı Tahta ders dosyası",
+  "title": "KlinikKoç ders dosyası",
   "description": "Bir dersin anlatım metnini, tahta komutlarını ve sorularını tanımlar. Oynatıcıdan bağımsızdır.",
   "type": "object",
   "required": [

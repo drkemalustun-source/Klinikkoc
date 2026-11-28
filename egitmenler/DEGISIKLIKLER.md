@@ -6,6 +6,25 @@ Program her öğrenci kaydına bir **sürüm damgası** yazar: programın sürü
 
 Kural: Eğitmen metinleri Kemal Üstün'ün onayı olmadan değişmez. Her değişiklik buraya tarihiyle yazılır; sürüm yayımlanınca o sürümün izleri eklenir.
 
+## 4.1.3 (hazırlanıyor)
+
+### 2026-11-29 — Kemal Üstün'ün tek tek onayladığı değişiklikler
+
+| Dosya | Değişiklik | Neden |
+| --- | --- | --- |
+| `ortak.md` giriş | "Sen Akıllı Tahta'nın eğitmenisin." → "Sen KlinikKoç'un eğitmenisin." Metnin geri kalanı aynı. | Eski ad kalmıştı (Fable incelemesi). Şema başlığı da "KlinikKoç ders dosyası" oldu. |
+
+Bu değişiklikle kural izleri: `inci` bed88cbde9, `mercan` 67b1855b72 (`nilgun` 698004732a, değişmedi).
+
+Onaylanan, metne sonraki aşamalarda girecek cümleler (29 Kasım 2026, Kemal Üstün; her biri ayrı onay):
+- **Bitiş önerisi hatırlatması** (program verir, oturumda bir kez, etkin süre ~20 dk geçince): "Oturum yaklaşık 20 dakikadır sürüyor. Doğal bir durakta bir kez mola ya da bitiş öner; cevapla aynı cümlede verme. Öğrenci 'devam' derse yeniden önerme."
+- **Makale şekli hatırlatması** (şekli olan sayfa okununca ya da o hedef anlatılınca, şekil başına bir kez): "Bu sayfada/hedefte makalenin Şekil N'si var (görsel: <ad>). Bu bölümü anlatırken göster." Ders sonu raporu gösterilmeyen şekilleri listeler.
+- **Kayıt hatırlatması** (üç cevap kayda işlenmediyse): "Son üç cevap kayda işlenmedi; kayit_yaz ile işle."
+- **Görsel öncelik** (`ortak.md` §8 ve sihirbazın öneri talimatı; "Konuya uyan şablon yoksa önerme" bunun yerine): "Görsel seçerken sıra şudur: önce makalenin kendi şekli; yoksa hazır anatomik şablon; o da yoksa serbest çizim."
+- **`nilgun.md`** ("Dayanağı zayıf olan soru sorulmaz" yerine): "Dayanağı zayıf olan soru ders paketlerinden yapılan sınavda sorulmaz; öğrencinin kendi makalelerinden yapılan sınavda sorulabilir ve raporda 'program doğrulayamadı' diye işaretlenir. Dayanağı olmayan soru hiçbir sınavda sorulmaz." Sınav hazırlama talimatındaki ilgili cümleler de buna uyar.
+
+Aynı gün alınan, metne girmeyen kararlar: "önce anlat" denetimi vaka karar sorularını engellemez (vaka kartı açılan derste ya da etiketinde "vaka" geçen soruda); kendi PDF'inden sınavda hedefleri Nilgün belirler ve rapor bunu yazar.
+
 ## 4.1.2 (yayımlandı: 27 Kasım 2026)
 
 Yayımdaki kural izleri: `inci` 73aa226834, `mercan` e01a157225, `nilgun` 698004732a.
