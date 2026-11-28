@@ -441,6 +441,69 @@ class DayanakAramasiYalnizSecilenMakalede(unittest.TestCase):
         self.assertEqual(self.dayanak("zeytin ağacı kuraklığa dayanıklıdır", ["A makalesi 100x_deneme"])[0], "yok")
 
 
+class GercekKitaplik(unittest.TestCase):
+    """Geçici bir program klasöründe gerçek dosyalarla: sayfa numaraları ve ana ekranın makale kimlikleri."""
+
+    def setUp(self):
+        import makale_bulucu
+        self.mb = makale_bulucu
+        self.tmp = tempfile.TemporaryDirectory()
+        self.kok = os.path.join(self.tmp.name, "program")
+        os.makedirs(os.path.join(self.kok, "lessons"))
+        spec = importlib.util.spec_from_file_location("tahta_mcp_sinav_kitaplik", os.path.join(KOK, "tools", "tahta-mcp.py"))
+        self.m = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(self.m)
+        self.eski = (makale_bulucu.KOK, bilgi_bankasi.KOK)
+        self.m.KOK = makale_bulucu.KOK = bilgi_bankasi.KOK = self.kok
+        self.ortam = {k: os.environ.get(k) for k in ("KLINIK_KOC_VERI", "KLINIK_KOC_MAKALE")}
+        os.environ["KLINIK_KOC_VERI"] = os.path.join(self.tmp.name, "veri")
+        os.environ["KLINIK_KOC_MAKALE"] = os.path.join(self.tmp.name, "makaleler")
+
+    def tearDown(self):
+        self.mb.KOK, bilgi_bankasi.KOK = self.eski
+        for k, v in self.ortam.items():
+            if v is None:
+                os.environ.pop(k, None)
+            else:
+                os.environ[k] = v
+        self.tmp.cleanup()
+
+    def test_yuzuncu_sayfadan_sonrasi_da_sayilir(self):
+        """Uzun PDF: sayfa-100.txt ve sonrası hedef sayfası olabilir (dosya adından bütün sayı okunur)."""
+        mk = os.path.join(self.kok, "lessons", KENDI, "makale-metin", "uzun")
+        os.makedirs(mk)
+        with open(os.path.join(mk, "bilgi.json"), "w", encoding="utf-8") as f:
+            json.dump({"id": "uzun", "kisa": "Uzun makale"}, f)
+        for n in (1, 99, 100, 105):
+            with open(os.path.join(mk, "sayfa-%02d.txt" % n), "w", encoding="utf-8") as f:
+                f.write("Deneme metni, sayfa %d." % n)
+        secilen = self.m.sinav_makaleleri({"makaleler": ["uzun"]})
+        self.assertEqual(secilen, [{"id": "uzun", "kisa": "Uzun makale", "sayfalar": [1, 99, 100, 105]}])
+        h, hata = sinav.hedef_denetle([oneri("N1", "uzun", [100, 105])], secilen, KENDI, "kisa", ortak.BLOOM)
+        self.assertEqual((hata, h[0]["sayfalar"]), ([], [100, 105]))
+        self.assertTrue(sinav.hedef_denetle([oneri("N1", "uzun", [101])], secilen, KENDI, "kisa", ortak.BLOOM)[1])
+
+    @unittest.skipUnless(importlib.util.find_spec("pypdf") is not None, "pypdf yok")
+    def test_ana_ekranin_makale_kimligi_sinavda_bulunur(self):
+        """Ana ekranda işaretlenen PDF'in kimliği, sinav_hazirla'nın makaleler alanında aynen kullanılabilir."""
+        import ana_ekran
+        from test_makale import makale_pdf
+        r = self.mb.elle_ekle(KENDI, makale_pdf("10.5/sinav", "exam fixture"), "Deneme 2026.pdf", dizinle=False)
+        self.assertEqual(r["durum"], "hazir")
+        pdfler = ana_ekran.pdfler()
+        self.assertEqual(len(pdfler), 1)
+        secilen = self.m.sinav_makaleleri({"makaleler": [pdfler[0]["id"]]})
+        self.assertEqual((len(secilen), secilen[0]["id"]), (1, str(pdfler[0]["id"])))
+        self.assertTrue(secilen[0]["sayfalar"])
+        # dayanak süzgecinin kullandığı kısa ad, dizindeki kaynak adının başıdır
+        yol = os.path.join(self.tmp.name, "dizin.sqlite")
+        bilgi_bankasi.dizinle([KENDI], sessiz=True, yol=yol)
+        sonuclar, oz = bilgi_bankasi.ara_ve_dayanak("surgical therapy exam fixture", KENDI, "kaynak", 4, yol=yol,
+                                                    makaleler=[secilen[0]["kisa"]])
+        self.assertNotEqual(oz["dayanak"], "yok")
+        self.assertTrue(all(x["kaynak"].startswith(secilen[0]["kisa"] + ", s. ") for x in sonuclar))
+
+
 class AracAciklamasi(unittest.TestCase):
     def test_yalniz_ekleme(self):
         """Araç açıklamalarının 4.1.2 metni aynen durur; kendi makaleleri için yalnız ek cümle ve iki alan geldi."""

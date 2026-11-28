@@ -1406,10 +1406,23 @@ def sinav_dersleri(a):
     return out
 
 
+def sinav_makale_metinleri():
+    """Kişisel kitaplıktaki makaleler, metni olan sayfalarıyla. Sayfa numarası dosya adından bütünüyle okunur
+    (makale_metinleri yalnız iki haneyi okur: sayfa-100.txt'yi yanlış sayar; sınavda sayfa denetimi buna dayanamaz)."""
+    out = []
+    for m in makale_metinleri(makale_bulucu.KENDI):
+        klasor = ders_yolu(makale_bulucu.KENDI, "makale-metin", m["klasor"])
+        if os.path.isdir(klasor):
+            m = dict(m, sayfalar=sorted(int(e.group(1)) for e in (re.fullmatch(r"sayfa-(\d+)\.txt", f)
+                                                                  for f in os.listdir(klasor)) if e))
+        out.append(m)
+    return out
+
+
 def sinav_makaleleri(a):
     """Kendi makalelerinden sınav için seçilen makaleler: [{id, kisa, sayfalar}] (sayfalar: metni olan sayfalar)."""
     egitmen_json(makale_bulucu.KENDI)  # kişisel kitaplık yoksa kurulur
-    hepsi = [m for m in makale_metinleri(makale_bulucu.KENDI) if m["sayfalar"]]
+    hepsi = [m for m in sinav_makale_metinleri() if m["sayfalar"]]
     var = [{"makale": m["id"], "kisa": m["kisa"], "sayfa_sayisi": len(m["sayfalar"])} for m in hepsi]
     istenen = a.get("makaleler")
     if not hepsi:
@@ -1420,8 +1433,11 @@ def sinav_makaleleri(a):
                          "sınav olmak istediğini sor. Kitaplıktaki makaleler: %s" % json.dumps(var, ensure_ascii=False))
     out = []
     for i in dict.fromkeys(str(x).strip() for x in istenen):
-        m = makale_metni_sec(makale_bulucu.KENDI, i)
-        if not m or not m["sayfalar"]:
+        m = next((x for x in hepsi if x["id"].lower() == i.lower()), None)
+        if not m:
+            uyan = [x for x in hepsi if i.lower() in x["kisa"].lower() or i.lower() in x["id"].lower()]
+            m = uyan[0] if len(uyan) == 1 else None
+        if not m:
             raise ValueError("Makale bulunamadı ya da metni yok: %s. Kitaplıktaki makaleler: %s"
                              % (i, json.dumps(var, ensure_ascii=False)))
         if m["id"] not in [x["id"] for x in out]:
@@ -1540,7 +1556,7 @@ def _sinav_dayanak_makale(makale_adlari):
 def _sinav_plani_kendi(a, kimlik, s):
     """Kendi makalelerinden sınavın planı: önce Nilgün'ün hedefleri (sayfalar makalede var mı), sonra sorular."""
     # Makalenin metni sınav hazırlanırken değişmiş olabilir: sayfalar kayıt anında yeniden okunur.
-    simdi = {m["id"]: m for m in makale_metinleri(makale_bulucu.KENDI)}
+    simdi = {m["id"]: m for m in sinav_makale_metinleri()}
     makaleler_ = [{"id": m["id"], "kisa": (simdi.get(m["id"]) or m)["kisa"],
                    "sayfalar": list((simdi.get(m["id"]) or {}).get("sayfalar") or [])} for m in s.get("makaleler") or []]
     hedefler, hatalar = sinav_.hedef_denetle(a.get("hedefler"), makaleler_, makale_bulucu.KENDI, s["sure"], BLOOM)
