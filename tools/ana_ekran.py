@@ -131,16 +131,18 @@ def secim_oku():
 
 
 def secim_yaz(dersler_, pdfler_, sinav=None):
-    """sinav: {"sure": "kisa"|"tam"} verilirse öğrenci "Sözlü sınav ol" düğmesine basmıştır (Nilgün). Sınav şimdilik
-    yalnız ders paketlerinden yapılır; PDF seçimi sınava girmez."""
+    """sinav: {"sure": "kisa"|"tam"} verilirse öğrenci "Sözlü sınav ol" düğmesine basmıştır (Nilgün). Ders işaretliyse
+    sınav ders paketlerinden yapılır ve PDF seçimi sınava girmez. Yalnız PDF işaretliyse sınav öğrencinin kendi
+    makalelerinden yapılır (4.1.3); iki tür tek sınavda karışmaz."""
     kurulu = {d["ders"] for d in dersler()}
     var_pdf = {p["id"] for p in pdfler()}
     s = {"dersler": [d for d in list(dersler_ or [])[:EN_COK_SECIM] if d in kurulu],
          "pdfler": [p for p in list(pdfler_ or [])[:EN_COK_SECIM] if p in var_pdf],
          "tarih": time.strftime("%Y-%m-%d %H:%M")}
-    if isinstance(sinav, dict) and s["dersler"]:
+    if isinstance(sinav, dict) and (s["dersler"] or s["pdfler"]):
         s["sinav"] = {"sure": "tam" if sinav.get("sure") == "tam" else "kisa"}
-        s["pdfler"] = []
+        if s["dersler"]:
+            s["pdfler"] = []
     _json_yaz(secim_yolu(), s)
     return secim_metni(s)
 
@@ -151,10 +153,13 @@ def secim_metni(s=None):
     adlar = s.get("_adlar") or secim_oku()["_adlar"]
     d_ad = [adlar.get(d, d) for d in s.get("dersler") or []]
     p_ad = [adlar.get(p, p) for p in s.get("pdfler") or []]
-    sinav = s.get("sinav") if d_ad else None
-    if sinav:
+    sinav = s.get("sinav") if (d_ad or p_ad) else None
+    if sinav and d_ad:
         cumle = "Seçtiğim %s %s bir sözlü sınav olmak istiyorum." % (
             "dersten" if len(d_ad) == 1 else "derslerden", "tam" if sinav.get("sure") == "tam" else "kısa")
+    elif sinav:
+        cumle = "Seçtiğim %s %s bir sözlü sınav olmak istiyorum." % (
+            "makalemden" if len(p_ad) == 1 else "makalelerimden", "tam" if sinav.get("sure") == "tam" else "kısa")
     elif d_ad and p_ad:
         cumle = "%s dersini çalışalım; şu makalelerimden de yararlan: %s." % (", ".join(d_ad), ", ".join(p_ad))
     elif d_ad:
