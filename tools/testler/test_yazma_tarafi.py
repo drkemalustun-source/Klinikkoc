@@ -880,5 +880,39 @@ class PaketteBolumler(Temel):
         self.assertEqual(self.oku(self.kurulu(d, "ders.json")), asil, "dosyaya dokunulmadı")
 
 
+class YayinDenetimiYeniVeri(unittest.TestCase):
+    """yayin_denetimi yeni veriyi de kapsar: taslak, anlatım günlüğü, makaleden görsel, gömülü görsel verisi."""
+
+    def test_hazirlik_verisi_depoya_giremez(self):
+        import yayin_denetimi as yd
+        for yol in ("veri/anlatim-gunlugu/ozel-akut.json", "anlatim-gunlugu/_derssiz.json", "veri/sihirbaz/akut/taslak.json",
+                    "sihirbaz/akut/dosyalar/notlar/not-1/bolumler.json", "sihirbaz/akut/dosyalar/ice-alinan-ders.json",
+                    "lessons/x/.paketle-uretilen.json", "yedek/ice-alinan-ders.json"):
+            self.assertTrue(yd.hazirlik_verisi_mi(yol), yol)
+        for yol in ("tools/sihirbaz.py", "belgeler/sihirbaz.md", "js/sihirbaz.js", "sihirbaz.html", "tools/anlatim_kaydi.py",
+                    "sablonlar/ders-taslagi-bos.json", "ornek-dersler/peri/ders.json"):
+            self.assertIsNone(yd.hazirlik_verisi_mi(yol), yol)
+
+    def test_makaleden_gorsel_ve_gomulu_veri(self):
+        import yayin_denetimi as yd
+        d = {"assets": {"s1": {"src": "gorseller/s1.png", "makaleden": {"kaynak": "K1"}}, "acik": {"src": "gorseller/acik.png"}},
+             "sections": [{"id": "b", "steps": [{"id": "a", "board": [{"type": "title", "text": "Temiz"}]}]}]}
+        e = {"gorseller": {"s2": {"src": "gorseller/s2.png", "makaleden": {"kaynak": "K1"}}}, "cizimler": []}
+        kume = {"lessons/x/gorseller/acik.png", "lessons/x/ders.json"}
+        self.assertEqual(yd.ders_icerik_sorunlari(d, e, "lessons/x/", kume), [])
+        h = yd.ders_icerik_sorunlari(d, e, "lessons/x/", kume | {"lessons/x/gorseller/s1.png", "lessons/x/gorseller/s2.png"})
+        self.assertEqual(len(h), 2)
+        self.assertTrue(all("Makaleden kesilen görsel" in x for x in h))
+        d["sections"][0]["steps"][0]["board"].append({"type": "text", "text": " data:image/png;base64,AAAA"})
+        self.assertTrue(any("gömülü" in x for x in yd.ders_icerik_sorunlari(d, {}, "lessons/x/", kume)))
+        e["cizimler"] = [{"id": "C1", "tur": "serbest", "komut": {"type": "draw", "shapes": [{"kind": "text", "text": "data:x"}]}}]
+        self.assertTrue(any("gömülü" in x for x in yd.ders_icerik_sorunlari({}, e, "lessons/x/", kume)))
+
+    def test_depo_temiz_ve_ornek_ders_gecerli(self):
+        import yayin_denetimi as yd
+        H, _ = yd.denetle()
+        self.assertEqual(H, [])
+
+
 if __name__ == "__main__":
     unittest.main()

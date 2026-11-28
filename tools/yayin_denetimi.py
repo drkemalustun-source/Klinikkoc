@@ -11,6 +11,8 @@ Engellenenler:
   - öğrenci kayıtları (kayitlar/), özel klasör (ozel/), arama dizini ve modeller
   - makale bulucunun öğrenci bilgisayarında ürettiği makale metinleri (lessons/<ders>/makale-metin/)
   - lisansı belirtilmemiş ders ve kaynak bilgisi olmayan ders görselleri
+  - ders hazırlamanın bu bilgisayarda kalan verisi: sihirbaz taslakları, anlatım günlüğü, sihirbazın kurduğu ders
+  - makaleden kesilen görsel dosyaları ve ders dosyasına gömülmüş görsel verisi
   - 20 MB'tan büyük dosyalar
 Git yoksa klasördeki bütün dosyalara, git varsa yalnız depoya girecek dosyalara bakılır.
 """
@@ -96,6 +98,49 @@ def depo_dosyalari():
         return out
 
 
+def hazirlik_verisi_mi(d):
+    """Ders hazırlamanın yalnız öğretmenin bilgisayarında kalması gereken verisi mi? (Veri klasörü olağan durumda
+    program klasörünün dışındadır; taşınabilir kurulumda ya da elle kopyalamada depoya karışabilir.)
+    Döner: açıklama ya da None."""
+    parcalar = d.split("/")
+    ad = parcalar[-1]
+    if "anlatim-gunlugu" in parcalar[:-1]:
+        return "Anlatım günlüğü (canlı anlatımın kaydı)"
+    if "sihirbaz" in parcalar[:-1] and (ad == "taslak.json" or "dosyalar" in parcalar[:-1]):
+        return "Sihirbaz taslağı (öğretmenin notları, onay bekleyen bölüm ve çizimler)"
+    if ad == "ice-alinan-ders.json":
+        return "Taslağa alınmış ders dosyasının kopyası"
+    if ad == ".paketle-uretilen.json":
+        return "Sihirbazın bu bilgisayara kurduğu ders"
+    return None
+
+
+def _gomulu_veri_var(x):
+    """Ders dosyasında gömülü görsel verisi (data:...) taşıyan bir yazı var mı?"""
+    if isinstance(x, str):
+        return x.lstrip().lower().startswith("data:")
+    if isinstance(x, dict):
+        return any(_gomulu_veri_var(v) for v in x.values())
+    if isinstance(x, list):
+        return any(_gomulu_veri_var(v) for v in x)
+    return False
+
+
+def ders_icerik_sorunlari(d, e, on, kume):
+    """Depoya giren bir dersin (d: ders.json, e: egitmen.json; on: 'lessons/<ders>/') kaydedilmiş bölüm ve çizimleri:
+    makaleden kesilen görselin dosyası ve gömülü görsel verisi depoya giremez."""
+    H = []
+    for k, a in list((d.get("assets") or {}).items()) + list((e.get("gorseller") or {}).items()):
+        if isinstance(a, dict) and a.get("makaleden") and a.get("src") and on + str(a["src"]).replace("\\", "/") in kume:
+            H.append("Makaleden kesilen görsel depoya giriyor: %s%s (yalnız yeri paylaşılır; dosyayı depodan çıkarın)" % (on, a["src"]))
+    komutlar = [st.get("board") for sec in d.get("sections") or [] if isinstance(sec, dict)
+                for st in sec.get("steps") or [] if isinstance(st, dict)]
+    komutlar += [c.get("komut") for c in e.get("cizimler") or [] if isinstance(c, dict)]
+    if _gomulu_veri_var(komutlar):
+        H.append("%s: tahta komutlarında gömülü görsel verisi (data:...) var; bölümde görselin kendisi değil, kimliği bulunur" % on)
+    return H
+
+
 def denetle():
     H, U = [], []
     dosyalar = depo_dosyalari()
@@ -103,6 +148,8 @@ def denetle():
     for d in dosyalar:
         if d.startswith(YASAK_KLASORLER):
             H.append("Depoya girmemeli: %s" % d)
+        if hazirlik_verisi_mi(d):
+            H.append("Depoya girmemeli: %s. %s yalnız öğretmenin bilgisayarında kalır." % (d, hazirlik_verisi_mi(d)))
         if "/makale-metin/" in d:
             H.append("Makale metni depoya girmemeli: %s (öğrencinin bilgisayarında indirilen makalelerden üretilir; "
                      "abonelikli makale olabilir)" % d)
@@ -128,6 +175,7 @@ def denetle():
         if d.get("distribution") == "faculty" or e.get("dagitim") == "fakulte":
             H.append("Fakülteye özel ders depoya giriyor: %s (klasörün adını ozel-... ile başlatın; o zaman depoya hiç girmez)" % on)
             continue
+        H += ders_icerik_sorunlari(d, e, on, kume)
         if d and not (d.get("source") or {}).get("license"):
             H.append("%sders.json: source.license (içerik lisansı) yazılmamış" % on)
         for k, a in (d.get("assets") or {}).items():
