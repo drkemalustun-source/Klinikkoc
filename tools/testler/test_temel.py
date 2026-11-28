@@ -2,6 +2,7 @@
 
 Yalnız Python'un kendi kitaplığını kullanır; anlam araması sahte bir modelle denenir.
 """
+import yalitim  # noqa: F401  (ilk içe aktarma: test yalıtımı)
 import copy
 import json
 import os

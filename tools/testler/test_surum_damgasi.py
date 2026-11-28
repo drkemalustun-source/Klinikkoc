@@ -1,6 +1,7 @@
 """Sürüm damgası ve 27 Kasım 2026 eğitmen metni değişiklikleri.
 Çalıştırma:  python -m unittest discover -s tools/testler -v   (internete çıkmaz)
 """
+import yalitim  # noqa: F401  (ilk içe aktarma: test yalıtımı)
 import importlib.util
 import json
 import os

@@ -1,6 +1,7 @@
 """Nilgün'ün sınavı: plan denetimi, uyarlamalı sıra, hedef başına puan, araç akışı ve gizlilik.
 Çalıştırma:  python -m unittest discover -s tools/testler -v   (internete çıkmaz)
 """
+import yalitim  # noqa: F401  (ilk içe aktarma: test yalıtımı)
 import importlib.util
 import json
 import os

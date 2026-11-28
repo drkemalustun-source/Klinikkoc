@@ -2,6 +2,7 @@
 hedefte KlinikKoç varsa oradaki kullanılır, hedefte başka bir şey varsa dokunulmaz, Mac/Linux'ta değişiklik yok.
 Çalıştırma:  python -m unittest discover -s tools/testler -v
 """
+import yalitim  # noqa: F401  (ilk içe aktarma: test yalıtımı)
 import os
 import sys
 import tempfile

@@ -2,6 +2,7 @@
 
 İnternete çıkmaz: künye sorguları sahte bir ağ nesnesiyle yanıtlanır. Word belgesi test içinde üretilir.
 """
+import yalitim  # noqa: F401  (ilk içe aktarma: test yalıtımı)
 import copy
 import io
 import json

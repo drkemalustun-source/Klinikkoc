@@ -1,6 +1,7 @@
 """4.1.3 küçük düzeltmeleri (Kanıta dayalı diş hekimliği raporları, 28 Kasım 2026).
 Çalıştırma:  python -m unittest discover -s tools/testler -v
 """
+import yalitim  # noqa: F401  (ilk içe aktarma: test yalıtımı)
 import os
 import ssl
 import sys

@@ -2,6 +2,7 @@
 Betik Windows'ta denenir; bu testler yalnız metnin bozulmadığını ve indirilen Python'un korunduğunu denetler.
 Çalıştırma:  python -m unittest discover -s tools/testler -v
 """
+import yalitim  # noqa: F401  (ilk içe aktarma: test yalıtımı)
 import os
 import sys
 import unittest

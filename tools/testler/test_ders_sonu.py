@@ -1,6 +1,7 @@
 """Ders sonu testleri: tamamlama raporu, tekrar kartları, depolama sınırı, arşivle → geri yükle.
 Çalıştırma:  python -m unittest discover -s tools/testler -v   (internete çıkmaz)
 """
+import yalitim  # noqa: F401  (ilk içe aktarma: test yalıtımı)
 import importlib.util
 import json
 import os

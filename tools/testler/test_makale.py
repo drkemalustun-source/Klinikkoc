@@ -3,6 +3,7 @@
 İnternete çıkmaz: indirici (Ag) sahte bir nesneyle değiştirilir. PDF okuyucu (pypdf) yoksa PDF'e dayanan
 testler atlanır.
 """
+import yalitim  # noqa: F401  (ilk içe aktarma: test yalıtımı)
 import importlib.util
 import io
 import json

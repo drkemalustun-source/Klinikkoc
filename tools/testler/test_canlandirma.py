@@ -3,6 +3,7 @@
 Kemal'in onayı (27 Kasım 2026): plak → iltihap → şişlik → cep → kemik; son anda kısa duruş.
 js/anatomi.js içindeki kademeliDurum Node ile denetlenir; Node yoksa test atlanır.
 """
+import yalitim  # noqa: F401  (ilk içe aktarma: test yalıtımı)
 import json
 import os
 import shutil

@@ -6,6 +6,7 @@ beklemeyi iptal edince söz kaybolmaz; bekleme sürerken ping ve başka çağrı
 kuyruğa döner; otomatik uyandırma ne zaman çalışır; uzun anlatım tek çağrıda beklenir.
 Çalıştırma:  python -m unittest discover -s tools/testler -v
 """
+import yalitim  # noqa: F401  (ilk içe aktarma: test yalıtımı)
 import http.server
 import json
 import os
