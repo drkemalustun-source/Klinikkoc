@@ -32,12 +32,21 @@ jobs:
         run: python tools/vaka_denetle.py
 
   # Çekirdek, Python 3.10 ve üstünde çalışır: birim testleri desteklenen en eski, orta ve en yeni sürümde koşar.
+  # Windows ve Mac'te de koşar: dosya kilidi, atomik yazma ve oturum dosyaları işletim sistemine göre farklı davranabilir.
   testler:
-    runs-on: ubuntu-latest
+    runs-on: ${{ matrix.os }}
     strategy:
       fail-fast: false
       matrix:
+        os: [ubuntu-latest]
         python-version: ["3.10", "3.12", "3.14"]
+        include:
+          - os: windows-latest
+            python-version: "3.12"
+          - os: macos-latest
+            python-version: "3.12"
+    env:
+      PYTHONUTF8: "1"   # program Windows'ta -X utf8 ile çalışır (BASLAT/KUR); testler de öyle
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
