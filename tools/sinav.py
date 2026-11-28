@@ -30,6 +30,22 @@ ONAYLI_BENZERLIK = 0.90  # öğretmenin onayladığı soruyla bu kadar örtüşe
 # (Kemal Üstün'ün kararı, 27 Kasım 2026). ZAYIF_KABUL True yapılırsa "zayif" soru sınava girer ama raporda
 # "program doğrulayamadı" diye işaretlenir (dayanak eşikleri ölçülene kadar düşünülen seçenek).
 ZAYIF_KABUL = False
+# Dayanak kuralı sınav başına seçilir ve sınav dosyasına yazılır (Kemal Üstün'ün kararı, 29 Kasım 2026):
+#   ders paketlerinden yapılan sınav: "zayif" soru reddedilir (yukarıdaki anahtar; değişmedi);
+#   öğrencinin kendi makalelerinden yapılan sınav: "zayif" soru girer ve "program doğrulayamadı" diye işaretlenir.
+# "yok" olan soru iki sınav türünde de girmez.
+KURAL_ZAYIF_RET = "zayif-reddedilir"
+KURAL_ZAYIF_ISARET = "zayif-isaretlenir"
+DOGRULANAMADI = "program doğrulayamadı"
+# Kendi makalelerinden yapılan sınavda hedefleri Nilgün önerir; rapor bunu ilk satırında söyler.
+HEDEFI_NILGUN_BELIRLEDI = "Hedefleri öğretmen değil, Nilgün belirledi."
+NILGUN_HEDEF_EN_COK = {"kisa": KISA_HEDEF, "tam": 12}
+HEDEF_KIMLIGI = r"[A-Za-z0-9][A-Za-z0-9_-]{0,19}"
+
+
+def dayanak_kurali(zayif_kabul=None):
+    """Sınav dosyasına yazılan kuralın adı. zayif_kabul None ise genel anahtar (ZAYIF_KABUL) geçerlidir."""
+    return KURAL_ZAYIF_ISARET if (ZAYIF_KABUL if zayif_kabul is None else zayif_kabul) else KURAL_ZAYIF_RET
 
 
 def anahtar(ders, hedef):
@@ -87,8 +103,63 @@ def kisa_secim(hedefler, oncelik=None, ikincil=None, adet=KISA_HEDEF):
     return [h for h in hedefler if anahtar(h["ders"], h["id"]) in secili]
 
 
+# ---------- Nilgün'ün önerdiği hedefler (yalnız öğrencinin kendi makalelerinden yapılan sınavda) ----------
+def hedef_denetle(oneriler, makaleler, ders, sure="kisa", bloomlar=None):
+    """Nilgün'ün önerdiği hedefleri denetler: her hedefin sayfaları o makalede gerçekten var mı?
+
+    oneriler: [{id, makale, baslik, bloom, sayfalar: [..]}]
+    makaleler: [{id, kisa, sayfalar: [metni olan sayfa numaraları]}]  (sınav için seçilen makaleler)
+    Döner: (hedefler, hatalar). hatalar boş değilse hedefler kullanılmaz.
+    """
+    mk = {str(m["id"]): m for m in makaleler or []}
+    en_cok = NILGUN_HEDEF_EN_COK.get(sure, KISA_HEDEF)
+    hedefler, hatalar, gorulen = [], [], set()
+    if not isinstance(oneriler, list) or not oneriler:
+        return [], ["hedefler gerekli: bu sınavda hedefleri Nilgün önerir (id, makale, baslik, bloom, sayfalar)"]
+    if len(oneriler) > en_cok:
+        hatalar.append("En çok %d hedef olabilir (%s sınav); %d hedef gönderildi" % (
+            en_cok, "kısa" if sure == "kisa" else "tam", len(oneriler)))
+    for sira, o in enumerate(oneriler, 1):
+        if not isinstance(o, dict):
+            hatalar.append("%d. hedef okunamadı" % sira)
+            continue
+        hid = str(o.get("id") or "").strip()
+        ad = "%d. hedef (%s)" % (sira, hid or "kimliksiz")
+        if not re.fullmatch(HEDEF_KIMLIGI, hid):
+            hatalar.append("%s: id gerekli (harf, rakam, tire; en çok 20 karakter; ör. N1)" % ad)
+        elif hid in gorulen:
+            hatalar.append("%s: bu kimlik iki kez kullanılmış" % ad)
+        gorulen.add(hid)
+        baslik = str(o.get("baslik") or "").strip()
+        if len(baslik) < 10:
+            hatalar.append("%s: baslik yok ya da çok kısa" % ad)
+        bloom = o.get("bloom")
+        if bloomlar and bloom not in bloomlar:
+            hatalar.append("%s: bloom şunlardan biri olmalı: %s" % (ad, ", ".join(bloomlar)))
+        m = mk.get(str(o.get("makale") or "").strip())
+        if not m:
+            hatalar.append("%s: makale bu sınav için seçilen makalelerden biri olmalı: %s" % (ad, ", ".join(mk) or "-"))
+            continue
+        var = set(m.get("sayfalar") or [])
+        sayfalar = o.get("sayfalar")
+        if not isinstance(sayfalar, list) or not sayfalar or \
+                any(not isinstance(x, int) or isinstance(x, bool) for x in sayfalar):
+            hatalar.append("%s: sayfalar gerekli (hedefin dayandığı sayfa numaraları)" % ad)
+            continue
+        olmayan = sorted({x for x in sayfalar if x not in var})
+        if olmayan:
+            hatalar.append("%s: şu sayfalar bu makalede yok ya da metni yok: %s (metni olan sayfalar: %s)" % (
+                ad, ", ".join(map(str, olmayan)), ", ".join(map(str, sorted(var))) or "-"))
+            continue
+        hedefler.append({"ders": ders, "id": hid, "baslik": baslik, "bloom": bloom, "makale": str(m["id"]),
+                         "makale_adi": m.get("kisa") or str(m["id"]), "sayfalar": sorted(set(sayfalar)),
+                         "belirleyen": "nilgun"})
+    return ([] if hatalar else hedefler), hatalar
+
+
 # ---------- Plan denetimi ----------
-def plan_denetle(sorular, hedefler, sayfa_sayisi=None, onayli=None, olcme=None, dayanak_fn=None, cikarilan=None):
+def plan_denetle(sorular, hedefler, sayfa_sayisi=None, onayli=None, olcme=None, dayanak_fn=None, cikarilan=None,
+                 zayif_kabul=None, gecerli_sayfalar=None):
     """Nilgün'ün hazırladığı soruları denetler.
 
     sorular: [{ders, hedef, duzey, soru, anahtar: [{madde, sayfa}], olcutler: [{metin, zorunlu}], tam_icin?, bloom?}]
@@ -97,10 +168,17 @@ def plan_denetle(sorular, hedefler, sayfa_sayisi=None, onayli=None, olcme=None, 
     onayli / olcme: {ders: [soru metni, ...]}  (öğretmenin onayladığı sorular / pilot ölçme soruları)
     dayanak_fn(ders, metin) -> (etiket, [sayfalar]); None ise dayanak denetlenmez
     cikarilan: [{ders, hedef, neden}]  (kaynakta dayanak bulunamadığı için sorulamayan hedefler)
+    zayif_kabul: bu sınavın dayanak kuralı. None: genel anahtar (ZAYIF_KABUL; ders paketleri). True: dayanağı zayıf
+        soru girer ve işaretlenir (öğrencinin kendi makaleleri). "yok" her durumda reddedilir.
+    gecerli_sayfalar: {"ders/hedef": [sayfa, ...]}  verilen hedefte anahtar maddesinin sayfası bu sayfalardan biri
+        olmalıdır (kendi makalelerinde: hedefin makalesinde metni olan sayfalar).
 
     Döner: {sorular, reddedilen, eksik_hedefler, uyarilar, cikarilan}. eksik_hedefler boşsa plan kaydedilebilir.
     """
     sayfa_sayisi, onayli, olcme = sayfa_sayisi or {}, onayli or {}, olcme or {}
+    gecerli_sayfalar = gecerli_sayfalar or {}
+    if zayif_kabul is None:
+        zayif_kabul = ZAYIF_KABUL
     gecerli = {anahtar(h["ders"], h["id"]): h for h in hedefler}
     cik = {}
     for c in cikarilan or []:
@@ -149,6 +227,9 @@ def plan_denetle(sorular, hedefler, sayfa_sayisi=None, onayli=None, olcme=None, 
             if n_sayfa:
                 if not isinstance(sayfa, int) or isinstance(sayfa, bool) or not 1 <= sayfa <= n_sayfa:
                     neden.append("Anahtar maddesinin sayfası yok ya da kaynağın dışında (1–%d): %s" % (n_sayfa, mm[:60]))
+            elif a in gecerli_sayfalar:
+                if not isinstance(sayfa, int) or isinstance(sayfa, bool) or sayfa not in set(gecerli_sayfalar[a]):
+                    neden.append("Anahtar maddesinin sayfası yok ya da hedefin makalesinde böyle bir sayfa yok: %s" % mm[:60])
             elif sayfa is not None and not isinstance(sayfa, int):
                 sayfa = None
             maddeler.append({"madde": mm, "sayfa": sayfa})
@@ -174,7 +255,7 @@ def plan_denetle(sorular, hedefler, sayfa_sayisi=None, onayli=None, olcme=None, 
                                  "denetle." % (a, duzey, m["madde"][:50], m["sayfa"], ", ".join(str(x) for x in sayfalar[:3])))
             if yok:
                 neden.append("Anahtarın şu maddeleri kaynakta bulunamadı; kaynakta yazmayan şey sorulmaz: " + " | ".join(yok))
-            elif zayif and not ZAYIF_KABUL:
+            elif zayif and not zayif_kabul:
                 neden.append("Anahtarın kaynakta dayanağı zayıf; maddeyi kaynağın sözleriyle yeniden yaz ya da soruyu "
                              "değiştir: " + " | ".join(zayif))
             else:
@@ -320,6 +401,8 @@ def sonuc(s):
             "karsilanan_olcutler": [o["metin"] for o in q["olcutler"] if o["id"] in k],
             "eksik_olcutler": [o["metin"] + (" (zorunlu)" if o.get("zorunlu") else "") for o in q["olcutler"] if o["id"] not in k],
             "emin_ama_yanlis": cv.get("guven") == "emin" and cv["sonuc"] != "tam"})
+        if q.get("dayanak") == "zayif":
+            sorular[-1]["isaret"] = DOGRULANAMADI
     yuzde = int(round(100.0 * toplam / en_yuksek)) if en_yuksek else None
     cevaplanan = [h for h in hedefler if h["puan"] is not None]
     out = {"puan": toplam, "en_yuksek": en_yuksek, "yuzde": yuzde, "hedefler": hedefler, "sorular": sorular,
@@ -329,6 +412,9 @@ def sonuc(s):
            "cikarilan_hedefler": s.get("cikarilan") or [],
            "emin_ama_yanlis": [x for x in sorular if x["emin_ama_yanlis"]],
            "tamamlandi": sonraki(s) is None}
+    dogrulanamayan = [x["no"] for x in sorular if x.get("isaret") == DOGRULANAMADI]
+    if dogrulanamayan:
+        out["dogrulanamayan_sorular"] = {"isaret": DOGRULANAMADI, "sorular": dogrulanamayan}
     tahmin = s.get("tahmin")
     if isinstance(tahmin, (int, float)) and not isinstance(tahmin, bool) and yuzde is not None:
         out["tahmin"] = {"beklenen": int(tahmin), "gercek": yuzde, "fark": yuzde - int(tahmin)}
@@ -356,8 +442,10 @@ def karsilastir(simdi, onceki):
 def rapor_md(s, r, adlar=None, karsilastirma=None, tavsiye=None):
     """Öğrencinin kendi bilgisayarında kalan sınav raporu (Markdown)."""
     adlar = adlar or {}
-    y = ["# Sözlü sınav raporu — Nilgün", "",
-         "Tarih: %s · Süre: %s · Dersler: %s" % (s.get("tarih") or "", "kısa" if s.get("sure") == "kisa" else "tam",
+    y = ["# Sözlü sınav raporu — Nilgün", ""]
+    if s.get("hedef_belirleyen") == "nilgun":
+        y += [HEDEFI_NILGUN_BELIRLEDI, ""]
+    y += ["Tarih: %s · Süre: %s · Dersler: %s" % (s.get("tarih") or "", "kısa" if s.get("sure") == "kisa" else "tam",
                                                  ", ".join(adlar.get(x, x) for x in s.get("dersler") or [])),
          "", "Bu sınav not için değildir. Sonuç yalnız bu bilgisayarda durur; kimseye gönderilmedi.", ""]
     if not r["tamamlandi"]:
@@ -368,6 +456,10 @@ def rapor_md(s, r, adlar=None, karsilastirma=None, tavsiye=None):
             t = r["tahmin"]
             y.append("Beklediğin: %d · Aldığın: %d · Fark: %+d" % (t["beklenen"], t["gercek"], t["fark"]))
         y.append("")
+    if r.get("dogrulanamayan_sorular"):
+        nolar = r["dogrulanamayan_sorular"]["sorular"]
+        y += ["**%d soruda %s** (soru %s): bu soruların cevap anahtarı için program makalede güçlü dayanak bulamadı; "
+              "yazılan sayfaya kendin de bak." % (len(nolar), DOGRULANAMADI, ", ".join(map(str, nolar))), ""]
     if karsilastirma:
         y += ["Önceki sınavın (%s): %s / 100. İlerleyen hedef: %d, gerileyen hedef: %d." % (
             karsilastirma.get("onceki_tarih") or "-", karsilastirma.get("onceki_yuzde"),
@@ -387,7 +479,8 @@ def rapor_md(s, r, adlar=None, karsilastirma=None, tavsiye=None):
         y.append("| %s | - | - | sorulamadı: %s |" % (c["hedef"], c["neden"]))
     y += ["", "## Sorular", ""]
     for x in r["sorular"]:
-        y += ["### %d. %s (%s, %s)" % (x["no"], x["soru"], x["hedef"], DUZEY_AD[x["duzey"]]), "",
+        y += ["### %d. %s (%s, %s)%s" % (x["no"], x["soru"], x["hedef"], DUZEY_AD[x["duzey"]],
+                                        (" — " + x["isaret"]) if x.get("isaret") else ""), "",
               "Cevabın: %s" % (x["cevap"] or "(boş)"), "",
               "Sonuç: %s%s" % ({"tam": "tam", "kismi": "kısmen", "yok": "karşılanmadı"}[x["sonuc"]],
                               (" · güven: %s" % x["guven"]) if x.get("guven") else ""), "", "Beklenen cevap:"]
