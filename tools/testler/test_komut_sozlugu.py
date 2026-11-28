@@ -79,6 +79,14 @@ class Kopukluk(unittest.TestCase):
         self.assertIn("sh.anchor || '%s'" % s["sekiller"]["text"]["alanlar"]["anchor"]["varsayilan"], js)
         self.assertIn("sh.size || %s" % s["sekiller"]["text"]["alanlar"]["size"]["varsayilan"], js)
 
+    def test_arac_aciklamasi_her_sekli_ve_artimli_cizimi_anlatir(self):
+        aciklama = mcp_araclar.KOMUT_SEMASI["description"]
+        for tur in kd.sekil_adlari():
+            self.assertRegex(aciklama, r"(?<![a-z_])%s(?![a-z_])" % tur, "açıklamada şekil yok: %s" % tur)
+        self.assertIn("kind:" + "|".join(kd.sekil_adlari()), aciklama)
+        for alan in ("ekle:true", "sil:[id]"):
+            self.assertIn(alan, aciklama)
+
     def test_sozluk_sablon_adi_tasimaz(self):
         sablonlar = json.loads(_oku("tools", "sablonlar.json"))
         ham = _oku("schema", "tahta-komutlari.json")
