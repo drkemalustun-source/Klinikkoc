@@ -117,12 +117,14 @@
     },
     "draw": {
       "bolge": "görsel",
-      "zorunlu_biri": ["shapes", "template"],
+      "zorunlu_biri": ["shapes", "template", "sil"],
       "alanlar": {
         "shapes": { "tur": "dizi", "aciklama": "Serbest şekiller (bkz. sekiller)." },
         "title": { "tur": "metin" },
         "viewBox": { "tur": "metin", "varsayilan": "0 0 160 90" },
         "gecis": { "tur": "sayi", "en_az": 0, "en_cok": 10, "aciklama": "Saniye. Aynı şablonda variant değişimi ya da aynı id'li serbest şekil akarak değişir." },
+        "ekle": { "tur": "mantik", "surum": "4.1.3", "aciklama": "true: tahtadaki çizim kalır; gönderilen şekiller eklenir, aynı id'li şekil yerinde güncellenir. Yalnız serbest şekillere uygulanır." },
+        "sil": { "tur": "dizi", "surum": "4.1.3", "aciklama": "ekle:true ile: bu id'li şekiller solarak kalkar." },
         "template": { "tur": "metin", "aciklama": "Şablon adı (tools/sablonlar.json)." },
         "variant": { "tur": "metin" },
         "labels": { "tur": [ "dizi", "metin" ] },

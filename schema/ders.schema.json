@@ -524,6 +524,11 @@
                 "required": [
                   "template"
                 ]
+              },
+              {
+                "required": [
+                  "sil"
+                ]
               }
             ]
           }

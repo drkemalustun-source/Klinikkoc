@@ -166,6 +166,9 @@ def _cizim_denetle(c, yer, sablon_uyarilari=None):
         out.append("%s: draw için %s alanlarından biri gerekli; boş çizim açıldı" % (yer, ", ".join(biri)))
     if c.get("sil") is not None and not c.get("ekle"):
         out.append("%s: sil yalnız ekle:true ile çalışır; yok sayıldı" % yer)
+    if c.get("ekle") and c.get("template"):
+        out.append("%s: ekle, template'li draw'da çalışmaz; çizim baştan kuruldu. Şablonun üstüne şekil eklemek için "
+                   "ekle:true komutunu template yazmadan gönder" % yer)
     return out
 
 

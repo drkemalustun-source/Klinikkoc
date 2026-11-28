@@ -1,5 +1,5 @@
 """Tarayıcı gerektiren testler için yardımcı (isteğe bağlı): Playwright ve Chromium varsa tahtayı gerçek sayfa
-iskeleti ve gerçek CSS ile açar; yoksa testler atlanır. Sunucu, ses ve ders gerekmez: yalnız js/board.js çalışır.
+iskeleti ve gerçek CSS ile açar; yoksa testler atlanır. Sunucu, ses ve ders gerekmez: yalnız js/anatomi*.js ve js/board.js çalışır.
 
   with tarayici.tahta_sayfasi("canli") as sayfa:      # ya da "oynatici"
       sayfa.evaluate("() => window.__tahta().run({type: 'draw', shapes: [...]}, true)")
@@ -28,7 +28,7 @@ def var():
 
 
 def _iskelet(sayfa_adi):
-    """Gerçek sayfanın (canli.html / index.html) stil dosyaları, gövde sınıfı ve tahta iskeleti; betik olarak yalnız board.js."""
+    """Gerçek sayfanın (canli.html / index.html) stil dosyaları, gövde sınıfı ve tahta iskeleti; betik olarak yalnız şablonlar (anatomi*.js) ve board.js."""
     with open(os.path.join(KOK, SAYFALAR[sayfa_adi]), encoding="utf-8") as f:
         html = f.read()
     assert re.search(r'<script[^>]+src="js/board\.js', html), "%s js/board.js yüklemiyor" % SAYFALAR[sayfa_adi]
@@ -37,7 +37,7 @@ def _iskelet(sayfa_adi):
     return ("<!doctype html><html lang='tr'><head><meta charset='utf-8'>%s</head><body%s>"
             "<div class='board' id='board' data-layout='notes' style='width:1100px;height:620px'><div class='board-title'></div>"
             "<div class='board-body'><div class='board-visual'></div><div class='board-notes'></div></div></div>"
-            "<script src='js/board.js'></script>"
+            + "".join("<script src='%s'></script>" % s for s in re.findall(r'<script[^>]+src="(js/(?:anatomi[^"]*|board)\.js)[^"]*"', html)) +
             "<script>window.__b = new AT.Board(document.getElementById('board'), {assets: {}}); window.__tahta = () => window.__b;</script>"
             "</body></html>") % (stiller, govde)
 

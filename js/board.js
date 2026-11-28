@@ -91,6 +91,26 @@
       yaziX: sol ? x + pad : x + w / 2, ilkY: y + (h - icH) / 2 + size * 0.88 };
   }
 
+  // Artımlı çizim (draw.ekle): tahtadaki şekil listesi ile yeni komutu birleştirir. sil'deki kimlikler çıkar; aynı
+  // kimlikli şekil yerinde güncellenir (sırası değişmez), birebir aynıysa dokunulmaz; ötekiler sona eklenir.
+  // Döndürür: { shapes: yeni liste, degisen: [{ sh, eski | null }], silinen: [şekil] }.
+  function sekilBirlestir(liste, c) {
+    const kimlik = (sh) => (sh && sh.id != null ? String(sh.id) : null);
+    const sil = new Set((Array.isArray(c.sil) ? c.sil : c.sil != null ? [c.sil] : []).map(String));
+    const shapes = [], silinen = [], degisen = [];
+    for (const sh of liste || []) {
+      if (kimlik(sh) != null && sil.has(kimlik(sh))) silinen.push(sh); else shapes.push(sh);
+    }
+    for (const sh of Array.isArray(c.shapes) ? c.shapes : []) {
+      if (!sh || typeof sh !== 'object') continue;
+      const id = kimlik(sh);
+      const i = id == null ? -1 : shapes.findIndex((x) => kimlik(x) === id);
+      if (i < 0) { shapes.push(sh); degisen.push({ sh, eski: null }); }
+      else if (JSON.stringify(shapes[i]) !== JSON.stringify(sh)) { degisen.push({ sh, eski: shapes[i] }); shapes[i] = sh; }
+    }
+    return { shapes, degisen, silinen };
+  }
+
   // Kaynak sayfası penceresi (tahtanın üstünde; dokununca ya da Esc ile kapanır).
   function kaynakAc(src, baslik) {
     const eski = document.querySelector('.kaynak-pencere');
@@ -710,7 +730,11 @@
     // Basit vektör çizimi; şekiller sırayla "elle çiziliyormuş" gibi belirir.
     // Anatomik şablonda gecis (sn) verilirse ve tahtada aynı şablon varsa, çizim eski durumdan yenisine
     // akarak geçer (ör. sağlıklı → gingivitis): dişeti şişer, cep derinleşir, kemik geriler.
+    // ekle:true (4.1.3): tahtadaki çizim yerinde kalır; yalnız gönderilen şekiller eklenir ya da güncellenir,
+    // sil:[id] ile verilenler solar (bkz. _cizimeEkle). ekle verilmezse çizim bugünkü gibi baştan kurulur.
     cmd_draw(c, instant) {
+      const tahtadaki = this.visual.querySelector('.board-draw');
+      if (c.ekle && !c.template && tahtadaki && tahtadaki._liste) return this._cizimeEkle(tahtadaki, c, instant);
       // Etiket sürüklemede şablonun kendi etiketleri çizilmez; öğrenci yerleştirir.
       if (c.etiket_surukle) c = Object.assign({}, c, { labels: [] });
       const wrap = el('div', 'board-draw');
@@ -753,6 +777,7 @@
         (oncekiCizim.dataset.viewBox || '') === (c.viewBox || '0 0 160 90') ? oncekiCizim._sekiller : null;
       wrap.dataset.viewBox = c.viewBox || '0 0 160 90';
       wrap._sekiller = new Map();
+      wrap._liste = (c.shapes || []).filter((sh) => sh && typeof sh === 'object');
       this._setVisual(wrap);
 
       let delay = 0;
@@ -793,6 +818,51 @@
         bekle.then(() => { if (wrap.isConnected) this._etkilesim(wrap, s, c); });
       }
       return wrap;
+    }
+
+    // Artımlı çizim: tahtadaki çizimin svg'sine dokunmadan yalnız değişeni işler. Şablon, başlık, viewBox ve süren
+    // öğrenci etkileşimi (işaretleme, etiket sürükleme) olduğu gibi kalır; yalnız yeni ya da değişen şekil canlanır.
+    // Aynı kimlikli şekil gecis:<sn> ile gönderilirse yeni hâline akar, gecis yoksa yerinde yenisiyle değişir.
+    _cizimeEkle(wrap, c, instant) {
+      const s = wrap.querySelector('svg.draw-svg');
+      if (!s) return null;
+      const dugum = (id) => {
+        const hepsi = s.querySelectorAll('[data-sid="' + CSS.escape(String(id)) + '"]');
+        return hepsi.length ? hepsi[hepsi.length - 1] : null;
+      };
+      const b = sekilBirlestir(wrap._liste, c);
+      if (c.title != null) {
+        let h = wrap.querySelector('h3');
+        if (!h) { h = el('h3'); wrap.prepend(h); }
+        h.replaceChildren();
+        rich(h, c.title);
+      }
+      const gecisSure = Math.min(Math.max(Number(c.gecis) || 0, 0), 10);
+      const akis = [];
+      for (const sh of b.silinen) {
+        const node = dugum(sh.id);
+        if (!node) continue;
+        if (instant) node.remove(); else akis.push({ node, eski: sh, yeni: null });
+      }
+      let delay = 0;
+      for (const d of b.degisen) {
+        const eskiNode = d.eski ? dugum(d.sh.id) : null;
+        if (eskiNode && !instant && gecisSure > 0 && d.eski.kind === d.sh.kind) {
+          akis.push({ node: eskiNode, eski: d.eski, yeni: d.sh });
+          continue;
+        }
+        const node = this._shape(d.sh);
+        if (!node) { if (eskiNode) eskiNode.remove(); continue; }
+        if (eskiNode) eskiNode.replaceWith(node); else s.appendChild(node);
+        if (!instant) delay += this._belir(node, d.sh, delay);
+      }
+      wrap._liste = b.shapes;
+      wrap._sekiller = new Map(b.shapes.filter((sh) => sh.id != null).map((sh) => [String(sh.id), sh]));
+      if (akis.length) {
+        const a = this._sekilAkisi(akis, gecisSure || 0.4);
+        this._anim = this._anim ? Promise.all([this._anim, a]) : a;
+      }
+      return null; // çizimin tamamı yeniden "giriş" canlandırması almasın
     }
 
     // Serbest şekil geçişi: aynı türdeki şeklin sayısal öznitelikleri (konum, boyut, eğrinin noktaları) `sure`
@@ -949,6 +1019,7 @@
     _shape(sh) {
       const node = this._shapeNode(sh);
       if (!node) return null;
+      if (sh.id != null) node.setAttribute('data-sid', String(sh.id)); // artımlı çizim şekli kimliğiyle bulur
       if (node._kutu) {
         this._boya(node._kutu.cerceve, sh, false);
         this._boya(node._kutu.yazi, sh, true);
@@ -1077,6 +1148,7 @@
   }
 
   Board.renkCoz = renkCoz; // testler ve belge için
+  Board.sekilBirlestir = sekilBirlestir;
   Board.satirlaraBol = satirlaraBol;
   Board.kutuOlculeri = kutuOlculeri;
   Board.DOKU_RENK = DOKU_RENK;
