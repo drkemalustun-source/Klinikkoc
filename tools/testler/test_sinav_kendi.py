@@ -483,6 +483,28 @@ class GercekKitaplik(unittest.TestCase):
         self.assertEqual((hata, h[0]["sayfalar"]), ([], [100, 105]))
         self.assertTrue(sinav.hedef_denetle([oneri("N1", "uzun", [101])], secilen, KENDI, "kisa", ortak.BLOOM)[1])
 
+    def test_ders_oku_uzun_makalede_sayfa_listesi_dogru(self):
+        """makale_metinleri (ders_oku'nun sayfa listesi) 99'dan uzun PDF'te de dosya adındaki bütün sayıyı okur.
+        Eskiden son iki hane okunurdu: sayfa-100.txt 0, sayfa-105.txt 5 sayılırdı."""
+        mk = os.path.join(self.kok, "lessons", KENDI, "makale-metin", "uzun")
+        os.makedirs(mk)
+        with open(os.path.join(mk, "bilgi.json"), "w", encoding="utf-8") as f:
+            json.dump({"id": "uzun", "kisa": "Uzun makale"}, f)
+        sayfalar = [1, 2, 9, 10, 99, 100, 101, 105, 250, 1000]
+        for n in sayfalar:
+            with open(os.path.join(mk, "sayfa-%02d.txt" % n), "w", encoding="utf-8") as f:
+                f.write("Deneme metni, sayfa %d." % n)
+        for ad in ("sayfa-.txt", "sayfa-x1.txt", "sayfa-07.txt.bak", "notlar.txt"):  # sayfa olmayan dosyalar sayılmaz
+            with open(os.path.join(mk, ad), "w", encoding="utf-8") as f:
+                f.write("x")
+        m = self.m.makale_metinleri(KENDI)
+        self.assertEqual([(x["id"], x["sayfalar"]) for x in m], [("uzun", sayfalar)])
+        # ders_oku: olmayan sayfada "metinli_sayfalar" doğru listeyi verir; 100. sayfa okunur
+        yok = json.loads(self.m.ar_ders_oku({"ders": KENDI, "makale": "uzun", "sayfa": 3})["content"][0]["text"])
+        self.assertEqual((yok["durum"], yok["metinli_sayfalar"]), ("okunamadı", sayfalar))
+        var = json.loads(self.m.ar_ders_oku({"ders": KENDI, "makale": "uzun", "sayfa": 100})["content"][0]["text"])
+        self.assertEqual((var["sayfa"], var["metin"].strip()), (100, "Deneme metni, sayfa 100."))
+
     @unittest.skipUnless(importlib.util.find_spec("pypdf") is not None, "pypdf yok")
     def test_ana_ekranin_makale_kimligi_sinavda_bulunur(self):
         """Ana ekranda işaretlenen PDF'in kimliği, sinav_hazirla'nın makaleler alanında aynen kullanılabilir."""

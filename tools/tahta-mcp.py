@@ -345,7 +345,9 @@ def makale_metinleri(ders):
                 bilgi = json.load(f) or {}
         except (OSError, ValueError):
             pass
-        sayfalar = sorted(int(x[-6:-4]) for x in glob.glob(os.path.join(mk, "sayfa-*.txt")) if x[-6:-4].isdigit())
+        # Sayfa numarası dosya adından bütünüyle okunur: sayfa-100.txt 100'dür (eskiden son iki hane okunur, 0 sayılırdı).
+        sayfalar = sorted(int(e.group(1)) for e in (re.fullmatch(r"sayfa-(\d+)\.txt", os.path.basename(x))
+                                                    for x in glob.glob(os.path.join(mk, "sayfa-*.txt"))) if e)
         out.append({"id": bilgi.get("id") or os.path.basename(mk), "kisa": bilgi.get("kisa") or os.path.basename(mk),
                     "klasor": os.path.basename(mk), "sayfalar": sayfalar})
     return out
