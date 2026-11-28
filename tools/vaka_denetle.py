@@ -16,12 +16,12 @@ import os
 import re
 import sys
 
-
-from depo_json import oku_kati as _json_oku  # noqa: E402  (tek okuyucu: dosya yoksa ya da bozuksa hata)
+import ortak
+from depo_json import oku_kati as _json_oku  # tek okuyucu: dosya yoksa ya da bozuksa hata
 
 
 KOK = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-BLOOM = ("hatirla", "anla", "uygula", "cozumle", "degerlendir", "olustur")
+BLOOM = ortak.BLOOM
 DUGUM_TURLERI = ("karar", "acik", "veri", "bilgi", "son")
 BULGU_TURLERI = ("anamnez", "klinik", "radyografik", "laboratuvar", "fotograf", "diger")
 SECENEK_SONUC = ("dogru", "kabul", "yanlis", "tehlikeli")

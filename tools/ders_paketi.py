@@ -23,6 +23,7 @@ import tempfile
 import zipfile
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import ortak  # noqa: E402
 
 KOK = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 EN_BUYUK = 500 * 1024 * 1024     # açılmış toplam boyut sınırı
@@ -66,7 +67,7 @@ def paketi_incele(z):
     if len(kokler) != 1:
         raise ValueError("Paketin içinde tek bir ders klasörü olmalı; bulunan: %s" % ", ".join(sorted(kokler)))
     ders = kokler.pop()
-    if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_-]{0,80}", ders) or ders in ("tanitim",):
+    if not ortak.ders_kimligi_mi(ders) or ders in ortak.AYRILMIS_KIMLIKLER:
         raise ValueError("Ders kimliği uygun değil: %s" % ders)
     if not any(ic in ("ders.json", "egitmen.json") for _, ic in alinacak):
         raise ValueError("Bu bir KlinikKoç ders paketi değil (ders.json ya da egitmen.json yok).")

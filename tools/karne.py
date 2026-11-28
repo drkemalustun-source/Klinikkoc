@@ -10,16 +10,15 @@ yalnız öğrencinin bilgisayarında durur. Hesaplanan ölçüler:
 """
 import os
 
+import ortak
+from depo_json import oku_kati as _json_oku  # tek okuyucu: dosya yoksa ya da bozuksa hata
 
-from depo_json import oku_kati as _json_oku  # noqa: E402  (tek okuyucu: dosya yoksa ya da bozuksa hata)
 
-
-BLOOM = ["hatirla", "anla", "uygula", "cozumle", "degerlendir", "olustur"]
+BLOOM = list(ortak.BLOOM)
 BLOOM_AD = dict(zip(BLOOM, ["Hatırla", "Anla", "Uygula", "Çözümle", "Değerlendir", "Oluştur"]))
 TUR_AD = {"secmeli": "seçmeli", "acik": "açık uçlu", "vaka_karar": "vaka kararı", "vaka_acik": "vaka, açık uçlu",
           "vaka_veri": "vaka, veri toplama", "isaretleme": "şablonda işaretleme"}
-DURUM_AD = {"ele_alinmadi": "ele alınmadı", "destekle_yapti": "destekle yaptı", "bagimsiz_yapti": "bağımsız yaptı",
-            "tekrar_gerekli": "tekrar gerekli", "devam_ediyor": "devam ediyor"}
+DURUM_AD = ortak.DURUM_AD
 SONUC_AD = {"iyi": "iyi sonuç", "kabul": "kabul edilebilir", "kotu": "kötü sonuç", "yarim": "yarım kaldı"}
 
 

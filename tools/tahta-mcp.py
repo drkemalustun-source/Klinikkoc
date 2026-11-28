@@ -48,6 +48,7 @@ import kayit_aktar  # noqa: E402
 import kayit_deposu as kd  # noqa: E402
 import makale_bulucu  # noqa: E402
 import makale_sekil  # noqa: E402
+import ortak  # noqa: E402
 import oturum as oturum_  # noqa: E402
 try:
     import sihirbaz  # noqa: E402  (yalnız öğretmen sürümünde vardır)
@@ -272,7 +273,7 @@ def katalog():
 
 
 def ders_yolu(ders, *parca):
-    if not ders or any(c in ders for c in "/\\.") or ders.startswith("_"):
+    if not ortak.yol_guvenli_mi(ders):
         raise ValueError("Geçersiz ders kimliği")
     return os.path.join(KOK, "lessons", ders, *parca)
 
@@ -468,10 +469,9 @@ def ar_gorsel_bak(a):
 
 # ---------- Eğitmen, öğrenci kaydı, rapor ----------
 EGITMENLER = {"inci": "İnci (lisans)", "mercan": "Mercan (uzmanlık)"}
-BLOOM = ["hatirla", "anla", "uygula", "cozumle", "degerlendir", "olustur"]
+BLOOM = list(ortak.BLOOM)
 BLOOM_AD = dict(zip(BLOOM, ["hatırla", "anla", "uygula", "çözümle", "değerlendir", "oluştur"]))
-DURUM_AD = {"ele_alinmadi": "ele alınmadı", "destekle_yapti": "destekle yaptı", "bagimsiz_yapti": "bağımsız yaptı",
-            "tekrar_gerekli": "tekrar gerekli", "devam_ediyor": "devam ediyor"}
+DURUM_AD = ortak.DURUM_AD
 TEKRAR_GUN = {1: 1, 2: 3, 3: 7, 4: 21}  # Leitner kutusu → sonraki geri çağırmaya kadar gün
 # İpucu merdiveni: öğrencinin cevaba hangi basamakta ulaştığı. S0 yardımsız; S1 genel yönlendirme ("neye bakmalısın?");
 # S2 odaklı ipucu; S3 kısmi çözüm ya da seçenek daraltma; S4 cevabı gösterip açıklama.

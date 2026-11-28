@@ -47,12 +47,13 @@ from xml.etree import ElementTree as ET
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import depo_json  # noqa: E402
 import makale_bulucu as mb  # noqa: E402
+import ortak  # noqa: E402
 import veri_yeri  # noqa: E402
 
 KOK = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 KADEMELER = ("fakulte", "acik", "paylasilmaz")
 KADEME_ADI = {"fakulte": "Yalnız fakülte", "acik": "Herkese açık (CC BY)", "paylasilmaz": "Hiç paylaşılmaz"}
-BLOOM = ("hatirla", "anla", "uygula", "cozumle", "degerlendir", "olustur")
+BLOOM = ortak.BLOOM
 DUZEYLER = ("Lisans", "Uzmanlık")
 EGITMENLER = ("inci", "mercan")
 
@@ -81,7 +82,7 @@ def kimlik_yap(metin, onek=""):
 
 
 def ders_gecerli(ders):
-    if not ders or not re.fullmatch(r"[a-z0-9][a-z0-9-]{1,60}", ders) or ders.startswith("ozel-") or ders == "tanitim":
+    if not ortak.taslak_kimligi_mi(ders):
         raise ValueError("Ders kimliği küçük harf, rakam ve tireden oluşmalı (ör. akut-periodontal-lezyonlar); "
                          "'ozel-' ile başlamamalı.")
     return ders
@@ -102,7 +103,7 @@ def taslak_yolu(ders):
 def kurulu_dersin_taslagi(ders):
     """Kurulu bir dersin sihirbaz taslağının kimliği; taslağı yoksa None. Sihirbaz dersi lessons/ozel-<ders> olarak
     kurar, taslağı ise <ders> adıyla saklar: 'ozel-' öneki soyulur. Taslak kimliği olamayacak ad için de None."""
-    aday = ders[5:] if (ders or "").startswith("ozel-") else ders
+    aday = ortak.taslak_adayi(ders)
     try:
         return aday if os.path.exists(taslak_yolu(aday)) else None
     except ValueError:
@@ -1075,7 +1076,7 @@ def _ders_klasoru_yaz(t, hedef, kademeler, ders_adi):
             continue
         kaynak_klasor = os.path.join(dosya_klasoru(ders), "vakalar", v["id"])
         kart = _json_oku(os.path.join(kaynak_klasor, "kart.json"), {}) or {}
-        vid = v["id"] if acik_mi else ("ozel-" + v["id"] if not v["id"].startswith("ozel-") else v["id"])
+        vid = v["id"] if acik_mi or v["id"].startswith(ortak.OZEL_ONEKI) else ortak.ozel_kimlik(v["id"])
         kart["id"] = vid
         kart["ders"] = ders_adi
         kart["dagitim"] = "acik" if acik_mi else "fakulte"
@@ -1112,7 +1113,7 @@ def _elle_eklenenler(ders):
     kullandığı görseller (makaleden olanlar hariç; onları öğrenci kendi PDF'inden çıkarır). Döner: [(kaynak, göreli yol)].
     Paketle bunları fakülte paketine koyar. (Kurulu derste kalmaları ayrı kuraldır: bkz. _koruyucu.)"""
     import ders_paketi
-    kurulu = os.path.join(ders_paketi.KOK, "lessons", "ozel-" + ders)
+    kurulu = os.path.join(ders_paketi.KOK, "lessons", ortak.ozel_kimlik(ders))
     dj = os.path.join(kurulu, "ders.json")
     if not os.path.isfile(dj):
         return []
@@ -1162,7 +1163,7 @@ def _koruyucu(ders, t, yeni_klasor):
     Tek ayrık makaleden kesilen görsellerdir: türetilmiş dosyalardır, kurulumdan sonra öğretmenin PDF'inden yeniden
     çizilir; tanımı kalkmış bir şeklin dosyası derste kalıp başka bir pakete ya da arşive sızmasın."""
     import ders_paketi
-    kurulu = os.path.join(ders_paketi.KOK, "lessons", "ozel-" + ders)
+    kurulu = os.path.join(ders_paketi.KOK, "lessons", ortak.ozel_kimlik(ders))
     onceki = (_json_oku(os.path.join(kurulu, ders_paketi.URETILEN_DOSYASI), {}) or {}).get("dosyalar")
     onceki = set(onceki) if isinstance(onceki, list) else None
     makaleden = ders_paketi.makaleden_gorseller(kurulu) | ders_paketi.makaleden_gorseller(yeni_klasor)
@@ -1191,7 +1192,7 @@ def paketle(ders, cikis=None, kur=True):
     if elle:
         sonuc["korunan"] = [rel.replace(os.sep, "/") for _, rel in elle]
     try:
-        for ad, kademeler, ust in (("acik", ("acik",), ders), ("fakulte", ("acik", "fakulte"), "ozel-" + ders)):
+        for ad, kademeler, ust in (("acik", ("acik",), ders), ("fakulte", ("acik", "fakulte"), ortak.ozel_kimlik(ders))):
             klasor = os.path.join(gecici, ad)
             _ders_klasoru_yaz(t, klasor, kademeler, ust)
             if ad == "fakulte":
@@ -1202,12 +1203,12 @@ def paketle(ders, cikis=None, kur=True):
                                      "icerik": _paket_ozeti(klasor)}
         if kur:
             yerel = os.path.join(gecici, "yerel")
-            _ders_klasoru_yaz(t, yerel, KADEMELER, "ozel-" + ders)
+            _ders_klasoru_yaz(t, yerel, KADEMELER, ortak.ozel_kimlik(ders))
             import ders_paketi
             koru = _koruyucu(ders, t, yerel)
             uretilen = sorted(_klasordeki_dosyalar(yerel))
             yerel_zip = os.path.join(gecici, "yerel.zip")
-            _zip_yaz(yerel, "ozel-" + ders, yerel_zip)
+            _zip_yaz(yerel, ortak.ozel_kimlik(ders), yerel_zip)
             r = ders_paketi.yukle(yerel_zip, uzerine=True, koru=koru)
             sonuc["kuruldu"] = r["ders"]
             _json_yaz(os.path.join(r["yer"], ders_paketi.URETILEN_DOSYASI),

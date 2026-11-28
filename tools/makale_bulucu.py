@@ -44,6 +44,7 @@ import urllib.parse
 import urllib.request
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import ortak  # noqa: E402
 import veri_yeri  # noqa: E402
 
 KOK = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -85,7 +86,7 @@ def guvenli_ad(s, uzunluk=90):
 
 
 def ders_gecerli(ders):
-    if not ders or not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_-]{0,80}", ders):
+    if not ortak.ders_kimligi_mi(ders):
         raise ValueError("Geçersiz ders kimliği: %r" % ders)
     return ders
 
