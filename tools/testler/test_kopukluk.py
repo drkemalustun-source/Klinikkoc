@@ -71,11 +71,12 @@ class BloomKopyalari(unittest.TestCase):
         self.assertEqual(len(beklenen), 6)
         kopyalar = {"tahta-mcp.py": mcp.BLOOM, "karne.py": karne.BLOOM, "vaka_denetle.py": list(vaka_denetle.BLOOM),
                     "js/karne.js": _js_listesi(_oku("js", "karne.js"), r"const BLOOM = \[([^\]]+)\]"),
-                    "js/app.js": _js_listesi(_oku("js", "app.js"), r"const BLOOM = \[([^\]]+)\]"),
-                    "js/sihirbaz.js": re.findall(r"(\w+):", re.search(r"BLOOM_AD = \{([^}]+)\}", _oku("js", "sihirbaz.js")).group(1))}
+                    "js/app.js": _js_listesi(_oku("js", "app.js"), r"const BLOOM = \[([^\]]+)\]")}
         try:
-            import sihirbaz  # yalnız öğretmen sürümünde vardır
+            import sihirbaz  # sihirbaz dosyaları yalnız öğretmen sürümünde vardır
             kopyalar["sihirbaz.py"] = list(sihirbaz.BLOOM)
+            kopyalar["js/sihirbaz.js"] = re.findall(
+                r"(\w+):", re.search(r"BLOOM_AD = \{([^}]+)\}", _oku("js", "sihirbaz.js")).group(1))
         except ImportError:
             pass
         for ad, liste in kopyalar.items():
