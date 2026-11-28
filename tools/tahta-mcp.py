@@ -1269,6 +1269,14 @@ SINAV_SONUC_TALIMAT = """Sınav bitti; tonun artık açık sözlü ve yapıcı. 
 Ders anlatma; öğretimi dersin eğitmenine bırak. Öğrenci itiraz ederse ilgili kaynak sayfasını göster; haklıysa söyle."""
 
 
+def sinav_hazirlik_talimati(kendi=False):
+    return SINAV_HAZIRLIK_TALIMAT
+
+
+def sinav_sonuc_talimati(kendi=False):
+    return SINAV_SONUC_TALIMAT
+
+
 def sinav_klasoru(kimlik):
     return os.path.join(depo().klasor(kimlik), "sinavlar")  # alt klasörde: ders kaydı (*.json) sanılmasın
 
@@ -1346,21 +1354,60 @@ def olcme_sorulari(ders):
     return [s.get("soru") for f in formlar.values() for s in f if s.get("soru")]
 
 
+# Sınavın kaynağı sınav dosyasına yazılır (kaynak_turu). Alan yoksa sınav ders paketindendir (4.1.2 dosyaları).
+SINAV_KENDI = "kendi-makaleleri"
+SINAV_PAKET = "ders-paketi"
+SINAV_EN_COK_MAKALE = 6
+
+
+def sinav_kendi_mi(s):
+    return s.get("kaynak_turu") == SINAV_KENDI
+
+
 def sinav_dersleri(a):
     dersler_ = a.get("dersler") or ([a["ders"]] if a.get("ders") else [])
     if not isinstance(dersler_, list) or not dersler_:
         raise ValueError("dersler gerekli: sınavın yapılacağı ders ya da dersler")
     out = []
+    if makale_bulucu.KENDI in dersler_:
+        # Öğrencinin kendi makalelerinden sınav (4.1.3): hedefleri Nilgün önerir, dayanak kuralı farklıdır. İki kural
+        # tek sınavda karışmasın diye ders paketiyle birlikte açılmaz.
+        if len(set(dersler_)) > 1:
+            raise ValueError("Öğrencinin kendi makalelerinden sınav ders paketleriyle aynı sınavda yapılmaz; "
+                             "ya ders paketlerinden ya da yalnız 'kendi-makalelerim' ile çağır.")
+        return [makale_bulucu.KENDI]
     for d in dict.fromkeys(dersler_):
         ders_yolu(d)
-        if d == makale_bulucu.KENDI:
-            raise ValueError("Sınav şimdilik yalnız ders paketlerinden yapılır; öğrencinin kendi PDF'lerinden sınav "
-                             "sonraki sürümde.")
         if not os.path.isdir(ders_yolu(d)):
             raise ValueError("Ders bulunamadı: %s. dersler aracıyla listeye bak." % d)
         if not karne_.ders_hedefleri(ders_yolu(d)):
             raise ValueError("Bu derste öğrenme hedefi tanımlı değil; sınav planı kurulamaz: %s" % d)
         out.append(d)
+    return out
+
+
+def sinav_makaleleri(a):
+    """Kendi makalelerinden sınav için seçilen makaleler: [{id, kisa, sayfalar}] (sayfalar: metni olan sayfalar)."""
+    egitmen_json(makale_bulucu.KENDI)  # kişisel kitaplık yoksa kurulur
+    hepsi = [m for m in makale_metinleri(makale_bulucu.KENDI) if m["sayfalar"]]
+    var = [{"makale": m["id"], "kisa": m["kisa"], "sayfa_sayisi": len(m["sayfalar"])} for m in hepsi]
+    istenen = a.get("makaleler")
+    if not hepsi:
+        raise ValueError("'Kendi makalelerim'de metni okunabilen makale yok. Öğrenci önce makalesini eklesin "
+                         "(makale_ekle(ders='kendi-makalelerim') ya da makaleler sayfası).")
+    if not isinstance(istenen, list) or not istenen:
+        raise ValueError("makaleler gerekli: sınavın yapılacağı makalelerin kimlikleri. Öğrenciye hangi makalelerden "
+                         "sınav olmak istediğini sor. Kitaplıktaki makaleler: %s" % json.dumps(var, ensure_ascii=False))
+    out = []
+    for i in dict.fromkeys(str(x).strip() for x in istenen):
+        m = makale_metni_sec(makale_bulucu.KENDI, i)
+        if not m or not m["sayfalar"]:
+            raise ValueError("Makale bulunamadı ya da metni yok: %s. Kitaplıktaki makaleler: %s"
+                             % (i, json.dumps(var, ensure_ascii=False)))
+        if m["id"] not in [x["id"] for x in out]:
+            out.append({"id": m["id"], "kisa": m["kisa"], "sayfalar": list(m["sayfalar"])})
+    if len(out) > SINAV_EN_COK_MAKALE:
+        raise ValueError("Bir sınavda en çok %d makale olabilir." % SINAV_EN_COK_MAKALE)
     return out
 
 
@@ -1402,7 +1449,10 @@ def ar_sinav_hazirla(a):
         soru = json.loads(json.dumps(soru, ensure_ascii=False).replace("egitmen_hazirla", "sinav_hazirla"))
         return metin({"egitmen": NILGUN_AD, "ogrenci": soru,
                       "sonraki_cagri": "Öğrenci kim olduğunu söyleyince sinav_hazirla'yı aynı dersler ve süreyle yeniden çağır."})
-    hedefler, sorulmayan = sinav_hedefleri(kimlik, dersler_, sure)
+    kendi = dersler_ == [makale_bulucu.KENDI]
+    makaleler_ = sinav_makaleleri(a) if kendi else None
+    # Kendi makalelerinde hedefleri Nilgün önerir (sinav_plani_kaydet ile gelir); kitaplığın iki genel hedefi sorulmaz.
+    hedefler, sorulmayan = ([], []) if kendi else sinav_hedefleri(kimlik, dersler_, sure)
     no = time.strftime("%Y%m%d-%H%M%S")
     ek = 1
     while os.path.exists(sinav_yolu(kimlik, no)):
@@ -1410,8 +1460,25 @@ def ar_sinav_hazirla(a):
         no = "%s-%d" % (no[:15], ek)
     s = {"tur": sinav_.TUR, "surum": sinav_.SURUM, "no": no, "durum": "hazirlaniyor", "dersler": dersler_, "sure": sure,
          "olusturma": time.strftime("%Y-%m-%dT%H:%M:%S"), "hedefler": hedefler, "sorular": [], "cevaplar": [],
-         "surum_damgasi": {"program": SURUM, "egitmen": NILGUN, "kural_izi": kural_izi(NILGUN)}}
+         "surum_damgasi": {"program": SURUM, "egitmen": NILGUN, "kural_izi": kural_izi(NILGUN)},
+         # Bu sınav hangi dayanak kuralıyla yapıldı (sınav dosyasında yazılı kalır).
+         "kaynak_turu": SINAV_KENDI if kendi else SINAV_PAKET,
+         "dayanak_kurali": sinav_.dayanak_kurali(True if kendi else None)}
+    if kendi:
+        s.update(makaleler=makaleler_, hedef_belirleyen="nilgun")
     sinav_yaz(kimlik, s)
+    if kendi:
+        bilgi = depo().defter()["ogrenciler"].get(kimlik) or {}
+        return metin({
+            "egitmen": NILGUN_AD, "kurallar": _metin_oku(os.path.join(KOK, "egitmenler", NILGUN + ".md")),
+            "ogrenci": {"ad": bilgi.get("ad") or kimlik, "kimlik": kimlik, "not": OGRENCI_TALIMAT % kimlik},
+            "sinav": {"sinav": no, "sure": sure, "kaynak": "öğrencinin kendi makaleleri", "ders": makale_bulucu.KENDI,
+                      "makaleler": [{"makale": m["id"], "kisa": m["kisa"], "metinli_sayfalar": m["sayfalar"]}
+                                    for m in makaleler_],
+                      "hedefler": [], "hedef_sayisi": 0, "hedefleri_belirleyen": "Nilgün",
+                      "en_cok_hedef": sinav_.NILGUN_HEDEF_EN_COK[sure], "dayanak_kurali": s["dayanak_kurali"],
+                      "bloom_sirasi": BLOOM},
+            "talimat": sinav_hazirlik_talimati(kendi=True)})
     ders_bilgisi = []
     for d in dersler_:
         eg = egitmen_json(d) or {}
@@ -1432,13 +1499,45 @@ def ar_sinav_hazirla(a):
                      "bu_sinavda_sorulmayan_hedefler": [sinav_.anahtar(h["ders"], h["id"]) for h in sorulmayan] or None,
                      "onceki_sinav": ({"tarih": onceki[-1].get("tarih"), "yuzde": onceki[-1].get("yuzde")} if onceki else None),
                      "bloom_sirasi": BLOOM},
-           "talimat": SINAV_HAZIRLIK_TALIMAT}
+           "talimat": sinav_hazirlik_talimati()}
     return metin(out)
 
 
 def _sinav_dayanak(ders, madde):
     sonuclar, oz = bilgi_bankasi.ara_ve_dayanak(madde, ders, None, 4, model=anlam_modeli())
     return oz["dayanak"], [x["sayfa"] for x in sonuclar if x.get("sayfa")]
+
+
+def _sinav_dayanak_makale(makale_adlari):
+    """Kendi makalelerinden sınavda dayanak yalnız sınav için seçilen makalelerin sayfalarında aranır."""
+    def fn(ders, madde):
+        sonuclar, oz = bilgi_bankasi.ara_ve_dayanak(madde, ders, "kaynak", 4, model=anlam_modeli(),
+                                                    makaleler=list(makale_adlari))
+        return oz["dayanak"], [x["sayfa"] for x in sonuclar if x.get("sayfa")]
+    return fn
+
+
+def _sinav_plani_kendi(a, kimlik, s):
+    """Kendi makalelerinden sınavın planı: önce Nilgün'ün hedefleri (sayfalar makalede var mı), sonra sorular."""
+    # Makalenin metni sınav hazırlanırken değişmiş olabilir: sayfalar kayıt anında yeniden okunur.
+    simdi = {m["id"]: m for m in makale_metinleri(makale_bulucu.KENDI)}
+    makaleler_ = [{"id": m["id"], "kisa": (simdi.get(m["id"]) or m)["kisa"],
+                   "sayfalar": list((simdi.get(m["id"]) or {}).get("sayfalar") or [])} for m in s.get("makaleler") or []]
+    hedefler, hatalar = sinav_.hedef_denetle(a.get("hedefler"), makaleler_, makale_bulucu.KENDI, s["sure"], BLOOM)
+    s["plan_denemesi"] = int(s.get("plan_denemesi") or 0) + 1
+    if hatalar:
+        sinav_yaz(kimlik, s)
+        return None, metin({"durum": "eksik", "sinav": s["no"], "kaydedilmedi": True, "deneme": s["plan_denemesi"],
+                            "hedef_hatalari": hatalar,
+                            "not": "Plan kaydedilmedi: hedeflerde hata var. Hedefleri düzelt ve planın tamamını "
+                                   "(hedefler ve sorular) yeniden gönder."})
+    sayfalar = {m["id"]: m["sayfalar"] for m in makaleler_}
+    r = sinav_.plan_denetle(a.get("sorular"), hedefler, {makale_bulucu.KENDI: None},
+                            dayanak_fn=_sinav_dayanak_makale([m["kisa"] for m in makaleler_]),
+                            cikarilan=a.get("cikarilan_hedefler"),
+                            zayif_kabul=s.get("dayanak_kurali") == sinav_.KURAL_ZAYIF_ISARET,
+                            gecerli_sayfalar={sinav_.anahtar(h["ders"], h["id"]): sayfalar[h["makale"]] for h in hedefler})
+    return (hedefler, r), None
 
 
 def ar_sinav_plani_kaydet(a):
@@ -1451,21 +1550,33 @@ def ar_sinav_plani_kaydet(a):
             bilgi_bankasi.dizinle(sessiz=True)
         finally:
             _DIZIN_KILIDI.release()
-    sayfa = {}
-    for d in dersler_:
-        kay = (egitmen_json(d) or {}).get("kaynak") or {}
-        sayfa[d] = kay.get("sayfaSayisi") if isinstance(kay, dict) else None
-    r = sinav_.plan_denetle(a.get("sorular"), s["hedefler"], sayfa,
-                            onayli={d: [x["soru"] for x in onayli_sorular(d)] for d in dersler_},
-                            olcme={d: olcme_sorulari(d) for d in dersler_},
-                            dayanak_fn=_sinav_dayanak, cikarilan=a.get("cikarilan_hedefler"))
-    s["plan_denemesi"] = int(s.get("plan_denemesi") or 0) + 1
+    kendi = sinav_kendi_mi(s)
+    if kendi:
+        sonuc_, hata = _sinav_plani_kendi(a, kimlik, s)
+        if hata:
+            return hata
+        hedefler_, r = sonuc_
+    else:
+        if a.get("hedefler"):
+            raise ValueError("Bu sınavın hedefleri ders paketinden gelir ve değiştirilemez; hedefler yalnız öğrencinin "
+                             "kendi makalelerinden yapılan sınavda gönderilir.")
+        sayfa = {}
+        for d in dersler_:
+            kay = (egitmen_json(d) or {}).get("kaynak") or {}
+            sayfa[d] = kay.get("sayfaSayisi") if isinstance(kay, dict) else None
+        r = sinav_.plan_denetle(a.get("sorular"), s["hedefler"], sayfa,
+                                onayli={d: [x["soru"] for x in onayli_sorular(d)] for d in dersler_},
+                                olcme={d: olcme_sorulari(d) for d in dersler_},
+                                dayanak_fn=_sinav_dayanak, cikarilan=a.get("cikarilan_hedefler"))
+        s["plan_denemesi"] = int(s.get("plan_denemesi") or 0) + 1
     if r["eksik_hedefler"] or not r["sorular"]:
         sinav_yaz(kimlik, s)
         return metin({"durum": "eksik", "sinav": s["no"], "kaydedilmedi": True, "deneme": s["plan_denemesi"],
                       "eksik_hedefler": r["eksik_hedefler"], "reddedilen": r["reddedilen"], "uyarilar": r["uyarilar"] or None,
                       "not": "Plan kaydedilmedi. Eksik hedefler için kaynağa dayanan, hedef düzeyinde soru yaz ve planın "
                              "tamamını yeniden gönder. İki denemede olmuyorsa hedefi cikarilan_hedefler ile çıkar."})
+    if kendi:
+        s["hedefler"] = hedefler_
     s.update(sorular=r["sorular"], cikarilan=r["cikarilan"], durum="hazir", plan_saati=time.strftime("%Y-%m-%dT%H:%M:%S"))
     sinav_yaz(kimlik, s)
     n = len(sinav_.sorulan_hedefler(s))
@@ -1479,6 +1590,11 @@ def ar_sinav_plani_kaydet(a):
         out["cikarilan_hedefler"] = r["cikarilan"]
     if r["uyarilar"]:
         out["uyarilar"] = r["uyarilar"]
+    if kendi:
+        zayif = [{"no": q["no"], "hedef": q["hedef"], "duzey": q["duzey"]} for q in s["sorular"] if q.get("dayanak") == "zayif"]
+        out["hedefleri_belirleyen"] = "Nilgün"
+        if zayif:
+            out["dogrulanamayan_sorular"] = {"isaret": sinav_.DOGRULANAMADI, "sorular": zayif}
     return metin(out)
 
 
@@ -1539,30 +1655,43 @@ def ar_sinav_bitir(a):
         q = sinav_.sonraki(s)
         raise ValueError("Sınav bitmedi; sıradaki soru %d. Öğrenci bırakmak istiyorsa yarim: true ile çağır." % q["no"])
     b = bugun()
-    onceki = [o for o in bitmis_sinavlar(kimlik) if sorted(o.get("dersler") or []) == sorted(s["dersler"])]
+    kendi = sinav_kendi_mi(s)
+    # Kendi makalelerinden sınavlar birbiriyle karşılaştırılmaz: makaleler ve Nilgün'ün hedefleri her sınavda başkadır.
+    onceki = [] if kendi else \
+        [o for o in bitmis_sinavlar(kimlik) if sorted(o.get("dersler") or []) == sorted(s["dersler"])]
     kars = sinav_.karsilastir(dict(r, hedefler=r["hedefler"]), onceki[-1] if onceki else None)
     s.update(durum="bitti" if r["tamamlandi"] else "yarim", tarih=b, bitis=time.strftime("%Y-%m-%dT%H:%M:%S"),
              sonuc_ozeti={"tarih": b, "yuzde": r["yuzde"], "puan": r["puan"], "en_yuksek": r["en_yuksek"],
                           "hedefler": [{"ders": h["ders"], "hedef": h["hedef"], "puan": h["puan"]} for h in r["hedefler"]]})
+    if kendi:
+        s["sonuc_ozeti"].update(kaynak_turu=SINAV_KENDI, dayanak_kurali=s.get("dayanak_kurali"),
+                                dogrulanamayan_sorular=(r.get("dogrulanamayan_sorular") or {}).get("sorular") or [])
     adlar, tavsiye, kart_sayisi = {}, [], 0
     yeniden = gun_ekle(b, 7)
     for d in s["dersler"]:
         eg = egitmen_json(d) or {}
         adlar[d] = eg.get("baslik") or ders_json(d).get("title") or d
+        if kendi:
+            adlar[d] = "%s (%s)" % (adlar[d], "; ".join(m["kisa"] for m in s.get("makaleler") or []))
         zayif = [h for h in r["zayif_hedefler"] if h["ders"] == d]
         if zayif:
             tavsiye.append({"ders": d, "ders_adi": adlar[d], "egitmen": (EGITMENLER.get(eg.get("egitmen") or "inci") or "").split(" (")[0],
                             "hedefler": ["%s %s" % (h["hedef"], h.get("baslik") or "") for h in zayif]})
-        # Ders kaydına yalnız özet: eğitmen "sınavda zayıf kalan hedefler"i görür, puanı görmez (ortak.md §11).
-        k = kayit_yukle(kimlik, d)
-        k.setdefault("sinavlar", []).append({
-            "sinav": s["no"], "tarih": b, "sure": s["sure"], "yarim": not r["tamamlandi"],
-            "hedefler": {h["hedef"]: h["puan"] for h in r["hedefler"] if h["ders"] == d and h["puan"] is not None},
-            "zayif": [h["hedef"] for h in zayif]})
-        kayit_kaydet(k)
+        if not kendi:
+            # Ders kaydına yalnız özet: eğitmen "sınavda zayıf kalan hedefler"i görür, puanı görmez (ortak.md §11).
+            k = kayit_yukle(kimlik, d)
+            k.setdefault("sinavlar", []).append({
+                "sinav": s["no"], "tarih": b, "sure": s["sure"], "yarim": not r["tamamlandi"],
+                "hedefler": {h["hedef"]: h["puan"] for h in r["hedefler"] if h["ders"] == d and h["puan"] is not None},
+                "zayif": [h["hedef"] for h in zayif]})
+            kayit_kaydet(k)
+        # Kendi makalelerinden sınav ders kaydına yazılmaz (Nilgün'ün hedef kimlikleri o sınava özeldir; eğitmenin
+        # "sınavda zayıf kalan hedefler" özetinde anlamsız kalır). Programın doğrulayamadığı cevap anahtarı tekrar
+        # kartına da yazılmaz: kart, doğrulanmamış bilgiyi doğruymuş gibi tekrar ettirmesin.
         kartlar = [{"soru": x["soru"], "hedef": x["hedef"], "ornek_cevap": "; ".join(m["madde"] for m in x["beklenen"]),
                     "sayfalar": sorted({m["sayfa"] for m in x["beklenen"] if m.get("sayfa")})}
-                   for x in r["sorular"] if x["ders"] == d and x["sonuc"] != "tam" and x["duzey"] != "ust"]
+                   for x in r["sorular"] if x["ders"] == d and x["sonuc"] != "tam" and x["duzey"] != "ust"
+                   and not x.get("isaret")]
         kart_sayisi += len(ders_sonu.sinav_kartlari_ekle(kimlik, d, kartlar)) if kartlar else 0
     tavsiye_md = "\n".join("- %s: %s. %s ile çalış." % (t["ders_adi"], "; ".join(t["hedefler"]), t["egitmen"]) for t in tavsiye)
     tavsiye_md = (tavsiye_md + "\n- Yeniden sınav: %s ya da sonrası." % yeniden) if tavsiye else \
@@ -1570,9 +1699,13 @@ def ar_sinav_bitir(a):
     sinav_yaz(kimlik, s)
     rapor = depo().metin_yaz(kimlik, "sinavlar", s["no"] + ".md", sinav_.rapor_md(s, r, adlar, kars, tavsiye_md))
     sinav_modu(kapat=True)
-    return metin({"durum": s["durum"], "sinav": s["no"], "sonuc": r, "onceki_sinavla_karsilastirma": kars,
-                  "tavsiye": {"calisilacak": tavsiye, "yeniden_sinav": yeniden}, "tekrar_karti": kart_sayisi,
-                  "rapor_dosyasi": rapor, "talimat": SINAV_SONUC_TALIMAT})
+    out = {"durum": s["durum"], "sinav": s["no"], "sonuc": r, "onceki_sinavla_karsilastirma": kars,
+           "tavsiye": {"calisilacak": tavsiye, "yeniden_sinav": yeniden}, "tekrar_karti": kart_sayisi,
+           "rapor_dosyasi": rapor, "talimat": sinav_sonuc_talimati(kendi)}
+    if kendi:
+        out["hedefleri_belirleyen"] = sinav_.HEDEFI_NILGUN_BELIRLEDI
+        out["dayanak_kurali"] = s.get("dayanak_kurali")
+    return metin(out)
 
 
 # ---------- Dersler arası tekrar ----------

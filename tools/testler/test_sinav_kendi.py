@@ -10,12 +10,28 @@ import os
 import sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))  # tek dosya çalıştırılırken de yalitim bulunsun
 import yalitim  # noqa: E402,F401  (ilk içe aktarma: test yalıtımı)
+import importlib.util
+import json
+import tempfile
 import unittest
 
 KOK = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 sys.path.insert(0, os.path.join(KOK, "tools"))
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import bilgi_bankasi  # noqa: E402
+import ornek_ders  # noqa: E402
 import ortak  # noqa: E402
 import sinav  # noqa: E402
+
+DERS = ornek_ders.DERS
+
+
+def setUpModule():
+    ornek_ders.kur()
+
+
+def tearDownModule():
+    ornek_ders.kaldir()
 
 KENDI = "kendi-makalelerim"
 MAKALELER = [{"id": "ek-1", "kisa": "Birinci makale", "sayfalar": [1, 2, 3, 5]},
@@ -167,6 +183,242 @@ class Rapor(unittest.TestCase):
         self.assertNotIn("Nilgün belirledi", md)
         self.assertNotIn("doğrulayamadı", md)
         self.assertEqual(md.split("\n")[2], "Tarih: x · Süre: kısa · Dersler: Ders")
+
+
+class Araclar(unittest.TestCase):
+    """sinav_hazirla → sinav_plani_kaydet → … → sinav_bitir, öğrencinin kendi makaleleriyle (yapay makale metni)."""
+
+    def setUp(self):
+        import kayit_aktar
+        self.ka = kayit_aktar
+        self.gecici = tempfile.TemporaryDirectory()
+        spec = importlib.util.spec_from_file_location("tahta_mcp_sinav_kendi", os.path.join(KOK, "tools", "tahta-mcp.py"))
+        self.m = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(self.m)
+        self.m.KAYIT_KOK = os.path.join(self.gecici.name, "kayitlar")
+        self.m.ESKI_KAYIT_KOK = os.path.join(self.gecici.name, "eski")
+        self.m._DEPO = None
+        self.m.sinav_modu = lambda *a, **k: None
+        # Kitaplıkta üç makale var; sınav için yalnız seçilenler kullanılır.
+        kitaplik = [dict(m, klasor=m["id"]) for m in MAKALELER] + \
+            [{"id": "ek-3", "kisa": "Seçilmeyen makale", "klasor": "ek-3", "sayfalar": [1]}]
+        asil = self.m.makale_metinleri
+        self.m.makale_metinleri = lambda ders: kitaplik if ders == KENDI else asil(ders)
+        self.aranan = []
+
+        def kendi_dayanak(adlar):
+            self.aranan.append(list(adlar))
+            return etiketle
+        self.m._sinav_dayanak_makale = kendi_dayanak
+        self.m._sinav_dayanak = etiketle  # ders paketi sınavı
+        self._eski = (self.m.bilgi_bankasi.dizinle, self.m.ders_sonu.depo)
+        self.m.bilgi_bankasi.dizinle = lambda *a, **k: None
+        self.m.ders_sonu.depo = self.m.depo
+        self.eski_ortam = os.environ.pop("KLINIK_KOC_KAYIT", None)
+
+    def tearDown(self):
+        self.m.bilgi_bankasi.dizinle, self.m.ders_sonu.depo = self._eski
+        if self.eski_ortam is not None:
+            os.environ["KLINIK_KOC_KAYIT"] = self.eski_ortam
+        self.gecici.cleanup()
+
+    def arac(self, ad, **a):
+        r = self.m.ISLEYICILER[ad](a)
+        t = r["content"][0]["text"]
+        if r.get("isError"):
+            raise AssertionError(t)
+        return json.loads(t)
+
+    def dosya(self, kim, no):
+        with open(os.path.join(self.m.sinav_klasoru(kim), no + ".json"), encoding="utf-8") as f:
+            return json.load(f)
+
+    def hazirla(self, makaleler=("ek-1", "ek-2"), sure="kisa"):
+        h = self.arac("sinav_hazirla", dersler=[KENDI], makaleler=list(makaleler), ogrenci="Ada Gün", ayirt="271", sure=sure)
+        return h["ogrenci"]["kimlik"], h
+
+    HEDEFLER = [oneri("N1"), oneri("N2", "ek-2", [1, 2])]
+
+    def test_kendi_makalelerinden_sinav_acilir(self):
+        kim, h = self.hazirla()
+        s = h["sinav"]
+        self.assertIn("Sen Nilgün'sün", h["kurallar"])
+        self.assertEqual((s["hedefler"], s["hedef_sayisi"], s["hedefleri_belirleyen"], s["en_cok_hedef"]), ([], 0, "Nilgün", 6))
+        self.assertEqual(s["dayanak_kurali"], "zayif-isaretlenir")
+        self.assertEqual([(m["makale"], m["metinli_sayfalar"]) for m in s["makaleler"]], [("ek-1", [1, 2, 3, 5]), ("ek-2", [1, 2])])
+        d = self.dosya(kim, s["sinav"])
+        # sınav dosyası hangi kuralla yapıldığını ve hangi makalelerden yapıldığını söyler
+        self.assertEqual((d["kaynak_turu"], d["dayanak_kurali"], d["hedef_belirleyen"], d["dersler"]),
+                         ("kendi-makaleleri", "zayif-isaretlenir", "nilgun", [KENDI]))
+        self.assertEqual([m["id"] for m in d["makaleler"]], ["ek-1", "ek-2"])
+        # kitaplığın iki genel hedefi (K1, K2) sınav hedefi olmaz
+        self.assertNotIn("K1", json.dumps(h, ensure_ascii=False))
+        self.assertEqual(self.arac("sinav_hazirla", dersler=[KENDI], makaleler=["ek-1"], ogrenci_kimligi=kim,
+                                   sure="tam")["sinav"]["en_cok_hedef"], 12)
+
+    def test_makale_secimi_zorunlu_ve_paketle_karismaz(self):
+        kim, _ = self.hazirla()
+        for a in ({"dersler": [KENDI]}, {"dersler": [KENDI], "makaleler": []}, {"dersler": [KENDI], "makaleler": ["yok-boyle"]},
+                  {"dersler": [KENDI, DERS], "makaleler": ["ek-1"]}):
+            with self.assertRaises(Exception, msg=a):
+                self.arac("sinav_hazirla", ogrenci_kimligi=kim, **a)
+
+    def test_hedef_sayfasi_makalede_yoksa_plan_kaydedilmez(self):
+        kim, h = self.hazirla()
+        no = h["sinav"]["sinav"]
+        sorular = [soru("N1", "hedef"), soru("N2", "hedef", sayfa=2)]
+        for kotu in ([oneri("N1", sayfalar=[4]), self.HEDEFLER[1]],        # sayfa 4'ün metni yok
+                     [oneri("N1", "ek-3", [1]), self.HEDEFLER[1]],         # seçilmeyen makale
+                     None):                                               # hedefsiz plan
+            r = self.arac("sinav_plani_kaydet", ogrenci=kim, sinav=no, sorular=sorular, hedefler=kotu)
+            self.assertEqual((r["durum"], r["kaydedilmedi"]), ("eksik", True))
+            self.assertTrue(r["hedef_hatalari"])
+            self.assertEqual(self.dosya(kim, no)["durum"], "hazirlaniyor")
+        r = self.arac("sinav_plani_kaydet", ogrenci=kim, sinav=no, sorular=sorular, hedefler=self.HEDEFLER)
+        self.assertEqual((r["durum"], r["hedef_sayisi"]), ("hazir", 2))
+        d = self.dosya(kim, no)
+        self.assertEqual([(x["id"], x["makale"], x["sayfalar"], x["belirleyen"]) for x in d["hedefler"]],
+                         [("N1", "ek-1", [2, 3], "nilgun"), ("N2", "ek-2", [1, 2], "nilgun")])
+
+    def test_tam_akis_zayif_isaretlenir_yok_reddedilir(self):
+        kim, h = self.hazirla()
+        no = h["sinav"]["sinav"]
+        sorular = [soru("N1", "hedef", madde="ZAYIF dayanaklı madde"), soru("N1", "alt", madde="YOK dayanaksız madde"),
+                   soru("N2", "hedef", sayfa=2), soru("N2", "alt", sayfa=1)]
+        p = self.arac("sinav_plani_kaydet", ogrenci=kim, sinav=no, sorular=sorular, hedefler=self.HEDEFLER)
+        self.assertEqual((p["durum"], p["soru_sayisi"]), ("hazir", 3))
+        # dayanak yalnız seçilen makalelerde arandı (kitaplıktaki üçüncü makale aramaya girmedi)
+        self.assertEqual(self.aranan, [["Birinci makale", "İkinci makale"]])
+        # "yok": reddedildi; "zayif": girdi ve işaretlendi
+        self.assertEqual([(x["hedef"], x["duzey"]) for x in p["plana_girmeyen_sorular"]], [("N1", "alt")])
+        self.assertIn("kaynakta bulunamadı", p["plana_girmeyen_sorular"][0]["nedenler"][0])
+        self.assertEqual(p["dogrulanamayan_sorular"], {"isaret": "program doğrulayamadı",
+                                                       "sorular": [{"no": 1, "hedef": "N1", "duzey": "hedef"}]})
+        self.assertEqual([q["dayanak"] for q in self.dosya(kim, no)["sorular"]], ["zayif", "guclu", "guclu"])
+        b = self.arac("sinav_baslat", ogrenci=kim, sinav=no, tahmin=50)
+        self.assertEqual((b["soru"]["no"], b["soru"]["hedef_sirasi"]), (1, "1 / 2"))
+        c = self.arac("sinav_cevap", ogrenci=kim, sinav=no, no=1, cevap="eksik cevap bir", karsilanan=[], guven="emin")
+        c = self.arac("sinav_cevap", ogrenci=kim, sinav=no, no=c["soru"]["no"], cevap="eksik cevap iki", karsilanan=["o1"])
+        self.assertEqual((c["soru"]["hedef"], c["soru"]["duzey"]), ("N2", "alt"))
+        c = self.arac("sinav_cevap", ogrenci=kim, sinav=no, no=c["soru"]["no"], cevap="c", karsilanan=["o1", "o2", "o3"])
+        self.assertTrue(c["bitti"])
+        s = self.arac("sinav_bitir", ogrenci=kim, sinav=no)
+        r = s["sonuc"]
+        # özet: sonuçta, sınav dosyasında ve raporda
+        self.assertEqual(r["dogrulanamayan_sorular"], {"isaret": "program doğrulayamadı", "sorular": [1]})
+        self.assertEqual(r["sorular"][0]["isaret"], "program doğrulayamadı")
+        self.assertEqual(s["hedefleri_belirleyen"], "Hedefleri öğretmen değil, Nilgün belirledi.")
+        self.assertEqual(s["dayanak_kurali"], "zayif-isaretlenir")
+        self.assertIsNone(s["onceki_sinavla_karsilastirma"])
+        with open(s["rapor_dosyasi"], encoding="utf-8") as f:
+            rapor = f.read()
+        self.assertEqual(rapor.split("\n")[2], "Hedefleri öğretmen değil, Nilgün belirledi.")
+        self.assertIn("**1 soruda program doğrulayamadı** (soru 1)", rapor)
+        self.assertIn("(N1, hedef düzeyi) — program doğrulayamadı", rapor)
+        self.assertIn("Kendi makalelerim (Birinci makale; İkinci makale)", rapor)
+        d = self.dosya(kim, no)
+        self.assertEqual((d["sonuc_ozeti"]["dayanak_kurali"], d["sonuc_ozeti"]["dogrulanamayan_sorular"]), ("zayif-isaretlenir", [1]))
+        # doğrulanamayan soru tekrar kartına yazılmaz; ötekiler yazılır (N2'nin hedef düzeyi sorusu)
+        kartlar = self.m.ders_sonu.kartlari_oku(kim)["kartlar"].get(KENDI) or []
+        self.assertEqual([k["hedef"] for k in kartlar], ["N2"])
+        self.assertEqual(s["tekrar_karti"], 1)
+        # gizlilik değişmedi: ders kaydına sınav özeti yazılmaz, anonim aktarıma sınavdan hiçbir şey girmez
+        self.assertFalse(self.m.kayit_yukle(kim, KENDI).get("sinavlar"))
+        anonim = json.dumps(self.ka.anonim(self.m.depo()), ensure_ascii=False)
+        for yasak in ("sinav", "eksik cevap", "zayif", "doğrulayamadı", "Birinci makale", "N1"):
+            self.assertNotIn(yasak, anonim)
+        # ikinci sınav: önceki kendi-makale sınavıyla karşılaştırılmaz, hedefler yine boş gelir
+        h2 = self.arac("sinav_hazirla", dersler=[KENDI], makaleler=["ek-1"], ogrenci_kimligi=kim)["sinav"]
+        self.assertEqual((h2["hedefler"], "onceki_sinav" in h2), ([], False))
+
+    def test_ders_paketi_sinavi_degismedi(self):
+        """Ders paketinden sınav: talimat aynı, hedefler paketten, dayanağı zayıf soru reddedilir, yeni alan yok."""
+        h = self.arac("sinav_hazirla", dersler=[DERS], ogrenci="Ada Gün", ayirt="271", sure="kisa")
+        kim, no, hedefler = h["ogrenci"]["kimlik"], h["sinav"]["sinav"], h["sinav"]["hedefler"]
+        self.assertEqual(h["talimat"], self.m.SINAV_HAZIRLIK_TALIMAT)
+        self.assertEqual(sorted(h["sinav"]), ["bloom_sirasi", "bu_sinavda_sorulmayan_hedefler", "dersler", "hedef_sayisi",
+                                              "hedefler", "onceki_sinav", "sinav", "sure"])
+        d = self.dosya(kim, no)
+        self.assertEqual((d["kaynak_turu"], d["dayanak_kurali"]), ("ders-paketi", "zayif-reddedilir"))
+        self.assertNotIn("makaleler", d)
+        self.assertNotIn("hedef_belirleyen", d)
+
+        def sorular(zayif=False):
+            out = []
+            for i, x in enumerate(hedefler):
+                for z in ("hedef", "alt"):
+                    q = dict(soru(x["id"], z), ders=DERS)
+                    if zayif and i == 0 and z == "hedef":
+                        q["anahtar"] = [{"madde": "ZAYIF dayanaklı madde", "sayfa": 3}]
+                    out.append(q)
+            return out
+        # Nilgün ders paketinin hedeflerini değiştiremez
+        with self.assertRaises(Exception):
+            self.arac("sinav_plani_kaydet", ogrenci=kim, sinav=no, sorular=sorular(), hedefler=self.HEDEFLER)
+        r = self.arac("sinav_plani_kaydet", ogrenci=kim, sinav=no, sorular=sorular(zayif=True))
+        self.assertEqual((r["durum"], r["kaydedilmedi"]), ("eksik", True))
+        self.assertIn("dayanağı zayıf", r["reddedilen"][0]["nedenler"][0])
+        self.assertEqual(self.aranan, [])  # makale süzgeçli arama ders paketinde kullanılmaz
+        r = self.arac("sinav_plani_kaydet", ogrenci=kim, sinav=no, sorular=sorular())
+        self.assertEqual(set(r) - {"uyarilar"}, {"durum", "hedef_sayisi", "not", "sinav", "soru_sayisi", "yaklasik_sure_dk"})
+        c = self.arac("sinav_baslat", ogrenci=kim, sinav=no)
+        while not c.get("bitti"):
+            c = self.arac("sinav_cevap", ogrenci=kim, sinav=no, no=c["soru"]["no"], cevap="c", karsilanan=["o1", "o2", "o3"])
+        s = self.arac("sinav_bitir", ogrenci=kim, sinav=no)
+        self.assertEqual(sorted(s), ["durum", "onceki_sinavla_karsilastirma", "rapor_dosyasi", "sinav", "sonuc", "talimat",
+                                     "tavsiye", "tekrar_karti"])
+        self.assertEqual(s["talimat"], self.m.SINAV_SONUC_TALIMAT)
+        self.assertNotIn("dogrulanamayan_sorular", s["sonuc"])
+        with open(s["rapor_dosyasi"], encoding="utf-8") as f:
+            rapor = f.read()
+        self.assertNotIn("Nilgün belirledi", rapor)
+        self.assertNotIn("doğrulayamadı", rapor)
+        self.assertTrue(self.m.kayit_yukle(kim, DERS).get("sinavlar"))  # ders kaydına özet eskisi gibi yazılır
+        self.assertNotIn("dogrulanamayan_sorular", self.dosya(kim, no)["sonuc_ozeti"])
+
+
+class DayanakAramasiYalnizSecilenMakalede(unittest.TestCase):
+    """Gerçek dizinle: seçilmeyen makalede yazan bilgi, seçilen makale için dayanak sayılmaz."""
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.eski = bilgi_bankasi.KOK
+        bilgi_bankasi.KOK = os.path.join(self.tmp.name, "program")
+        k = os.path.join(bilgi_bankasi.KOK, "lessons", KENDI)
+        os.makedirs(k)
+        with open(os.path.join(k, "egitmen.json"), "w", encoding="utf-8") as f:
+            json.dump({"baslik": "Kendi makalelerim", "hedefler": []}, f)
+        # Yapay metin (hiçbir makaleden alınmadı).
+        for kid, ad, metin in (("ek-a", "A makalesi 100%_deneme", "Deneme metni: zeytin ağacı kuraklığa dayanıklıdır ve yavaş büyür."),
+                               ("ek-b", "B makalesi", "Deneme metni: kutup ayısı buzul üzerinde fok avlar ve yüzer.")):
+            mk = os.path.join(k, "makale-metin", kid)
+            os.makedirs(mk)
+            with open(os.path.join(mk, "bilgi.json"), "w", encoding="utf-8") as f:
+                json.dump({"id": kid, "kisa": ad}, f, ensure_ascii=False)
+            with open(os.path.join(mk, "sayfa-01.txt"), "w", encoding="utf-8") as f:
+                f.write((metin + " ") * 4)
+        self.yol = os.path.join(self.tmp.name, "dizin.sqlite")
+        bilgi_bankasi.dizinle([KENDI], sessiz=True, yol=self.yol)
+
+    def tearDown(self):
+        bilgi_bankasi.KOK = self.eski
+        self.tmp.cleanup()
+
+    def dayanak(self, sorgu, makaleler):
+        sonuclar, oz = bilgi_bankasi.ara_ve_dayanak(sorgu, KENDI, "kaynak", 4, yol=self.yol, makaleler=makaleler)
+        return oz["dayanak"], sorted({x["kaynak"] for x in sonuclar})
+
+    def test_suzgec(self):
+        sorgu = "kutup ayısı buzul üzerinde fok avlar"
+        self.assertEqual(self.dayanak(sorgu, None)[0], "guclu")                    # süzgeçsiz: bulunur
+        self.assertEqual(self.dayanak(sorgu, ["B makalesi"]), ("guclu", ["B makalesi, s. 1"]))
+        self.assertEqual(self.dayanak(sorgu, ["A makalesi 100%_deneme"]), ("yok", []))   # yalnız seçilmeyen makalede yazıyor
+        self.assertEqual(self.dayanak(sorgu, []), ("yok", []))
+        # adında % ve _ geçen makale de tam adıyla süzülür; ad başka bir adın ön eki sayılmaz
+        self.assertEqual(self.dayanak("zeytin ağacı kuraklığa dayanıklıdır", ["A makalesi 100%_deneme"]),
+                         ("guclu", ["A makalesi 100%_deneme, s. 1"]))
+        self.assertEqual(self.dayanak("zeytin ağacı kuraklığa dayanıklıdır", ["A makalesi"])[0], "yok")
+        self.assertEqual(self.dayanak("zeytin ağacı kuraklığa dayanıklıdır", ["A makalesi 100x_deneme"])[0], "yok")
 
 
 if __name__ == "__main__":

@@ -248,6 +248,7 @@ class Araclar(unittest.TestCase):
         tam = self.arac("sinav_hazirla", dersler=[DERS], ogrenci_kimligi=kim, sure="tam")["sinav"]
         self.assertEqual(tam["hedef_sayisi"], 22)
         self.assertIsNone(tam["bu_sinavda_sorulmayan_hedefler"])
+        # 4.1.3: kendi makalelerinden sınav açılabilir ama makale seçimi ister (bkz. test_sinav_kendi.py)
         with self.assertRaises(Exception):
             self.arac("sinav_hazirla", dersler=["kendi-makalelerim"], ogrenci_kimligi=kim)
 
