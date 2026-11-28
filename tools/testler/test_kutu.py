@@ -172,6 +172,27 @@ class TarayicidaKutu(unittest.TestCase):
     def test_ders_oynaticisinda_da_cizilir(self):
         self._denetle(self._olc("oynatici"))
 
+    def test_ayni_kimlikli_kutular_arasinda_gecis_bozulmaz(self):
+        """ekle'siz draw + gecis: değişen kutu eskisinden yenisine geçer (eski solar, yeni belirir), gönderilmeyen solar."""
+        a = {"id": "a", "kind": "kutu", "x": 10, "y": 20, "w": 30, "text": "Soru sor"}
+        b = {"id": "b", "kind": "kutu", "x": 60, "y": 20, "w": 30, "text": "Kanıtı ara"}
+        a2 = dict(a, x=20, w=50, text="Soru sor (PICO): hasta, girişim, karşılaştırma, sonuç", color="accent")
+        with tarayici.tahta_sayfasi("canli") as sayfa:
+            hatalar = []
+            sayfa.on("pageerror", lambda e: hatalar.append(str(e)))
+            sayfa.evaluate("(s) => window.__tahta().run({ type: 'draw', shapes: s }, true)", [a, b])
+            sayfa.evaluate("(s) => window.__tahta().run({ type: 'draw', gecis: 0.3, shapes: s }, false)", [a2])
+            sayfa.wait_for_timeout(900)
+            d = sayfa.evaluate("() => [...document.querySelectorAll('.board-draw svg > *')].filter((n) => n.tagName !== 'defs')"
+                               ".map((n) => ({ sinif: n.getAttribute('class'), yazi: n.textContent, x: n.querySelector('rect').getAttribute('x'),"
+                               " saydam: n.style.opacity }))")
+        self.assertEqual(hatalar, [])
+        self.assertEqual(len(d), 1)                               # eski a ve b kalktı, yalnız yeni a var
+        self.assertEqual(d[0]["sinif"], "kutu")
+        self.assertEqual(d[0]["yazi"].replace(" ", ""), a2["text"].replace(" ", ""))
+        self.assertEqual(d[0]["x"], "20")
+        self.assertEqual(d[0]["saydam"], "")
+
 
 if __name__ == "__main__":
     unittest.main()

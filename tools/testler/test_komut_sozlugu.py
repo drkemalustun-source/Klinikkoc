@@ -107,6 +107,26 @@ class Denetleyici(unittest.TestCase):
             self.assertEqual(kd.cizim_uyarilari(adimlar), [], yol)
             self.assertIsNone(kd.ders_gereken_surumu(ders))
 
+    def test_belgelerdeki_ornek_komutlar_uyari_almaz(self):
+        """Örnek derste draw yok; çizim denetimi belgelerdeki örneklerle (şablon, canlandırma, kutu, ekle/sil) sınanır."""
+        m = _mcp()
+        cizim = 0
+        for yol in glob.glob(os.path.join(KOK, "belgeler", "*.md")):
+            with open(yol, encoding="utf-8") as f:
+                bloklar = re.findall(r"```json\n(.*?)```", f.read(), re.S)
+            for blok in bloklar:
+                try:
+                    o = json.loads(blok)
+                except ValueError:
+                    continue
+                if not isinstance(o, dict):
+                    continue
+                adimlar = o.get("adimlar") or ([{"komutlar": [o]}] if o.get("type") in kd.komut_adlari() else [])
+                cizim += sum(1 for a in adimlar for c in a.get("komutlar") or [] if c.get("type") == "draw")
+                self.assertEqual(m.cizim_uyarilari(adimlar), [], yol)
+                self.assertEqual(kd.komut_uyarilari(adimlar), [], yol)
+        self.assertGreaterEqual(cizim, 6)
+
     def test_gecerli_komutlar_uyari_almaz(self):
         iyi = _adimlar(
             {"type": "clear"}, {"type": "title", "text": "a", "subtitle": "b"}, {"type": "bullets", "items": ["a"]},

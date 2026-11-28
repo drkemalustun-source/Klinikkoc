@@ -161,6 +161,7 @@
         "bitis": { "tur": "sayi" },
         "oynat": { "tur": "mantik", "varsayilan": true },
         "sessiz": { "tur": "mantik", "varsayilan": false },
+        "bekle": { "tur": "mantik", "varsayilan": true, "aciklama": "Canlı tahta: anlatım video bitince başlar; false ise videonun üstüne anlatılır (js/canli.js)." },
         "caption": { "tur": "metin" },
         "credit": { "tur": "metin" }
       }
