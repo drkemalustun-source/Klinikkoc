@@ -8,7 +8,9 @@ Kurallar (Kemal Üstün, 27 Kasım 2026):
 - Puanı program hesaplar: eğitmen her ölçüt için yalnız "karşılandı / karşılanmadı" der.
   Hedef başına: hedef düzeyinde tam cevap 2; kısmen ya da yalnız alt düzeyde tam 1; hiçbiri 0.
   Üst düzey soru puanı değiştirmez; raporda "hedefin üstünde" diye görünür.
-- Dayanağı zayıf olan soru sınava girmez; pilot ölçme sorularına benzeyen soru da girmez.
+- Dayanağı zayıf olan soru ders paketlerinden yapılan sınava girmez; öğrencinin kendi makalelerinden yapılan sınava
+  girer ve raporda "program doğrulayamadı" diye işaretlenir (Kemal Üstün, 29 Kasım 2026). Dayanağı olmayan soru hiçbir
+  sınava girmez; pilot ölçme sorularına benzeyen soru da girmez.
 
 Yalnız Python'un kendi kitaplığını kullanır; dosya okumaz, yazmaz (o iş tahta-mcp.py'de).
 """
@@ -26,9 +28,10 @@ KISA_HEDEF = 6          # kısa sınavda sorulan hedef sayısı (yaklaşık 15 d
 EN_COK_OLCUT = 8
 OLCME_BENZERLIK = 0.80  # pilot ölçme sorusuna bu kadar benzeyen soru reddedilir
 ONAYLI_BENZERLIK = 0.90  # öğretmenin onayladığı soruyla bu kadar örtüşen soru "öğretmen sorusu" sayılır
-# Anahtar maddesinin kaynaktaki dayanağı: "yok" olan soru hiçbir zaman sınava girmez. "zayif" olan soru da girmez
-# (Kemal Üstün'ün kararı, 27 Kasım 2026). ZAYIF_KABUL True yapılırsa "zayif" soru sınava girer ama raporda
-# "program doğrulayamadı" diye işaretlenir (dayanak eşikleri ölçülene kadar düşünülen seçenek).
+# Anahtar maddesinin kaynaktaki dayanağı: "yok" olan soru hiçbir zaman sınava girmez. Ders paketlerinden yapılan
+# sınavda "zayif" olan soru da girmez (Kemal Üstün'ün kararı, 27 Kasım 2026): aşağıdaki genel anahtar bu sınavların
+# kuralıdır. True yapılırsa ders paketlerinde de "zayif" soru sınava girer ve raporda "program doğrulayamadı" diye
+# işaretlenir (dayanak eşikleri ölçülene kadar düşünülen seçenek).
 ZAYIF_KABUL = False
 # Dayanak kuralı sınav başına seçilir ve sınav dosyasına yazılır (Kemal Üstün'ün kararı, 29 Kasım 2026):
 #   ders paketlerinden yapılan sınav: "zayif" soru reddedilir (yukarıdaki anahtar; değişmedi);

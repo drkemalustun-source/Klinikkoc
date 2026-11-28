@@ -1269,12 +1269,32 @@ SINAV_SONUC_TALIMAT = """Sınav bitti; tonun artık açık sözlü ve yapıcı. 
 Ders anlatma; öğretimi dersin eğitmenine bırak. Öğrenci itiraz ederse ilgili kaynak sayfasını göster; haklıysa söyle."""
 
 
+# Öğrencinin kendi makalelerinden yapılan sınavda (4.1.3) yukarıdaki talimatlara eklenen bölümler. Ders paketinden
+# yapılan sınavın talimatı değişmez. (Kural: egitmenler/nilgun.md, "Kaynağa bağlılık"; Kemal Üstün, 29 Kasım 2026.)
+SINAV_HAZIRLIK_KENDI_EK = """Bu sınav öğrencinin kendi makalelerinden yapılıyor ('sinav.makaleler'). Yukarıdaki adımlara şu farklarla uy:
+- Hazır hedef ve öğretmenin onayladığı soru yok; hedefleri sen önerirsin. Önce her makalenin metinli sayfalarını
+  ders_oku(ders='kendi-makalelerim', makale=<kimlik>, sayfa=<n>) ile oku.
+- En çok 'en_cok_hedef' kadar hedef öner. Her hedef: id (N1, N2 …), makale (makalenin kimliği), baslik (öğrencinin
+  yapabilmesi gereken iş, tek cümle), bloom ('bloom_sirasi' içinden) ve sayfalar (hedefin dayandığı, okuduğun sayfalar).
+- Hedefleri sinav_plani_kaydet'in hedefler alanıyla, sorularla birlikte gönder. Sorularda ders 'kendi-makalelerim',
+  hedef senin verdiğin id'dir; anahtarın her maddesinin sayfası o hedefin makalesindeki sayfadır. Program hedef
+  sayfalarının o makalede olduğunu denetler; hata dönerse düzelt ve planın tamamını yeniden gönder.
+- Dayanak yalnız bu makalelerde aranır. Dayanağı zayıf soru bu sınavda reddedilmez; raporda 'program doğrulayamadı'
+  diye işaretlenir. Dayanağı olmayan soru bu sınavda da reddedilir.
+- Sınavdan önce öğrenciye hedefleri öğretmenin değil senin belirlediğini söyle."""
+
+SINAV_SONUC_KENDI_EK = """Bu sınav öğrencinin kendi makalelerinden yapıldı:
+- Hedefleri öğretmenin değil senin belirlediğini söyle.
+- 'dogrulanamayan_sorular' içindeki sorularda cevap anahtarını programın doğrulayamadığını söyle; öğrenci yazılan
+  sayfaya kendisi de baksın. Bu sorular tekrar kartına yazılmadı."""
+
+
 def sinav_hazirlik_talimati(kendi=False):
-    return SINAV_HAZIRLIK_TALIMAT
+    return SINAV_HAZIRLIK_TALIMAT + ("\n\n" + SINAV_HAZIRLIK_KENDI_EK if kendi else "")
 
 
 def sinav_sonuc_talimati(kendi=False):
-    return SINAV_SONUC_TALIMAT
+    return SINAV_SONUC_TALIMAT + ("\n\n" + SINAV_SONUC_KENDI_EK if kendi else "")
 
 
 def sinav_klasoru(kimlik):

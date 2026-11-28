@@ -256,6 +256,22 @@ class Araclar(unittest.TestCase):
         self.assertEqual(self.arac("sinav_hazirla", dersler=[KENDI], makaleler=["ek-1"], ogrenci_kimligi=kim,
                                    sure="tam")["sinav"]["en_cok_hedef"], 12)
 
+    def test_talimat_ders_paketi_talimatina_ek_alir(self):
+        """Kendi makalelerinden sınavda ders paketi talimatı aynen durur; sonuna bu sınav türünün bölümü eklenir."""
+        m = self.m
+        kim, h = self.hazirla()
+        self.assertEqual(h["talimat"], m.SINAV_HAZIRLIK_TALIMAT + "\n\n" + m.SINAV_HAZIRLIK_KENDI_EK)
+        self.assertEqual(m.sinav_hazirlik_talimati(), m.SINAV_HAZIRLIK_TALIMAT)
+        self.assertEqual(m.sinav_sonuc_talimati(), m.SINAV_SONUC_TALIMAT)
+        self.assertEqual(m.sinav_sonuc_talimati(True), m.SINAV_SONUC_TALIMAT + "\n\n" + m.SINAV_SONUC_KENDI_EK)
+        for parca in ("hedefleri sen önerirsin", "Dayanağı zayıf soru bu sınavda reddedilmez", "'program doğrulayamadı'",
+                      "Dayanağı olmayan soru bu sınavda da reddedilir"):
+            self.assertIn(parca, m.SINAV_HAZIRLIK_KENDI_EK)
+        # onaylı cümle Nilgün'ün metninde (kelimesi kelimesine)
+        self.assertIn("Dayanağı zayıf olan soru ders paketlerinden yapılan sınavda sorulmaz; öğrencinin kendi "
+                      "makalelerinden yapılan sınavda sorulabilir ve raporda 'program doğrulayamadı' diye işaretlenir. "
+                      "Dayanağı olmayan soru hiçbir sınavda sorulmaz.", h["kurallar"])
+
     def test_makale_secimi_zorunlu_ve_paketle_karismaz(self):
         kim, _ = self.hazirla()
         for a in ({"dersler": [KENDI]}, {"dersler": [KENDI], "makaleler": []}, {"dersler": [KENDI], "makaleler": ["yok-boyle"]},
