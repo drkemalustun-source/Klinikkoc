@@ -686,6 +686,7 @@ def ogrenci_sec(a):
 
 def ar_egitmen_hazirla(a):
     ders = a.get("ders")
+    OTURUM.vaka_dersleri.discard(ders)  # yeni ders hazırlığı: vaka muafiyeti biter
     eg = egitmen_json(ders)
     d = ders_json(ders)
     if not eg:
@@ -2162,6 +2163,9 @@ def ar_tahta(a):
     adimlar = a.get("adimlar") or []
     if not isinstance(adimlar, list) or not adimlar:
         raise ValueError("adimlar boş")
+    if _hedefler(a.get("hedef")):
+        # Hedefli anlatım: vakadan derse dönüldü; vaka muafiyeti biter, "önce anlat" yeniden işler.
+        OTURUM.vaka_dersleri.discard(a.get("ders") or OTURUM.ders)
     videolari_coz(adimlar, a.get("ders"))
     komut = {"tur": "adimlar", "adimlar": adimlar}
     if a.get("ders"):

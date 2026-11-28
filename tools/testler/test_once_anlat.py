@@ -91,6 +91,10 @@ class OnceAnlat(unittest.TestCase):
         finally:
             self.m.vaka_yolu, vaka_denetle.denetle = eski
         self.assertNotEqual(self.soru(hedef="H1.a").get("durum"), "gonderilmedi")
+        # Vakadan derse dönülünce (hedefli anlatım) muafiyet biter: anlatılmamış başka hedef yine engellenir.
+        self.tahta_sonucu = {"durum": "sürüyor"}
+        self.arac("tahta", ders=DERS, hedef="H1.a", adimlar=[{"komutlar": [{"type": "title", "text": "x"}]}])
+        self.assertEqual(self.soru(hedef="H1.b").get("durum"), "gonderilmedi")
 
     def test_anlatilmamis_hedefin_sorusu_gitmez(self):
         self.arac("kayit_oku", ogrenci="Buse", ders=DERS)

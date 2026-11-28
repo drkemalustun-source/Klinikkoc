@@ -46,7 +46,7 @@ class Oturum:
         self.sessizlik_bas = None  # kesintisiz sessizliğin başladığı an (yoksa None)
         self._anlatilan = {}      # ders -> {hedef}: bu çalıştırmada anlatımı biten hedefler (öğrenci bilinmese de)
         self._bekleyen = {}       # komut no -> (ders, [hedef]): gönderilmiş, bitişi henüz görülmemiş anlatımlar
-        self.vaka_dersleri = set()  # bu çalıştırmada vaka kartı açılan dersler (vaka soruları 'önce anlat'tan muaf)
+        self.vaka_dersleri = set()  # vaka kartı açık dersler: vaka_oku ekler; hedefli tahta ya da egitmen_hazirla çıkarır (vaka soruları muaf)
         self._kilit = threading.RLock()  # araçlar ayrı iş parçacıklarında çalışır
 
     # ---- kim, hangi ders ----
