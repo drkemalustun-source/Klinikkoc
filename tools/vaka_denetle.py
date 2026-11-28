@@ -16,6 +16,7 @@ import os
 import re
 import sys
 
+import ders_modeli
 import ortak
 from depo_json import oku_kati as _json_oku  # tek okuyucu: dosya yoksa ya da bozuksa hata
 
@@ -48,23 +49,10 @@ def ders_klasoru(ders):
 
 
 def ders_bilgisi(ders):
+    """(ders var mı, hedef kimlikleri, bölüm kimlikleri, yanılgı kimlikleri); tek okuyucu: tools/ders_modeli.py."""
     klasor = ders_klasoru(ders)
-    hedefler, bolumler, yanilgilar = set(), set(), set()
-    for ad in ("ders.json", "egitmen.json"):
-        yol = os.path.join(klasor, ad)
-        if not os.path.exists(yol):
-            continue
-        d = _json_oku(yol)
-        for g in d.get("goals") or []:
-            hedefler.add(g.get("id"))
-            hedefler.update(s.get("id") for s in g.get("subgoals") or [])
-        for s in d.get("sections") or []:
-            bolumler.add(s.get("id"))
-        for h in d.get("hedefler") or []:
-            hedefler.add(h.get("id"))
-        for y in (d.get("yanilgilar") or []) + (d.get("misconceptions") or []):
-            yanilgilar.add(y.get("id"))
-    return os.path.isdir(klasor), hedefler, bolumler, yanilgilar
+    d = ders_modeli.oku(klasor, kimlik=ders)
+    return os.path.isdir(klasor), d.hedef_kimlikleri(), d.bolum_kimlikleri(), d.yanilgi_kimlikleri()
 
 
 def metinleri_gez(x, yol=""):

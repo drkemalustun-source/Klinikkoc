@@ -39,6 +39,7 @@ import webbrowser
 KOK = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(KOK, "tools"))
 import bilgi_bankasi  # noqa: E402
+import ders_modeli  # noqa: E402
 import ders_paketi  # noqa: E402
 import ders_sonu  # noqa: E402
 import sinav as sinav_  # noqa: E402
@@ -282,27 +283,23 @@ def ders_yolu(ders, *parca):
 def egitmen_json(ders):
     if ders == makale_bulucu.KENDI and os.path.abspath(makale_bulucu.KOK) == os.path.abspath(KOK):
         makale_bulucu.kendi_kitaplik_hazirla()  # kişisel kitaplık ilk istendiğinde kurulur
-    yol = ders_yolu(ders, "egitmen.json")
-    return _json_oku(yol) if os.path.exists(yol) else None
+    return dersin_modeli(ders).egitmen_json
+
+
+def dersin_modeli(ders):
+    """Kurulu dersin modeli (tools/ders_modeli.py): egitmen.json, ders.json ve kaynaklar tek nesnede."""
+    return ders_modeli.oku(ders_yolu(ders), kimlik=ders)
 
 
 def ders_json(ders):
     """ders.json'u döndürür. Yalnız egitmen.json olan (canlı) derste ondan özet bir ders kurar."""
-    yol = ders_yolu(ders, "ders.json")
-    if os.path.exists(yol):
-        return _json_oku(yol)
-    eg = egitmen_json(ders)
-    if not eg:
+    m = dersin_modeli(ders)
+    if m.ders_json is None:
+        egitmen_json(ders)  # kişisel kitaplık ilk istendiğinde kurulur; model egitmen.json'u bundan sonra okur
+    d = m.oynatici_gorunumu()
+    if d is None:
         raise ValueError("Ders bulunamadı: %s. dersler aracıyla listeye bak." % ders)
-    assets = {k: {"src": g["src"], "caption": "%s. %s" % (g.get("baslik", k), g.get("aciklama", "")),
-                  "alt": g.get("aciklama")} for k, g in (eg.get("gorseller") or {}).items()}
-    kay = eg.get("kaynak") or {}
-    if kay.get("sayfaGorseli"):
-        for i in range(1, int(kay.get("sayfaSayisi") or 0) + 1):
-            nn = "%02d" % i
-            assets["sayfa-" + nn] = {"src": kay["sayfaGorseli"].replace("{nn}", nn), "caption": "Kaynak, sayfa %d" % i}
-    return {"id": ders, "title": eg.get("baslik"), "level": eg.get("duzey"), "source": kay,
-            "goals": eg.get("hedefler"), "sections": [], "assets": assets, "_canli": True}
+    return d
 
 
 def ar_dersler(_):
@@ -414,8 +411,8 @@ def ar_ders_oku(a):
         return metin({
             "ders": d.get("id"), "baslik": d.get("title"), "duzey": d.get("level"), "kaynak": d.get("source"),
             "hedefler": d.get("goals"),
-            "bolumler": [{"bolum": s["id"], "baslik": s.get("title"), "hedefler": s.get("goals"),
-                          "adim": len(s.get("steps", []))} for s in d.get("sections", [])],
+            "bolumler": [{"bolum": b["id"], "baslik": b["baslik"], "hedefler": b["hedefler"], "adim": b["adim"]}
+                         for b in dersin_modeli(ders).hazir_bolumler()],
             "gorseller": {k: {"aciklama": v.get("alt"), "altyazi": v.get("caption")}
                           for k, v in (d.get("assets") or {}).items() if not k.startswith("sayfa-")},
             "not": "Kaynağın bir sayfasını okumak için ders_oku'yu sayfa ile çağır." if egitmen_json(ders) else None,
@@ -692,8 +689,7 @@ def ar_egitmen_hazirla(a):
     eg = egitmen_json(ders)
     d = ders_json(ders)
     if not eg:
-        eg = {"egitmen": "inci", "izinliEgitmenler": ["inci", "mercan"], "hedefler": [
-            {"id": s["id"], "baslik": s.get("text")} for g in d.get("goals", []) for s in g.get("subgoals", [])]}
+        eg = {"egitmen": "inci", "izinliEgitmenler": ["inci", "mercan"], "hedefler": dersin_modeli(ders).alt_hedefler()}
     secilen = (a.get("egitmen") or eg.get("egitmen") or "inci").lower()
     izinli = eg.get("izinliEgitmenler") or [eg.get("egitmen")]
     not_ = None
@@ -716,7 +712,7 @@ def ar_egitmen_hazirla(a):
                     "hazir_cizimler": eg.get("cizimler") or None,
                     "gorseller": {k: v.get("aciklama") for k, v in (eg.get("gorseller") or {}).items()}
                     or {k: v.get("caption") for k, v in (d.get("assets") or {}).items()},
-                    "hazir_anlatim_bolumleri": [s["id"] for s in d.get("sections", [])],
+                    "hazir_anlatim_bolumleri": [b["id"] for b in dersin_modeli(ders).hazir_bolumler()],
                     "vakalar": [os.path.splitext(os.path.basename(y))[0]
                                 for y in sorted(glob.glob(ders_yolu(ders, "vakalar", "*.json")))]},
            "bloom_sirasi": BLOOM}

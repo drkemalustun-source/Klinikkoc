@@ -1,6 +1,8 @@
 """Tek ders modeli (tools/ders_modeli.py), okuma tarafı: 4.1.3, Aşama 4.
 
-Eski okuyucular bu dosyada DONDURULMUŞ kopyalarıyla durur (eski_… işlevleri: 4.1.2'deki kod, kelimesi kelimesine).
+Program artık dersi yalnız modelden okur (karne, vaka denetimi, eğitmen araçları, ana ekran). Eski okuyucular bu
+dosyada DONDURULMUŞ kopyalarıyla durur (eski_… işlevleri: geçişten önceki kod, kelimesi kelimesine); geçişten önceki
+commit'te aynı test programın o günkü (eski) işlevleriyle de geçmiştir.
 Her test dersi için üç şey yan yana karşılaştırılır ve aynı sonucu (ya da aynı türden hatayı) vermelidir:
     dondurulmuş eski okuyucu  =  ders modeli  =  programın bugün kullandığı işlev
 Dersler: örnek ders (iki dosya), yalnız egitmen.json, yalnız ders.json, hedefi boş egitmen.json + ders.json,

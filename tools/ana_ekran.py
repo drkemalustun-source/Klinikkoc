@@ -31,6 +31,7 @@ EN_COK_ONERI = 400
 EN_COK_SECIM = 12
 
 
+import ders_modeli  # noqa: E402
 from depo_json import oku as _json_oku  # noqa: E402  (tek okuyucu: dosya yoksa ya da bozuksa varsayılan)
 from depo_json import yaz as _json_yaz  # noqa: E402  (tek yazar: atomik)
 
@@ -82,8 +83,9 @@ def dersler():
         if ders == mb.KENDI:
             continue
         klasor = os.path.join(ders_sonu.lessons_kok(), ders)
-        eg = _json_oku(os.path.join(klasor, "egitmen.json"), {}) or {}
-        dj = _json_oku(os.path.join(klasor, "ders.json"), {}) or {}
+        model = ders_modeli.oku(klasor, kimlik=ders, kati=False)  # tek okuyucu; bozuk dosya yok sayılır
+        eg = model.egitmen_json or {}
+        dj = model.ders_json or {}
         try:
             oz = mb.ozet(ders)
             makale = {"toplam": len(oz["makaleler"]), "hazir": oz["sayilar"].get("hazir", 0),
@@ -94,10 +96,10 @@ def dersler():
         vaka = len([f for f in os.listdir(os.path.join(klasor, "vakalar"))
                     if f.endswith(".json")]) if os.path.isdir(os.path.join(klasor, "vakalar")) else 0
         out.append({
-            "ders": ders, "baslik": eg.get("baslik") or dj.get("title") or ders,
+            "ders": ders, "baslik": model.baslik or ders,
             "egitmen": {"inci": "İnci", "mercan": "Mercan"}.get(str(eg.get("egitmen") or "").lower(), None),
-            "duzey": eg.get("duzey") or dj.get("level"), "sure_dk": eg.get("sure_dk") or dj.get("estimatedMinutes"),
-            "hedef": len(eg.get("hedefler") or []) or sum(len(g.get("subgoals") or []) for g in dj.get("goals") or []),
+            "duzey": model.duzey, "sure_dk": eg.get("sure_dk") or dj.get("estimatedMinutes"),
+            "hedef": model.hedef_sayisi(),
             "vaka": vaka, "makale": makale, "ilerleme": yuzde, "tamamlandi": tamam, "oturum": oturum,
             "ozel": ders.startswith("ozel-"), "kayitli_anlatim": bool(dj.get("sections")) and not dj.get("_canli"),
             "aciklama": eg.get("aciklama"),

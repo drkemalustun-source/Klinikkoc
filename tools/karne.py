@@ -10,8 +10,8 @@ yalnız öğrencinin bilgisayarında durur. Hesaplanan ölçüler:
 """
 import os
 
+import ders_modeli
 import ortak
-from depo_json import oku_kati as _json_oku  # tek okuyucu: dosya yoksa ya da bozuksa hata
 
 
 BLOOM = list(ortak.BLOOM)
@@ -53,18 +53,8 @@ def gucluk(p):
 
 
 def ders_hedefleri(ders_klasoru):
-    """[{id, baslik, bloom}] — önce egitmen.json, yoksa ders.json alt hedefleri."""
-    eg = os.path.join(ders_klasoru, "egitmen.json")
-    if os.path.exists(eg):
-        h = _json_oku(eg).get("hedefler") or []
-        if h:
-            return [{"id": x["id"], "baslik": x.get("baslik"), "bloom": x.get("bloom")} for x in h]
-    d = os.path.join(ders_klasoru, "ders.json")
-    if os.path.exists(d):
-        dj = _json_oku(d)
-        return [{"id": s["id"], "baslik": s.get("text"), "bloom": s.get("bloom")}
-                for g in dj.get("goals") or [] for s in g.get("subgoals") or []]
-    return []
+    """[{id, baslik, bloom}] — önce egitmen.json, yoksa ders.json alt hedefleri (tek okuyucu: tools/ders_modeli.py)."""
+    return ders_modeli.oku(ders_klasoru).hedefler()
 
 
 def hesapla(kayit, hedefler, bugun=None):
