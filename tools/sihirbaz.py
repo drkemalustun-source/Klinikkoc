@@ -766,7 +766,7 @@ def bilinen_terimler():
 @_tek_yazar
 def kural_onerileri(ders):
     """İnternetsiz, modelsiz öneriler: not başlıklarından hedef taslakları, fiilden Bloom düzeyi,
-    notta geçen bilinen terimler ve sık geçen tıbbi sözcük öbekleri. Claude'un önerileri bunların yerini alır."""
+    notta geçen bilinen terimler ve sık geçen tıbbi sözcük öbekleri. Bekleyen önerilerin sonuna eklenir."""
     t = taslak_oku(ders)
     bolumler = tum_bolumler(t)
     hedefler = []
@@ -798,18 +798,35 @@ def kural_onerileri(ders):
 
 
 ONERI_TURLERI = ("hedefler", "terimler", "sorular", "yanilgilar", "onemli", "cizimler")
+# Onay bilgisi taşıyan alanlar: yalnız öğretmenin sihirbazdaki onayıyla yazılır; öneriyle ya da araçla gelirse atılır.
+ONAY_ALANLARI = ("onay", "onayla")
+
+
+def _oneri_ozu(x):
+    """Önerinin içeriği (kimlik ve yazan dışında): aynı öneri ikinci kez gelirse tanımak için."""
+    return json.dumps({k: v for k, v in x.items() if k not in ("oneri_id", "kim")}, ensure_ascii=False, sort_keys=True)
 
 
 @_tek_yazar
 def oneri_yaz(ders, oneriler, kim="claude"):
-    """Önerileri taslağa yazar (önceki aynı türden öneriler değiştirilir). Onaylanmadıkça pakete girmez."""
+    """Önerileri taslağa yazar. Yeni öneriler bekleyenlerin SONUNA eklenir; bekleyen öneri, öğretmen kabul edene ya da
+    silene kadar kalır (eskiden aynı türdeki bekleyenlerin hepsi siliniyordu: Claude ikinci kez öneri gönderince ya da
+    "Hızlı öneriler"e basılınca öğretmenin henüz bakmadığı öneriler gidiyordu). Bekleyen bir önerinin aynısı yeniden
+    eklenmez. Öneri kimlikleri taslakta saklanan sayaçtan gelir ve hiç yeniden kullanılmaz: sayfada eski kalmış bir
+    kart başka bir öneriyi kabul edemez. Onaylanmadıkça pakete girmez."""
     t = taslak_oku(ders)
     o = t.setdefault("oneriler", {})
+    sayaclar = t.setdefault("oneri_sayaclari", {})
     for tur in ONERI_TURLERI:
         if tur not in oneriler or oneriler[tur] is None:
             continue
-        lst = []
-        for i, x in enumerate(oneriler[tur], 1):
+        lst = [y for y in o.get(tur) or [] if isinstance(y, dict)]
+        var = {_oneri_ozu(y) for y in lst}
+        anahtar = "%s-%s" % (kim, tur[0])
+        # Sayaç yoksa (eski taslak): bekleyen kimliklerin en büyüğünden sürer.
+        n = max([int(sayaclar.get(anahtar) or 0)] + [int(m.group(1)) for m in (
+            re.fullmatch(re.escape(anahtar) + r"-(\d+)", str(y.get("oneri_id") or "")) for y in lst) if m])
+        for x in oneriler[tur]:
             if tur == "terimler":
                 x = {"terim": x} if isinstance(x, str) else dict(x)
                 if not x.get("terim"):
@@ -818,9 +835,16 @@ def oneri_yaz(ders, oneriler, kim="claude"):
                 x = dict(x)
                 if x.get("bloom") and x["bloom"] not in BLOOM:
                     x["bloom"] = bloom_oner(x.get("bloom"))
-            x["oneri_id"] = "%s-%s-%d" % (kim, tur[0], i)
+            for a in ("oneri_id", "kim") + ONAY_ALANLARI:  # onayı yalnız öğretmen verir; öneriyle gelemez
+                x.pop(a, None)
+            if _oneri_ozu(x) in var:
+                continue
+            var.add(_oneri_ozu(x))
+            n += 1
+            x["oneri_id"] = "%s-%d" % (anahtar, n)
             x["kim"] = kim
             lst.append(x)
+        sayaclar[anahtar] = n
         o[tur] = lst
     o["tarih"] = time.strftime("%Y-%m-%d %H:%M")
     o["kim"] = kim
@@ -836,7 +860,7 @@ def oneri_kabul(ders, tur, oneri_id, duzeltme=None):
     x = next((y for y in lst if y.get("oneri_id") == oneri_id), None)
     if not x:
         raise ValueError("Öneri bulunamadı (yenilenmiş olabilir).")
-    oge = {k: v for k, v in x.items() if k not in ("oneri_id", "kim", "gerekce")}
+    oge = {k: v for k, v in x.items() if k not in ("oneri_id", "kim", "gerekce") + ONAY_ALANLARI}
     oge.update(duzeltme or {})
     if tur == "sorular":
         oge.setdefault("kademe", "fakulte")
