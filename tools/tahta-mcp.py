@@ -56,6 +56,10 @@ try:
     import sihirbaz  # noqa: E402  (yalnız öğretmen sürümünde vardır)
 except ImportError:
     sihirbaz = None
+try:
+    import anlatim_kaydi  # noqa: E402  (yalnız öğretmen sürümünde vardır)
+except ImportError:
+    anlatim_kaydi = None
 import ana_ekran  # noqa: E402
 import surum as surum_  # noqa: E402
 import veri_yeri  # noqa: E402
@@ -815,6 +819,67 @@ def _oturum_isle(a):
     OTURUM.ac(ogrenci=a.get("ogrenci"), ders=a.get("ders"), kimlik=_oturum_kimligi(a.get("ogrenci")))
 
 
+# ---- Anlatım günlüğü (4.1.3; yalnız öğretmen sürümü ve öğretmen profili) ----
+# Tahtada biten her tahta çağrısı günlüğe yazılır (tools/anlatim_kaydi.py); öğretmen sonra anlatimi_kaydet ile
+# seçtiklerini ders bölümü önerisine çevirir. Günlük veri klasöründe durur, hiçbir pakete girmez.
+_GUNLUK_KILIT = threading.Lock()
+_GUNLUK_BEKLEYEN = {}     # komut no -> kayıt: gönderilmiş, bitişi henüz görülmemiş tahta çağrıları
+_GUNLUK_BEKLETILEN = {}   # bekletme jetonu -> kayıt: sunucunun beklettiği, henüz numara almamış çağrılar
+EN_COK_GUNLUK_BEKLEYEN = 100
+
+
+def gunluk_acik():
+    return anlatim_kaydi is not None and profil() == "ogretmen"
+
+
+def _gunluk_izle(r, kayit):
+    """tahta komutu gönderildi (r: ilk sonuç). kayit: {ders, adimlar, hedef, bolum}; adimlar gönderilmeden önceki
+    hâlidir (video kimlikleri dosya yoluna çevrilmeden)."""
+    if kayit is None or not isinstance(r, dict):
+        return
+    with _GUNLUK_KILIT:
+        if r.get("durum") == "bekletildi" and r.get("bekletme") is not None:
+            _GUNLUK_BEKLETILEN[r["bekletme"]] = kayit
+            return
+        if r.get("gonderilmedi") or r.get("no") is None:
+            return
+        _GUNLUK_BEKLEYEN[int(r["no"])] = kayit
+        for eski in sorted(_GUNLUK_BEKLEYEN)[:-EN_COK_GUNLUK_BEKLEYEN]:
+            del _GUNLUK_BEKLEYEN[eski]
+    _gunluk_sonucu(r["no"], r)
+
+
+def _gunluk_sonucu(no, r):
+    """no'lu komutun görülen sonucu: "bitti" ise günlüğe yazılır; sürüyorsa beklenir; başka her sonuçta (iptal,
+    durduruldu, hata) kayıt atılır: yarım kalan anlatım günlüğe girmez."""
+    durum = r.get("durum") if isinstance(r, dict) else None
+    if no is None or durum in ANLATIM_SURUYOR:
+        return
+    with _GUNLUK_KILIT:
+        kayit = _GUNLUK_BEKLEYEN.pop(int(no), None)
+    if kayit and durum == "bitti":
+        try:
+            anlatim_kaydi.gunluge_yaz(kayit["ders"], kayit["adimlar"], kayit.get("hedef"), kayit.get("bolum"),
+                                      araya_girdi=bool(r.get("araya_girdi")))
+        except Exception:
+            pass  # günlük yazılamasa da ders sürer
+
+
+def _gunluk_tara():
+    """Bitişi tek tek beklenmemiş çağrıların (bekle:false ile sıraya girenler) sonuçlarını sorar. Beklemez,
+    öğrencinin sözüne dokunmaz."""
+    with _GUNLUK_KILIT:
+        nolar = sorted(_GUNLUK_BEKLEYEN)
+    if not nolar:
+        return
+    try:
+        y = _ham_istek("sonuclar?no=" + ",".join(str(n) for n in nolar), zaman=5)
+    except Exception:
+        return
+    for n, sonuc in ((y or {}).get("sonuclar") or {}).items():
+        _gunluk_sonucu(int(n), sonuc)
+
+
 def _anlatim_izle(r, ders, hedefler):
     """tahta komutu gönderildi (r: ilk sonuç). Hedefleri bitince işaretlenmek üzere komut numarasıyla izlenir.
     Sunucu komutu beklettiyse (numarası yok, jetonu var) jetonla saklanır; anlatima_devam numarasını öğrenince izlenir."""
@@ -833,6 +898,7 @@ def _anlatim_sonucu(no, r):
     durum = r.get("durum") if isinstance(r, dict) else None
     if no is None or durum in ANLATIM_SURUYOR:
         return
+    _gunluk_sonucu(no, r)
     iz = OTURUM.anlatim_al(int(no))
     if iz and durum == "bitti":
         ders, hedefler = iz
@@ -2350,6 +2416,11 @@ def ar_tahta(a):
     if _hedefler(a.get("hedef")):
         # Hedefli anlatım: vakadan derse dönüldü; vaka muafiyeti biter, "önce anlat" yeniden işler.
         OTURUM.vaka_dersleri.discard(a.get("ders") or OTURUM.ders)
+    # Günlük için adımların gönderilmeden önceki hâli (videolari_coz video kimliğini bu bilgisayardaki dosya yoluna çevirir).
+    gunluk_kaydi = None
+    if gunluk_acik():
+        gunluk_kaydi = {"ders": a.get("ders") or OTURUM.ders, "adimlar": json.loads(json.dumps(adimlar)),
+                        "hedef": _hedefler(a.get("hedef")), "bolum": a.get("bolum")}
     videolari_coz(adimlar, a.get("ders"))
     komut = {"tur": "adimlar", "adimlar": adimlar}
     if a.get("ders"):
@@ -2365,6 +2436,7 @@ def ar_tahta(a):
             komut_uyari = komut_uyari + ["bolum %r anlaşılmadı (tam sayı: 1'den başlayan sıra; yazı: bölümün id'si); "
                                          "bölüm sayacı değişmedi" % (bolum,)]
     r = gonder(komut, a.get("bekle", True) is not False)
+    _gunluk_izle(r, gunluk_kaydi)
     _anlatim_izle(r, a.get("ders") or OTURUM.ders, _hedefler(a.get("hedef")))
     if uyari and isinstance(r, dict):
         r["cizim_uyarilari"] = uyari[:12]
@@ -2412,6 +2484,8 @@ def ar_tahta_durumu(a):
         try:
             r = _suruyor_notu(uzun_bekle(int(a["no"])))
             _anlatim_sonucu(int(a["no"]), r)  # beklenen bir anlatımsa ve bittiyse hedefi anlatılmış sayılır
+            if gunluk_acik():
+                _gunluk_tara()  # ondan önce sıraya girip biten çağrılar da günlüğe geçsin
             return metin(r)
         except urllib.error.URLError:
             return metin({"durum": "bağlı değil"})
@@ -2507,6 +2581,10 @@ def _bekletilenleri_izle(r):
         if not isinstance(x, dict) or x.get("no") is None:
             continue
         nolar.append(int(x["no"]))
+        with _GUNLUK_KILIT:
+            kayit = _GUNLUK_BEKLETILEN.pop(x.get("bekletme"), None)
+            if kayit:
+                _GUNLUK_BEKLEYEN[int(x["no"])] = kayit
         iz = OTURUM.bekletilen_al(x.get("bekletme"))
         if iz:
             OTURUM.anlatim_bekliyor(int(x["no"]), iz[0], iz[1])
@@ -2532,6 +2610,8 @@ def ar_anlatima_devam(a):
     no = r.get("anlatim_no")
     if birak:
         OTURUM.bekleyenleri_birak()  # bırakılan anlatımın hedefi anlatılmış sayılmaz (bekletilenler de bırakılır)
+        with _GUNLUK_KILIT:
+            _GUNLUK_BEKLETILEN.clear()
     bekletilen = [] if birak else _bekletilenleri_izle(r)
     suruyor = r.get("durum") in ("devam_ediyor", "zaten_suruyor") and bool(no)
     if birak or not (suruyor or bekletilen):
@@ -2600,6 +2680,8 @@ def ar_dinle(a):
 
 def ar_durdur(_):
     OTURUM.bekleyenleri_birak()  # durdurulan anlatımın hedefi anlatılmış sayılmaz
+    with _GUNLUK_KILIT:
+        _GUNLUK_BEKLETILEN.clear()
     return metin(gonder({"tur": "dur"}, bekle=True))
 
 
