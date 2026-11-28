@@ -738,7 +738,7 @@ ARACLAR = [
             "bekle": {"type": "boolean", "description": "anlatımın bitmesini bekle (varsayılan: evet)"},
             "hedef": {"type": "string", "description": "bu anlatımın ait olduğu ders hedefi, ör. 'H3' (birden çoksa "
                       "virgülle). Ver: 'önce anlat' kipinde soru_sor bu hedefin anlatıldığını buradan bilir."},
-            "bolum": {"type": ["string", "integer"], "description": "plan komutu gönderildiyse bu anlatımın bölümü: bölümün "
+            "bolum": {"type": "string", "description": "plan komutu gönderildiyse bu anlatımın bölümü: bölümün "
                       "id'si ya da 1'den başlayan sırası. Anlatım başlayınca tahtadaki bölüm sayacı o bölüme geçer."}},
             "required": ["adimlar"]},
     },

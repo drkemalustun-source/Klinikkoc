@@ -963,6 +963,7 @@
       $('#bolumSayacNo').textContent = ayrac < 0 ? yazi : yazi.slice(0, ayrac);
       $('#bolumSayacAd').textContent = ayrac < 0 ? '' : '· ' + yazi.slice(ayrac + 3);
       $('#bolumSayacCubuk').replaceChildren(...BP.liste(plan).map((b) => el('i', b.durum)));
+      $('#bolumSayacCubuk').classList.toggle('cok', plan.bolumler.length > 12);
       kutu.title = plan.aktif >= 0 ? 'Bölüm ' + yazi.replace(' · ', ': ') : 'Bu derste ' + yazi + ' var';
       kutu.setAttribute('aria-label', kutu.title);
     }
@@ -1674,7 +1675,7 @@
     adim.replaceChildren();
     if (bolumler.length) {
       adim.appendChild(el('div', 'bolum-satir', plan.aktif >= 0 ? 'Bölüm ' + (plan.aktif + 1) + ' / ' + bolumler.length : bolumler.length + ' bölüm'));
-      const c = el('div', 'bolum-cubuk');
+      const c = el('div', 'bolum-cubuk' + (bolumler.length > 12 ? ' cok' : ''));
       c.replaceChildren(...bolumler.map((b) => el('i', b.durum)));
       adim.appendChild(c);
     }

@@ -160,6 +160,7 @@ class PlanKomutu(unittest.TestCase):
         self.assertIn("bolum", tahta["inputSchema"]["properties"])
         self.assertNotIn("bolum", tahta["inputSchema"]["required"])
         self.assertIn("1'den başlayan", tahta["inputSchema"]["properties"]["bolum"]["description"])
+        self.assertEqual(tahta["inputSchema"]["properties"]["bolum"]["type"], "string")  # sıra da yazıyla verilebilir: "2"
 
 
 def _mcp(ad="tahta_mcp_plan"):
@@ -290,7 +291,7 @@ import tarayici  # noqa: E402
 class GercekSayfa(unittest.TestCase):
     """canli.html gerçek betikleriyle açılır; komutlar gerçek yoldan (/api/canli/al yanıtı) verilir."""
 
-    def calistir(self, iletiler, bekle_ms=600, ayar=None):
+    def calistir(self, iletiler, bekle_ms=600, ayar=None, isaret=False):
         """iletiler sırayla gönderilir; (sayfanın son durumu, tahtanın bildirdiği sonuçlar) döner."""
         import functools
         import http.server
@@ -329,10 +330,14 @@ class GercekSayfa(unittest.TestCase):
                     if len(durum["biten"]) >= len(iletiler):
                         break
                     s.wait_for_timeout(100)
+                if isaret:  # "hazırlanıyor" işareti anlatım bitince 3 sn sonra çıkar
+                    s.wait_for_selector("#hazirlaniyor:not([hidden])", timeout=10000)
                 s.wait_for_timeout(bekle_ms)
                 sayfa = s.evaluate("""() => { const k = document.querySelector('#bolumSayac'); return {
                     gizli: k.hidden, yazi: k.hidden ? '' : k.textContent, baslik: k.title,
                     dilim: [...k.querySelectorAll('.bolum-cubuk i')].map((i) => i.className),
+                    cubuk: [k.querySelector('.bolum-cubuk').clientWidth, k.querySelector('.bolum-cubuk').scrollWidth],
+                    ustcubuk: [document.querySelector('.topbar').clientWidth, document.querySelector('.topbar').scrollWidth],
                     isaret: document.querySelector('#hazirlaniyor').hidden ? null : document.querySelector('#hazirlaniyor').innerText,
                     alt_gizli: document.querySelector('#hazirlaniyorAlt').hidden,
                     akis: [...document.querySelectorAll('#akisListe li')].map((x) => x.className + ':' + x.textContent),
@@ -365,14 +370,14 @@ class GercekSayfa(unittest.TestCase):
 
     def test_hazirlaniyor_isareti_siradaki_bolumu_soyler(self):
         plan = {"type": "plan", "bolumler": ALTI, "aktif": "pico"}
-        s, _ = self.calistir([self.adim(plan, {"type": "title", "text": "PICO"})], bekle_ms=3600)
+        s, _ = self.calistir([self.adim(plan, {"type": "title", "text": "PICO"})], isaret=True)
         self.assertEqual(s["isaret"], "Sıradaki bölüm hazırlanıyor…\n3 / 6 · Kanıt düzeyleri")
-        s, _ = self.calistir([self.adim(dict(plan, aktif=6), {"type": "title", "text": "Klinik karar"})], bekle_ms=3600)
+        s, _ = self.calistir([self.adim(dict(plan, aktif=6), {"type": "title", "text": "Klinik karar"})], isaret=True)
         self.assertEqual((s["isaret"], s["alt_gizli"]), ("Sıradaki bölüm hazırlanıyor…", True), "son bölümde alt satır olmaz")
 
     def test_plan_yokken_bugunku_gorunum(self):
         s, sonuc = self.calistir([self.adim({"type": "title", "text": "Kanıt nedir"}), self.adim({"type": "title", "text": "PICO"})],
-                                 bekle_ms=3600, ayar={"akis": True})
+                                 isaret=True, ayar={"akis": True})
         self.assertEqual(sonuc, [{"durum": "bitti"}, {"durum": "bitti"}])
         self.assertTrue(s["gizli"])
         self.assertEqual((s["isaret"], s["alt_gizli"]), ("Sıradaki bölüm hazırlanıyor…", True))
@@ -384,6 +389,16 @@ class GercekSayfa(unittest.TestCase):
         s, sonuc = self.calistir([self.adim({"type": "plan", "bolumler": ALTI, "aktif": 1}), self.adim({"type": "title", "text": "a"}, bolum="yok")])
         self.assertEqual(sonuc[1]["uyarilar"], ["Bölüm planda yok: yok"])
         self.assertTrue(s["yazi"].startswith("1 / 6"), "olmayan bölüm sayacı değiştirmemeli")
+
+    def test_cok_bolumlu_plan_tasmaz(self):
+        """Örnek dersin 23 bölümü: dilimler hapın içine sığar, üst çubuk ve sayfa yana taşmaz."""
+        with open(os.path.join(KOK, "ornek-dersler", "peri-implantitis-cerrahi", "ders.json"), encoding="utf-8") as f:
+            bolumler = [{"id": b["id"], "baslik": b["title"]} for b in json.load(f)["sections"]]
+        s, _ = self.calistir([self.adim({"type": "plan", "bolumler": bolumler}, bolum=7)])
+        self.assertTrue(s["yazi"].startswith("7 / 23"))
+        self.assertEqual(len(s["dilim"]), 23)
+        self.assertLessEqual(s["cubuk"][1], s["cubuk"][0], "bölüm dilimleri çubuktan taşıyor")
+        self.assertLessEqual(s["ustcubuk"][1], s["ustcubuk"][0], "üst çubuk yana taşıyor")
 
     def test_bos_plan_sayaci_kaldirir(self):
         s, _ = self.calistir([self.adim({"type": "plan", "bolumler": ALTI, "aktif": 3}), self.adim({"type": "plan", "bolumler": []})])
