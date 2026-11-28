@@ -207,6 +207,24 @@
         "license": {
           "type": "string",
           "description": "Görselin lisansı (ör. CC BY 4.0)."
+        },
+        "makaleden": {
+          "type": "object",
+          "description": "Görsel bir makaleden kesilir: dosyası pakete girmez, her bilgisayar kendi PDF'inden çizer. kaynak: makalenin kaynaklar listesindeki kimliği; sayfa: PDF sayfası; bolge: [sol, üst, sağ, alt] 0–1 oran (yoksa bütün sayfa).",
+          "required": [
+            "kaynak"
+          ],
+          "properties": {
+            "kaynak": {
+              "type": "string"
+            },
+            "sayfa": {
+              "type": "integer"
+            },
+            "bolge": {
+              "type": "array"
+            }
+          }
         }
       }
     },

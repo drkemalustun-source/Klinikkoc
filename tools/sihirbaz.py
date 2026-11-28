@@ -1193,6 +1193,8 @@ def bolum_kabul(ders, oneri_id, duzeltme=None):
     b = {"baslik": x.get("baslik"), "hedefler": list(x.get("hedefler") or []), "kademe": "fakulte",
          "adimlar": copy.deepcopy(x.get("adimlar") or [])}
     _bolum_alanlari(t, b, duzeltme)
+    if elle_ders_json(ders) and not t.get("ders_iskeleti"):
+        raise ValueError(ICE_ALMA_UYARISI)  # yoksa Paketle elle yazılmış dersi yalnız yeni bölümle değiştirirdi
     bolumler = t.setdefault("bolumler", [])
     kullanilan = {y.get("id") for y in bolumler} | {a.get("id") for y in bolumler for a in y.get("adimlar") or []}
     n = len(bolumler) + 1
@@ -1233,6 +1235,150 @@ def bolum_guncelle(ders, bid, alanlar):
 
 def bolum_onayli(b):
     return bool(b.get("onay")) and bool(b.get("adimlar"))
+
+
+# ---------- ders.json: taslaktan üretme ve elle yazılmış olanı bir kez içe alma ----------
+def taslak_tek_kaynak_mi(t):
+    """Dersin oynatıcı dosyasının (ders.json) tek kaynağı taslak mı? Onaylı bölümü varsa ya da elle yazılmış ders.json
+    taslağa alındıysa evet: o andan sonra ders.json'ı her Paketle taslaktan yeniden üretir."""
+    return bool(t.get("ders_iskeleti")) or any(bolum_onayli(b) for b in t.get("bolumler", []))
+
+
+def _kurulu_klasor(ders):
+    import ders_paketi
+    return os.path.join(ders_paketi.KOK, "lessons", ortak.ozel_kimlik(ders))
+
+
+def _paketle_uretti_mi(ders, rel):
+    import ders_paketi
+    onceki = (_json_oku(os.path.join(_kurulu_klasor(ders), ders_paketi.URETILEN_DOSYASI), {}) or {}).get("dosyalar")
+    return isinstance(onceki, list) and rel in onceki
+
+
+def elle_ders_json(ders):
+    """Kurulu derste (lessons/ozel-<ders>) sihirbazın üretmediği, elle yazılmış ders.json'ın yolu; yoksa None."""
+    yol = os.path.join(_kurulu_klasor(ders), "ders.json")
+    return yol if os.path.isfile(yol) and not _paketle_uretti_mi(ders, "ders.json") else None
+
+
+ICE_ALMA_UYARISI = ("Bu derste elle yazılmış bir oynatıcı dersi (ders.json) var. Canlı anlatımdan bölüm ekleyebilmek için önce "
+                    "onu bir kez taslağa alın (9. adım, 'Taslağa al'); ondan sonra bölümlerin tek kaynağı taslak olur.")
+
+
+@_tek_yazar
+def ders_json_ice_al(ders):
+    """Elle yazılmış ders.json'ı BİR KEZ taslağa alır: bölümleri bolumler listesine (onaylı, 'fakulte' kademesinde;
+    bugün de yalnız fakülte paketine giriyor), geri kalanı (hedefler, görsel listesi, dilimler, ses bildirimi...)
+    ders_iskeleti alanına. Özgün dosyanın bir kopyası taslak klasöründe saklanır. Bundan sonra ders.json'ı Paketle
+    taslaktan üretir. İçe alınamayan ders (denetimden geçmeyen bölüm) hiç alınmaz."""
+    t = taslak_oku(ders)
+    if t.get("ders_iskeleti") or t.get("bolumler"):
+        raise ValueError("Bu taslakta zaten bölüm var; elle yazılmış ders.json yalnız bir kez ve bölüm eklenmeden önce içe alınır.")
+    yol = elle_ders_json(ders)
+    if not yol:
+        raise ValueError("Bu bilgisayara kurulu derste elle yazılmış bir ders.json yok.")
+    d = depo_json.oku_kati(yol)
+    bolumler = []
+    for sec in (d.get("sections") if isinstance(d, dict) else None) or []:
+        b = {"id": sec.get("id"), "baslik": sec.get("title"), "kademe": "fakulte",
+             "adimlar": copy.deepcopy(sec.get("steps") or []), "kaynak": "ders.json"}
+        if "goals" in sec:
+            b["hedefler"] = list(sec.get("goals") or [])
+        fazla = sorted(set(sec) - {"id", "title", "goals", "steps"})
+        hatalar = _bolumu_denetle(t, b) + (["tanınmayan alan: " + ", ".join(fazla)] if fazla else [])
+        if not isinstance(b["id"], str) or not b["id"]:
+            hatalar.append("bölümün kimliği yok")
+        if hatalar:
+            raise ValueError("ders.json taslağa alınamadı; '%s' bölümü denetimden geçmedi: %s Dosyaya dokunulmadı."
+                             % (sec.get("id"), " ".join(hatalar)))
+        b["onay"] = {"tarih": time.strftime("%Y-%m-%d %H:%M"), "kaynak": "ders.json"}
+        bolumler.append(b)
+    if not bolumler:
+        raise ValueError("ders.json'da bölüm yok.")
+    os.makedirs(dosya_klasoru(ders), exist_ok=True)
+    shutil.copy2(yol, os.path.join(dosya_klasoru(ders), "ice-alinan-ders.json"))
+    t["bolumler"] = bolumler
+    t["ders_iskeleti"] = {k: v for k, v in d.items() if k != "sections"}
+    taslak_yaz(ders, t)
+    return t
+
+
+def _gorsel_tanimi(g):
+    """Taslaktaki makale şeklinin ders.json'daki karşılığı (canlı tahtanın egitmen.json'dan kurduğu tanımın aynısı)."""
+    return {"src": "gorseller/%s.png" % g["id"],
+            "caption": (g["baslik"] + ". " if g.get("baslik") else "") + (g.get("aciklama") or ""),
+            "alt": g.get("aciklama") or g["id"], "makaleden": g["makaleden"]}
+
+
+def ders_gorselleri(t, kademeler):
+    """Üretilen ders.json'ın görsel listesi. Makale şekillerinin yalnız yeri girer (dosyası pakete girmez). İçe alınmış
+    dersin elle eklenmiş görselleri açık pakete girmez (elle eklenen hiçbir şey açık pakete girmez)."""
+    acik_mi = kademeler == ("acik",)
+    out = {}
+    for k, v in ((t.get("ders_iskeleti") or {}).get("assets") or {}).items():
+        if not isinstance(v, dict):
+            continue
+        if acik_mi and not (v.get("makaleden") or re.match(r"https?:", str(v.get("src") or ""))):
+            continue
+        out[k] = copy.deepcopy(v)
+    kids = {k["id"] for k in t.get("kaynaklar", [])}
+    for g in t.get("gorseller", []):
+        if g.get("id") and (g.get("makaleden") or {}).get("kaynak") in kids:
+            out.setdefault(g["id"], _gorsel_tanimi(g))  # içe alınmış derste aynı kimlik varsa onun tanımı kalır
+    return out
+
+
+def ders_json_uret(t, kademeler, ders_adi):
+    """Onaylı bölümlerden ders.json (schema/ders.schema.json). Bu kademelerde onaylı bölüm yoksa None: ders.json
+    yazılmaz. İçe alınmış ders varsa iskeleti (hedefler, dilimler, ses bildirimi...) aynen korunur."""
+    bolumler = [b for b in t.get("bolumler", []) if bolum_onayli(b) and b.get("kademe", "fakulte") in kademeler]
+    if not bolumler:
+        return None
+    acik_mi = kademeler == ("acik",)
+    d = copy.deepcopy(t.get("ders_iskeleti") or {})
+    if not d:
+        notlu = any(not_girer(n, kademeler) for n in t.get("notlar", []))
+        d = {"schemaVersion": 1, "title": t.get("baslik") or ders_adi, "language": "tr-TR",
+             "source": {"label": "Ders notu" if notlu else "Makale"},
+             "goals": [{"id": "G", "title": t.get("baslik") or ders_adi,
+                        "subgoals": [{k: v for k, v in (("id", h.get("id")), ("text", h.get("baslik") or ""),
+                                                        ("bloom", h.get("bloom"))) if v is not None}
+                                     for h in t.get("hedefler", [])]}]}
+        if t.get("duzey"):
+            d["level"] = t["duzey"]
+        if isinstance(t.get("sure_dk"), int):
+            d["estimatedMinutes"] = t["sure_dk"]
+        d["distribution"] = "open" if acik_mi else "faculty"
+    elif acik_mi:
+        d["distribution"] = "open"
+    d["id"] = ders_adi
+    gorseller = ders_gorselleri(t, kademeler)
+    if gorseller:
+        d["assets"] = gorseller
+    else:
+        d.pop("assets", None)
+    d["sections"] = []
+    for b in bolumler:
+        sec = {"id": b["id"], "title": b.get("baslik") or b["id"]}
+        if b.get("hedefler") is not None and (b.get("hedefler") or b.get("kaynak") == "ders.json"):
+            sec["goals"] = list(b["hedefler"])
+        sec["steps"] = [{k: copy.deepcopy(a[k]) for k in ADIM_ALANLARI if k in a} for a in b.get("adimlar") or []]
+        d["sections"].append(sec)
+    if d.get("sessions"):  # dilimler yalnız pakete giren bölümleri gösterir
+        var = {sec["id"] for sec in d["sections"]}
+        d["sessions"] = [dict(g, sections=[x for x in g.get("sections") or [] if x in var]) for g in d["sessions"]
+                         if isinstance(g, dict) and any(x in var for x in g.get("sections") or [])]
+        if not d["sessions"]:
+            d.pop("sessions")
+    return komut_denetle.surum_damgala(d)  # kutu, ekle, plan... kullanan ders gereken_surum taşır
+
+
+def _ders_js_yaz(klasor, ders_):
+    """Dosyadan doğrudan açma için ders.js (tools/paketle.mjs'nin ürettiğinin aynısı). Her zaman o klasördeki
+    ders.json'dan üretilir; eski bir ders.js kopyalanmaz."""
+    with open(os.path.join(klasor, "ders.js"), "w", encoding="utf-8") as f:
+        f.write("/* Otomatik üretildi: tools/paketle.mjs. Düzenlemeyin; ders.json'u düzenleyin. */\n"
+                "AT.registerLesson(%s);\n" % json.dumps(ders_, ensure_ascii=False, separators=(",", ":")))
 
 
 # ---------- Üretilmiş içeriğin denetimi (kaydedilmiş anlatım bölümü, serbest çizim) ----------
@@ -1360,6 +1506,11 @@ def denetle(ders):
         hatalar += ["%s: %s" % (ad, h) for h in _bolumu_denetle(t, copy.deepcopy(b))]
         hatalar += icerik_sorunlari(t, "%s \n%s" % (b.get("baslik") or "", anlatim_kaydi.bolum_metni(b.get("adimlar"))),
                                     b.get("kademe", "fakulte"), ad)
+        if b.get("kademe") == "acik":
+            acikta_yok = [g for g in anlatim_kaydi.gorsel_kimlikleri(b.get("adimlar")) if g not in ders_gorselleri(t, ("acik",))]
+            if acikta_yok:
+                hatalar.append("%s herkese açık işaretli ama şu görseller açık pakete girmiyor: %s (elle eklenen görsel "
+                               "yalnız fakülte paketine girer). Bölümü 'Yalnız fakülte' yapın." % (ad, ", ".join(acikta_yok)))
         if b.get("canli"):
             uyarilar.append("%s: %d adımda yalnız canlı tahtada tam çalışan özellik var; oynatıcıda o adımlar eksik "
                             "görünür (bölümün önizlemesinde işaretli)." % (ad, len(b["canli"])))
@@ -1382,7 +1533,12 @@ def denetle(ders):
     if not any(not_girer(n, ("acik",)) for n in t.get("notlar", [])) and t.get("notlar"):
         uyarilar.append("Açık pakette ders notu olmayacak (hiçbir not herkese açık değil); başka üniversite "
                         "öğrencileri yalnız makale listesi, açık sorular ve açık vakalarla çalışır.")
-    return {"hatalar": hatalar, "uyarilar": uyarilar}
+    sonuc = {"hatalar": hatalar, "uyarilar": uyarilar}
+    if elle_ders_json(ders) and not t.get("ders_iskeleti"):
+        if any(bolum_onayli(b) for b in t.get("bolumler", [])):
+            hatalar.append(ICE_ALMA_UYARISI)
+        sonuc["elle_ders_json"] = True  # sihirbaz "Taslağa al" düğmesini gösterir
+    return sonuc
 
 
 def _ders_klasoru_yaz(t, hedef, kademeler, ders_adi):
@@ -1482,6 +1638,12 @@ def _ders_klasoru_yaz(t, hedef, kademeler, ders_adi):
     if dosya_bilgisi:
         _json_yaz(os.path.join(hedef, "videolar", "videolar.json"), dosya_bilgisi)
     _json_yaz(os.path.join(hedef, "egitmen.json"), eg)
+    oynatici = ders_json_uret(t, kademeler, ders_adi)
+    if oynatici:  # onaylı bölüm yoksa ders.json yazılmaz (eski dersler ve bölümsüz taslaklar eskisi gibi)
+        with open(os.path.join(hedef, "ders.json"), "w", encoding="utf-8") as f:
+            json.dump(oynatici, f, ensure_ascii=False, indent=2)
+            f.write("\n")
+        _ders_js_yaz(hedef, oynatici)
     kaynaklar = []
     for k in t["kaynaklar"]:
         x = {a: k[a] for a in ("id", "doi", "kisa", "baslik", "atif", "rol", "lisans") if k.get(a)}
@@ -1526,17 +1688,24 @@ def _zip_yaz(klasor, ust_ad, zip_yolu):
                 z.write(yol, "%s/%s" % (ust_ad, os.path.relpath(yol, klasor).replace(os.sep, "/")))
 
 
-def _elle_eklenenler(ders):
+def _elle_eklenenler(ders, t=None):
     """Kurulu derste (lessons/ozel-<ders>) sihirbazın üretmediği, elle eklenmiş oynatıcı dersi: ders.json ve onun
     kullandığı görseller (makaleden olanlar hariç; onları öğrenci kendi PDF'inden çıkarır). Döner: [(kaynak, göreli yol)].
-    Paketle bunları fakülte paketine koyar. (Kurulu derste kalmaları ayrı kuraldır: bkz. _koruyucu.)"""
-    import ders_paketi
-    kurulu = os.path.join(ders_paketi.KOK, "lessons", ortak.ozel_kimlik(ders))
+    Paketle bunları fakülte paketine koyar. (Kurulu derste kalmaları ayrı kuraldır: bkz. _koruyucu.)
+    ders.json'ı Paketle ürettiyse ya da tek kaynak taslaksa (onaylı bölüm var, ders.json taslağa alınmış) kurulu
+    ders.json elle eklenmiş SAYILMAZ: yoksa eski bir üretimin içindeki 'Hiç paylaşılmaz' bölüm fakülte paketine sızardı.
+    O durumda yalnız içe alınmış dersin elle eklenmiş görsel dosyaları döner."""
+    kurulu = _kurulu_klasor(ders)
     dj = os.path.join(kurulu, "ders.json")
-    if not os.path.isfile(dj):
+    tek = t is not None and taslak_tek_kaynak_mi(t)
+    out = []
+    if tek:
+        g = ((t or {}).get("ders_iskeleti") or {}).get("assets") or {}
+    elif os.path.isfile(dj) and not _paketle_uretti_mi(ders, "ders.json"):
+        out = [(dj, "ders.json")]
+        g = (_json_oku(dj, {}) or {}).get("assets") or {}
+    else:
         return []
-    out = [(dj, "ders.json")]
-    g = (_json_oku(dj, {}) or {}).get("assets") or {}
     for v in g.values():
         src = v.get("src") if isinstance(v, dict) else None
         if not src or (isinstance(v, dict) and v.get("makaleden")):
@@ -1562,9 +1731,7 @@ def _elle_eklenenleri_koy(liste, klasor):
             # paketine girsin). Her zaman paketteki ders.json'dan üretilir; eski bir ders.js kopyalanmaz.
             ders_ = _json_oku(hedef, None)
             if isinstance(ders_, dict):
-                with open(os.path.join(klasor, "ders.js"), "w", encoding="utf-8") as f:
-                    f.write("/* Otomatik üretildi: tools/paketle.mjs. Düzenlemeyin; ders.json'u düzenleyin. */\n"
-                            "AT.registerLesson(%s);\n" % json.dumps(ders_, ensure_ascii=False, separators=(",", ":")))
+                _ders_js_yaz(klasor, ders_)
 
 
 def _klasordeki_dosyalar(klasor):
@@ -1594,9 +1761,13 @@ def _koruyucu(ders, t, yeni_klasor):
     onceki = set(onceki) if isinstance(onceki, list) else None
     makaleden = ders_paketi.makaleden_gorseller(kurulu) | ders_paketi.makaleden_gorseller(yeni_klasor)
 
+    tek = taslak_tek_kaynak_mi(t)
+
     def koru(rel):
         if rel == ders_paketi.URETILEN_DOSYASI or rel in makaleden:
             return False
+        if tek and rel in ("ders.json", "ders.js"):
+            return False  # tek kaynak taslak: eski (elle yazılmış ya da önceki üretim) oynatıcı dosyası derste kalmaz
         return rel not in onceki if onceki is not None else not _eski_usul_uretilen_mi(rel, t)
     return koru
 
@@ -1614,7 +1785,7 @@ def paketle(ders, cikis=None, kur=True):
     os.makedirs(cikis, exist_ok=True)
     gecici = tempfile.mkdtemp()
     sonuc = {"uyarilar": d["uyarilar"], "paketler": {}}
-    elle = _elle_eklenenler(ders)
+    elle = _elle_eklenenler(ders, t)
     if elle:
         sonuc["korunan"] = [rel.replace(os.sep, "/") for _, rel in elle]
     try:

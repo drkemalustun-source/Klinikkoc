@@ -560,5 +560,325 @@ class AnlatimiKaydetAraci(Temel):
         self.assertIn("ozel-akut", y["not"])
 
 
+def sema_hatalari(deger, sema=None, yol="ders", kok=None):
+    """schema/ders.schema.json denetimi: tools/paketle.mjs'deki 'check' işlevinin Python karşılığı (aynı alt küme)."""
+    if kok is None:
+        with open(os.path.join(KOK, "schema", "ders.schema.json"), encoding="utf-8") as f:
+            kok = json.load(f)
+        sema = kok
+    if "$ref" in sema:
+        sema = kok["$defs"][sema["$ref"].split("/")[-1]]
+    out = []
+    if "const" in sema and deger != sema["const"]:
+        out.append("%s: %r olmalı" % (yol, sema["const"]))
+    if "enum" in sema and deger not in sema["enum"]:
+        out.append("%s: seçenek dışı %r" % (yol, deger))
+    t = sema.get("type")
+    tur_tamam = (not t or (t == "array" and isinstance(deger, list)) or (t == "object" and isinstance(deger, dict))
+                 or (t == "string" and isinstance(deger, str)) or (t == "boolean" and isinstance(deger, bool))
+                 or (t == "integer" and isinstance(deger, int) and not isinstance(deger, bool))
+                 or (t == "number" and isinstance(deger, (int, float)) and not isinstance(deger, bool)))
+    if not tur_tamam:
+        return out + ["%s: %s olmalı" % (yol, t)]
+    if isinstance(deger, list):
+        if sema.get("minItems") and len(deger) < sema["minItems"]:
+            out.append("%s: en az %d öğe" % (yol, sema["minItems"]))
+        if "items" in sema:
+            for i, v in enumerate(deger):
+                out += sema_hatalari(v, sema["items"], "%s[%d]" % (yol, i), kok)
+    elif isinstance(deger, dict):
+        out += ["%s: '%s' eksik" % (yol, r) for r in sema.get("required", []) if r not in deger]
+        for k, v in deger.items():
+            if k in sema.get("properties", {}):
+                out += sema_hatalari(v, sema["properties"][k], "%s.%s" % (yol, k), kok)
+            elif sema.get("additionalProperties") is False:
+                out.append("%s: tanımsız alan '%s'" % (yol, k))
+            elif isinstance(sema.get("additionalProperties"), dict):
+                out += sema_hatalari(v, sema["additionalProperties"], "%s.%s" % (yol, k), kok)
+        for kosul in sema.get("allOf", []):
+            if not sema_hatalari(deger, kosul["if"], yol, kok) and "then" in kosul:
+                out += sema_hatalari(deger, kosul["then"], yol, kok)
+    return out
+
+
+GIZLI_CUMLE = "Cep derinliği altı milimetreyi geçince ve kanama sürüyorsa cerrahi tedavi düşünülür derim hep."
+KUTULU = {"type": "draw", "shapes": [{"kind": "kutu", "x": 10, "y": 10, "w": 60, "text": "Plak birikimi"}]}
+
+
+class PaketteBolumler(Temel):
+    """4a.4 ve Ö1 yazma tarafı: Paketle onaylı bölümlerden ders.json üretir; onaysız ve kapalı içerik sızmaz."""
+
+    def taslak(self, ders="akut", notlu=True):
+        d = super().taslak(ders, notlu)
+        sh.oge_kaydet(d, "kaynaklar", {"id": "K1", "kisa": "Su 2010", "doi": "10.1000/k1", "baslik": "Kontur", "rol": "ana"})
+        sh.oge_kaydet(d, "gorseller", {"id": "sekil1", "baslik": "Şekil 1", "aciklama": "Kritik kontur",
+                                       "makaleden": {"kaynak": "K1", "sayfa": 3, "bolge": [0.1, 0.1, 0.9, 0.5]}})
+        return d
+
+    def bolum(self, d, baslik="Cep oluşumu", adimlar=None, **duzeltme):
+        x = sh.bolum_onerisi_yaz(d, baslik, adimlar or [
+            {"id": "a1", "say": "Dişeti cebi derinleşir.", "board": [{"type": "title", "text": "Cep oluşumu"}, KUTULU]},
+            {"id": "a2", "say": "Makalenin şekline bakalım.", "board": [{"type": "image", "asset": "sekil1"},
+                                                                         {"type": "kaynak", "text": "Su 2010, s. 3"}]}], ["H1"])
+        return sh.bolum_kabul(d, x["oneri_id"], duzeltme or None)
+
+    def kurulu(self, ders="akut", *parca):
+        return os.path.join(self.kok, "lessons", "ozel-" + ders, *parca)
+
+    def oku(self, yol):
+        with open(yol, encoding="utf-8") as f:
+            return json.load(f)
+
+    def test_bolumsuz_taslakta_ders_json_uretilmez(self):
+        d = self.taslak()
+        sh.bolum_onerisi_yaz(d, "Onaylanmamış", [{"id": "a1", "say": "Onaysız anlatım cümlesi."}], ["H1"])
+        r = sh.paketle(d, cikis=self.cikis)
+        self.assertNotIn("korunan", r)
+        self.assertFalse(os.path.exists(self.kurulu(d, "ders.json")))
+        for paket, dosyalar in self.paket_dosyalari().items():
+            self.assertFalse([n for n in dosyalar if n.endswith(("ders.json", "ders.js"))], paket)
+            self.assertFalse([n for n, v in dosyalar.items() if "Onaysız anlatım".encode("utf-8") in v], "onaysız öneri pakete girmez")
+
+    def test_onayli_bolumden_ders_json_ve_gereken_surum(self):
+        d = self.taslak()
+        self.bolum(d)
+        sh.paketle(d, cikis=self.cikis)
+        p = self.paket_dosyalari()
+        self.assertNotIn("akut/ders.json", p["acik"], "fakülte kademesindeki bölüm açık pakete girmez")
+        dj = json.loads(p["fakulte"]["ozel-akut/ders.json"])
+        self.assertEqual(sema_hatalari(dj), [])
+        self.assertEqual((dj["id"], dj["title"], dj["distribution"], dj["gereken_surum"]),
+                         ("ozel-akut", "Akut lezyonlar", "faculty", "4.1.3"))
+        self.assertEqual(dj["goals"][0]["subgoals"], [{"id": "H1", "text": "NG'yi ayırt eder", "bloom": "cozumle"}])
+        sec = dj["sections"][0]
+        self.assertEqual((sec["id"], sec["title"], sec["goals"], [a["id"] for a in sec["steps"]]),
+                         ("B1", "Cep oluşumu", ["H1"], ["B1-a1", "B1-a2"]))
+        self.assertEqual(sec["steps"][0], {"id": "B1-a1", "say": "Dişeti cebi derinleşir.",
+                                           "board": [{"type": "title", "text": "Cep oluşumu"}, KUTULU]})
+        self.assertNotIn("audio", dj, "kaydedilen bölümün hazır sesi yoktur")
+        # Görsel: yalnız yeri (makale, sayfa, bölge); canlı tahtanın egitmen.json'dan kurduğu tanımla aynı.
+        self.assertEqual(dj["assets"], {"sekil1": {"src": "gorseller/sekil1.png", "caption": "Şekil 1. Kritik kontur",
+                                                  "alt": "Kritik kontur",
+                                                  "makaleden": {"kaynak": "K1", "sayfa": 3, "bolge": [0.1, 0.1, 0.9, 0.5]}}})
+        self.assertIn(b"AT.registerLesson(", p["fakulte"]["ozel-akut/ders.js"])
+        self.assertEqual(self.oku(self.kurulu(d, "ders.json")), dj)
+        self.assertIn("ders.json", self.oku(self.kurulu(d, ".paketle-uretilen.json"))["dosyalar"])
+        # Kutusuz bölümde damga yok; adım kimlikleri yeniden paketlemede aynı kalır.
+        sh.bolum_guncelle(d, "B1", {"adimlar": [{"id": "B1-a1", "sil": True}]})
+        sh.paketle(d, cikis=self.cikis)
+        dj = self.oku(self.kurulu(d, "ders.json"))
+        self.assertNotIn("gereken_surum", dj)
+        self.assertEqual([a["id"] for a in dj["sections"][0]["steps"]], ["B1-a2"])
+
+    def test_acik_bolum_acik_pakete_girer(self):
+        d = self.taslak()
+        self.bolum(d, kademe="acik")
+        sh.paketle(d, cikis=self.cikis)
+        p = self.paket_dosyalari()
+        dj = json.loads(p["acik"]["akut/ders.json"])
+        self.assertEqual((dj["id"], dj["distribution"], sema_hatalari(dj)), ("akut", "open", []))
+        self.assertEqual(json.loads(p["fakulte"]["ozel-akut/ders.json"])["sections"], dj["sections"])
+
+    def test_makaleden_gorselin_dosyasi_hicbir_pakete_girmez(self):
+        d = self.taslak()
+        self.bolum(d, kademe="acik")
+        sh.paketle(d, cikis=self.cikis)
+        # Öğretmenin bilgisayarında şekil PDF'ten çizilmiş olsun (kurulumdan sonra olan budur).
+        os.makedirs(self.kurulu(d, "gorseller"), exist_ok=True)
+        with open(self.kurulu(d, "gorseller", "sekil1.png"), "wb") as f:
+            f.write(b"\x89PNG makaleden kesilen piksel")
+        sh.paketle(d, cikis=self.cikis)
+        for paket, dosyalar in self.paket_dosyalari().items():
+            self.assertEqual([n for n in dosyalar if n.lower().endswith((".png", ".jpg", ".jpeg", ".webp", ".pdf"))], [], paket)
+            self.assertFalse([n for n, v in dosyalar.items() if b"makaleden kesilen piksel" in v], paket)
+            dj = json.loads(dosyalar[("akut" if paket == "acik" else "ozel-akut") + "/ders.json"])
+            self.assertEqual(dj["assets"]["sekil1"]["makaleden"]["kaynak"], "K1")
+        # ders_paketi'nin kendi paketleyicisi de (kurulu dersten paket) görsel dosyasını almaz.
+        z = ders_paketi.paket_olustur(self.kurulu(d), os.path.join(self.tmp.name, "yeniden.zip"))
+        with zipfile.ZipFile(z) as f:
+            self.assertEqual([n for n in f.namelist() if n.endswith(".png")], [])
+
+    def test_paylasilmayan_notun_metni_bolumle_pakete_giremez(self):
+        d = self.taslak()
+        sh.not_ekle(d, ("# Gizli\n\n" + GIZLI_CUMLE + " " + UZUN).encode("utf-8"), "gizli.md", "paylasilmaz")
+        self.bolum(d, "Cerrahi karar", [{"id": "a1", "say": "Şunu söyleyeyim: " + GIZLI_CUMLE},
+                                        {"id": "a2", "board": [{"type": "bullets", "items": ["Madde"]}]}])
+        h = sh.denetle(d)["hatalar"]
+        self.assertTrue(any("Bölüm B1" in x and "gizli.md" in x and "Hiç paylaşılmaz" in x for x in h), h)
+        with self.assertRaises(ValueError):
+            sh.paketle(d, cikis=self.cikis)
+        self.assertFalse(os.path.exists(self.cikis), "paketleme durdu: hiçbir paket yazılmadı")
+        # Tahta yazısındaki kopya da yakalanır (yalnız okunan metin değil).
+        sh.bolum_guncelle(d, "B1", {"adimlar": [{"id": "B1-a1", "say": "Kendi sözlerimle anlatıyorum."}]})
+        self.assertEqual(sh.denetle(d)["hatalar"], [])
+        x = sh.bolum_onerisi_yaz(d, "Tahtada", [{"id": "a1", "board": [{"type": "text", "text": GIZLI_CUMLE}]}])
+        sh.bolum_kabul(d, x["oneri_id"], {"kademe": "acik"})
+        self.assertTrue(any("Bölüm B2" in x for x in sh.denetle(d)["hatalar"]))
+        # Bölüm de "Hiç paylaşılmaz" yapılırsa paketlenir; metin yalnız bu bilgisayardaki derste kalır.
+        sh.bolum_guncelle(d, "B2", {"kademe": "paylasilmaz"})
+        sh.paketle(d, cikis=self.cikis)
+        for paket, dosyalar in self.paket_dosyalari().items():
+            self.assertFalse([n for n, v in dosyalar.items() if "altı milimetreyi".encode("utf-8") in v], paket)
+        self.assertIn("altı milimetreyi", json.dumps(self.oku(self.kurulu(d, "ders.json")), ensure_ascii=False))
+
+    def test_fakulte_notunun_metni_acik_bolume_giremez(self):
+        d = self.taslak()  # taslağın notu 'fakulte' kademesinde
+        cumle = "Papil nekrozu, ağrı ve kanama üçlüsü tanı koydurur. Plak birikimi ve konak yanıtı birlikte değerlendirilir"
+        self.bolum(d, "Tanı", [{"id": "a1", "say": cumle + "."}], kademe="acik")
+        self.assertTrue(any("Yalnız fakülte" in x for x in sh.denetle(d)["hatalar"]))
+        sh.bolum_guncelle(d, "B1", {"kademe": "fakulte"})
+        self.assertEqual(sh.denetle(d)["hatalar"], [], "aynı kademedeki nottan alıntı serbest")
+
+    def test_onay_bekleyen_notun_metni_bolume_giremez(self):
+        d = self.taslak()
+        sh.not_ekle(d, ("# Gizli\n\n" + GIZLI_CUMLE + " " + UZUN).encode("utf-8"), "claude.md", "acik", ekleyen="claude")
+        self.bolum(d, "Cerrahi", [{"id": "a1", "say": GIZLI_CUMLE}], kademe="paylasilmaz")
+        self.assertEqual(sh.denetle(d)["hatalar"], [], "paylaşılmayan bölüm bu bilgisayardan çıkmaz")
+        sh.bolum_guncelle(d, "B1", {"kademe": "fakulte"})
+        self.assertTrue(any("onayınızı bekleyen" in x for x in sh.denetle(d)["hatalar"]))
+
+    def test_makale_metni_ve_yayin_izi(self):
+        d = self.taslak()
+        makale = ("Peri-implant soft tissue contour was evaluated in forty patients over a period of twelve months "
+                  "and the critical contour was modified accordingly.")
+        self.bolum(d, "Kontur", [{"id": "a1", "say": "Makale şöyle diyor: " + makale}], kademe="paylasilmaz")
+        sh.paketle(d, cikis=self.cikis)
+        os.makedirs(self.kurulu(d, "makale-metin", "su-2010"))
+        with open(self.kurulu(d, "makale-metin", "su-2010", "sayfa-3.txt"), "w", encoding="utf-8") as f:
+            f.write("Results. " + makale + " Discussion follows.")
+        self.assertEqual(sh.denetle(d)["hatalar"], [])
+        sh.bolum_guncelle(d, "B1", {"kademe": "fakulte"})
+        h = sh.denetle(d)["hatalar"]
+        self.assertTrue(any("makalenin metninden" in x and "su-2010" in x for x in h), h)
+        # Yayın izi: makale sayfasından kopyalanmış gibi duran metin (telif notu + yayınevi) de durdurulur.
+        sh.bolum_guncelle(d, "B1", {"adimlar": [{"id": "B1-a1", "say": "© 2018 Wiley. All rights reserved. Kısa bir cümle."}]})
+        h = sh.denetle(d)["hatalar"]
+        self.assertTrue(any("yayımlanmış bir makalenin metnine benziyor" in x for x in h), h)
+        # Künye ve DOI'yi kaynak komutu taşır; o denetime girmez.
+        sh.bolum_guncelle(d, "B1", {"adimlar": [{"id": "B1-a1", "say": "Kendi cümlem."}]})
+        self.assertEqual(sh.denetle(d)["hatalar"], [])
+
+    def test_eski_uretim_sonraki_pakete_sizmaz(self):
+        """Bölüm önce fakülte paketine girdi; sonra 'Hiç paylaşılmaz' yapıldı, sonra silindi: eski ders.json ve
+        ders.js ne pakette ne kurulu derste kalır."""
+        d = self.taslak()
+        self.bolum(d, "Sızmamalı", [{"id": "a1", "say": "Yalnız bana kalacak anlatım cümlesi."}])
+        sh.paketle(d, cikis=self.cikis)
+        iz = "Yalnız bana kalacak".encode("utf-8")
+        self.assertTrue([n for n, v in self.paket_dosyalari()["fakulte"].items() if iz in v])
+        sh.bolum_guncelle(d, "B1", {"kademe": "paylasilmaz"})
+        sh.paketle(d, cikis=self.cikis)
+        for paket, dosyalar in self.paket_dosyalari().items():
+            self.assertFalse([n for n, v in dosyalar.items() if iz in v], "%s: eski üretim sızdı" % paket)
+            self.assertFalse([n for n in dosyalar if n.endswith(("ders.json", "ders.js"))], paket)
+        self.assertTrue(os.path.exists(self.kurulu(d, "ders.json")), "paylaşılmayan bölüm bu bilgisayardaki derste durur")
+        sh.oge_sil(d, "bolumler", "B1")
+        r = sh.paketle(d, cikis=self.cikis)
+        self.assertNotIn("korunan", r)
+        for ad in ("ders.json", "ders.js"):
+            self.assertFalse(os.path.exists(self.kurulu(d, ad)), "silinen bölümün %s dosyası derste kalmamalı" % ad)
+        for paket, dosyalar in self.paket_dosyalari().items():
+            self.assertFalse([n for n, v in dosyalar.items() if iz in v], paket)
+
+    def test_acik_bolum_elle_eklenen_gorseli_gosteremez(self):
+        d, asil = self.elle_yazilmis_ders()
+        sh.ders_json_ice_al(d)
+        sh.bolum_guncelle(d, "giris", {"kademe": "acik"})
+        self.assertTrue(any("elle" in x and "açık pakete girmiyor" in x for x in sh.denetle(d)["hatalar"]))
+
+    # ---- elle yazılmış ders.json'ı bir kez taslağa alma ----
+    def elle_yazilmis_ders(self):
+        d = self.taslak()
+        sh.paketle(d, cikis=self.cikis)
+        os.makedirs(self.kurulu(d, "gorseller"), exist_ok=True)
+        with open(self.kurulu(d, "gorseller", "elle.png"), "wb") as f:
+            f.write(b"\x89PNG elle eklenen")
+        asil = {"schemaVersion": 1, "id": "ozel-akut", "title": "Elle yazılmış başlık", "subtitle": "Alt başlık",
+                "language": "tr-TR", "level": "Lisans 5", "estimatedMinutes": 25,
+                "source": {"citation": "Ders notu", "label": "Ders notu"}, "audio": {"manifest": "audio/manifest.json"},
+                "assets": {"elle": {"src": "gorseller/elle.png", "caption": "Elle", "credit": "Kendi çizimim"},
+                           "sekil1": {"src": "gorseller/sekil1.png", "makaleden": {"kaynak": "K1", "sayfa": 3}}},
+                "goals": [{"id": "H1", "title": "Tanı", "subgoals": [{"id": "H1.a", "text": "Ayırt eder", "bloom": "cozumle"}]}],
+                "sections": [
+                    {"id": "giris", "title": "Giriş", "goals": ["H1.a"], "steps": [
+                        {"id": "g1", "say": "Merhaba {1}.", "board": [{"type": "image", "asset": "elle", "cue": 1}],
+                         "sourceRef": "s. 2", "basis": "source"},
+                        {"id": "g2", "say": "Soru.", "pauseAfter": 0, "board": [],
+                         "question": {"goal": "H1.a", "type": "truefalse", "prompt": "Doğru mu?", "answer": True}}]},
+                    {"id": "ozet", "title": "Özet", "steps": [{"id": "o1", "say": "Bitti."}]}],
+                "sessions": [{"id": "d1", "title": "Tek dilim", "sections": ["giris", "ozet"]}],
+                "misconceptions": [{"id": "Y1", "goal": "H1.a", "text": "Yanılgı"}]}
+        with open(self.kurulu(d, "ders.json"), "w", encoding="utf-8") as f:
+            json.dump(asil, f, ensure_ascii=False)
+        return d, asil
+
+    def test_taslaga_al_bir_kez_ve_aynen(self):
+        d, asil = self.elle_yazilmis_ders()
+        self.assertTrue(sh.denetle(d)["elle_ders_json"])
+        # İçe almadan canlı bölüm onaylanamaz (yoksa Paketle elle yazılmış dersi yalnız yeni bölümle değiştirirdi).
+        x = sh.bolum_onerisi_yaz(d, "Yeni", [{"id": "a1", "say": "Canlı anlatımdan."}])
+        with self.assertRaises(ValueError) as e:
+            sh.bolum_kabul(d, x["oneri_id"])
+        self.assertIn("taslağa alın", str(e.exception))
+        t = sh.ders_json_ice_al(d)
+        self.assertEqual([(b["id"], b["kademe"], b["kaynak"], bool(b["onay"])) for b in t["bolumler"]],
+                         [("giris", "fakulte", "ders.json", True), ("ozet", "fakulte", "ders.json", True)])
+        self.assertNotIn("sections", t["ders_iskeleti"])
+        self.assertEqual(self.oku(os.path.join(sh.dosya_klasoru(d), "ice-alinan-ders.json")), asil, "özgün dosyanın kopyası saklanır")
+        self.assertNotIn("elle_ders_json", sh.denetle(d))
+        with self.assertRaises(ValueError):
+            sh.ders_json_ice_al(d)  # yalnız bir kez
+        # Paketle: taslaktan üretilen ders.json özgünüyle aynı; fakülte paketine görseliyle girer, açık pakete girmez.
+        r = sh.paketle(d, cikis=self.cikis)
+        self.assertEqual(self.oku(self.kurulu(d, "ders.json")), asil)
+        self.assertEqual(sema_hatalari(asil), [])
+        p = self.paket_dosyalari()
+        self.assertEqual(json.loads(p["fakulte"]["ozel-akut/ders.json"]), asil)
+        self.assertIn("ozel-akut/gorseller/elle.png", p["fakulte"])
+        self.assertIn("ozel-akut/ders.js", p["fakulte"])
+        self.assertNotIn("ozel-akut/gorseller/sekil1.png", p["fakulte"])
+        self.assertFalse([n for n in p["acik"] if "ders.js" in n or n.endswith(".png")])
+        self.assertEqual(r["korunan"], ["gorseller/elle.png"])
+        self.assertTrue(os.path.exists(self.kurulu(d, "gorseller", "elle.png")), "elle eklenen görsel derste kalır")
+        # Artık tek kaynak taslak: canlı bölüm eklenir, öğretmenin düzeltmesi sonraki pakete girer.
+        b = sh.bolum_kabul(d, x["oneri_id"])
+        self.assertEqual(b["id"], "B3")
+        sh.bolum_guncelle(d, "ozet", {"adimlar": [{"id": "o1", "say": "Düzeltilmiş özet."}]})
+        sh.paketle(d, cikis=self.cikis)
+        dj = self.oku(self.kurulu(d, "ders.json"))
+        self.assertEqual([s_["id"] for s_ in dj["sections"]], ["giris", "ozet", "B3"])
+        self.assertEqual(dj["sections"][1]["steps"][0]["say"], "Düzeltilmiş özet.")
+        self.assertEqual(dj["sections"][0], asil["sections"][0], "dokunulmayan bölüm aynen kalır")
+        self.assertEqual((dj["title"], dj["sessions"], sema_hatalari(dj)), ("Elle yazılmış başlık", asil["sessions"], []))
+
+    def test_dilimler_pakete_girmeyen_bolumu_gostermez(self):
+        d, asil = self.elle_yazilmis_ders()
+        sh.ders_json_ice_al(d)
+        sh.bolum_guncelle(d, "ozet", {"kademe": "paylasilmaz"})
+        sh.paketle(d, cikis=self.cikis)
+        dj = json.loads(self.paket_dosyalari()["fakulte"]["ozel-akut/ders.json"])
+        self.assertEqual(([s_["id"] for s_ in dj["sections"]], dj["sessions"][0]["sections"]), (["giris"], ["giris"]))
+        self.assertEqual(self.oku(self.kurulu(d, "ders.json"))["sessions"], asil["sessions"])
+
+    def test_taslaga_alinmayan_elle_ders_eskisi_gibi(self):
+        d, asil = self.elle_yazilmis_ders()
+        r = sh.paketle(d, cikis=self.cikis)
+        self.assertEqual(r["korunan"], ["ders.json", "gorseller/elle.png"])
+        self.assertEqual(self.oku(self.kurulu(d, "ders.json")), asil)
+        self.assertEqual(json.loads(self.paket_dosyalari()["fakulte"]["ozel-akut/ders.json"]), asil)
+
+    def test_denetimden_gecmeyen_ders_ice_alinmaz(self):
+        d, asil = self.elle_yazilmis_ders()
+        asil["sections"][0]["steps"][0]["board"] = [{"type": "image", "asset": "tanimsiz"}]
+        with open(self.kurulu(d, "ders.json"), "w", encoding="utf-8") as f:
+            json.dump(asil, f, ensure_ascii=False)
+        with self.assertRaises(ValueError) as e:
+            sh.ders_json_ice_al(d)
+        self.assertIn("tanimsiz", str(e.exception))
+        t = sh.taslak_oku(d)
+        self.assertEqual((t.get("bolumler", []), t.get("ders_iskeleti")), ([], None))
+        self.assertEqual(self.oku(self.kurulu(d, "ders.json")), asil, "dosyaya dokunulmadı")
+
+
 if __name__ == "__main__":
     unittest.main()

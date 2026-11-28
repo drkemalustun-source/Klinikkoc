@@ -1251,6 +1251,8 @@ class Isleyici(http.server.SimpleHTTPRequestHandler):
             if yol == "bolum_kabul":
                 S.bolum_kabul(ders, str(v.get("oneri_id", "")), v.get("duzeltme") or None)
                 return self._json(200, S.taslak_oku(ders))
+            if yol == "taslaga_al":
+                return self._json(200, S.ders_json_ice_al(ders))
             if yol == "bolum_guncelle":
                 S.bolum_guncelle(ders, str(v.get("id", "")), v.get("alanlar") or {})
                 return self._json(200, S.taslak_oku(ders))
