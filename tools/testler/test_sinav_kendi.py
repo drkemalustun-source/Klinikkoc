@@ -437,5 +437,24 @@ class DayanakAramasiYalnizSecilenMakalede(unittest.TestCase):
         self.assertEqual(self.dayanak("zeytin ağacı kuraklığa dayanıklıdır", ["A makalesi 100x_deneme"])[0], "yok")
 
 
+class AracAciklamasi(unittest.TestCase):
+    def test_yalniz_ekleme(self):
+        """Araç açıklamalarının 4.1.2 metni aynen durur; kendi makaleleri için yalnız ek cümle ve iki alan geldi."""
+        import mcp_araclar
+        d = {a["name"]: a for a in mcp_araclar.ARACLAR}
+        h, p = d["sinav_hazirla"], d["sinav_plani_kaydet"]
+        self.assertIn("hazırlık adımlarını verir. Sınav öğrencinin kendisi içindir; sonuç bu bilgisayarda kalır. ", h["description"])
+        self.assertTrue(h["description"].endswith("o sınavda hedefleri Nilgün önerir."))
+        self.assertIn("Program her soruyu denetler: anahtarın kaynakta dayanağı zayıfsa, sayfası yoksa ya da soru pilot ölçme "
+                      "sorusuna benziyorsa soruyu reddeder. Her hedefin hedef düzeyinde kabul edilmiş bir sorusu olmadan plan "
+                      "kaydedilmez. Öğrencinin kendi makalelerinden", p["description"])
+        self.assertIn("'program doğrulayamadı' diye işaretlenir", p["description"])
+        self.assertEqual(h["inputSchema"]["properties"]["makaleler"]["type"], "array")
+        self.assertEqual(h["inputSchema"]["required"], ["dersler"])
+        hedef = p["inputSchema"]["properties"]["hedefler"]["items"]
+        self.assertEqual(hedef["required"], ["id", "makale", "baslik", "bloom", "sayfalar"])
+        self.assertEqual(p["inputSchema"]["required"], ["ogrenci", "sinav", "sorular"])
+
+
 if __name__ == "__main__":
     unittest.main()

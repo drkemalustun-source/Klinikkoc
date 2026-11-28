@@ -498,9 +498,14 @@ ARACLAR = [
         "description": "Nilgün'ün sınavını hazırlamaya başlar. YALNIZ öğrenci isteyince çağır (\"sınav olmak istiyorum\", "
                        "\"sözlü yap\", \"sınav provası\" ya da ana ekrandaki Sözlü sınav ol düğmesi); kendin sınav önerme. "
                        "Nilgün'ün kurallarını, sorulacak hedefleri (Bloom düzeyleriyle), öğretmenin onayladığı soruları ve "
-                       "hazırlık adımlarını verir. Sınav öğrencinin kendisi içindir; sonuç bu bilgisayarda kalır.",
+                       "hazırlık adımlarını verir. Sınav öğrencinin kendisi içindir; sonuç bu bilgisayarda kalır. "
+                       "Öğrencinin kendi makalelerinden sınav için dersler=['kendi-makalelerim'] ve makaleler ver; o "
+                       "sınavda hedefleri Nilgün önerir.",
         "inputSchema": {"type": "object", "properties": {
             "dersler": {"type": "array", "items": {"type": "string"}, "description": "sınavın yapılacağı ders kimlikleri"},
+            "makaleler": {"type": "array", "items": {"type": "string"},
+                          "description": "yalnız dersler=['kendi-makalelerim'] iken: sınavın yapılacağı makalelerin "
+                                         "kimlikleri (makaleler aracındaki id)"},
             "sure": {"type": "string", "enum": ["kisa", "tam"],
                      "description": "kisa: yaklaşık 15 dk, 6 hedef; tam: bütün hedefler. Öğrenci söylemediyse sor."},
             "ogrenci": {"type": "string"}, "ogrenci_kimligi": {"type": "string"}, "ayirt": {"type": "string"},
@@ -512,7 +517,8 @@ ARACLAR = [
         "description": "Nilgün'ün hazırladığı soruları, cevap anahtarını ve ölçütleri sınav başlamadan kaydeder; sonra "
                        "değiştirilemez. Program her soruyu denetler: anahtarın kaynakta dayanağı zayıfsa, sayfası yoksa ya "
                        "da soru pilot ölçme sorusuna benziyorsa soruyu reddeder. Her hedefin hedef düzeyinde kabul edilmiş "
-                       "bir sorusu olmadan plan kaydedilmez.",
+                       "bir sorusu olmadan plan kaydedilmez. Öğrencinin kendi makalelerinden yapılan sınavda dayanağı "
+                       "zayıf soru reddedilmez, 'program doğrulayamadı' diye işaretlenir; hedefler de bu çağrıyla gönderilir.",
         "inputSchema": {"type": "object", "properties": {
             "ogrenci": {"type": "string"}, "sinav": {"type": "string", "description": "sinav_hazirla'nın verdiği sınav numarası"},
             "sorular": {"type": "array", "items": {"type": "object", "properties": {
@@ -528,7 +534,13 @@ ARACLAR = [
                 "required": ["ders", "hedef", "duzey", "soru", "anahtar", "olcutler"]}},
             "cikarilan_hedefler": {"type": "array", "items": {"type": "object", "properties": {
                 "ders": {"type": "string"}, "hedef": {"type": "string"}, "neden": {"type": "string"}}},
-                "description": "kaynağa dayanan soru kurulamadığı için sorulmayacak hedefler; raporda görünür"}},
+                "description": "kaynağa dayanan soru kurulamadığı için sorulmayacak hedefler; raporda görünür"},
+            "hedefler": {"type": "array", "items": {"type": "object", "properties": {
+                "id": {"type": "string"}, "makale": {"type": "string"}, "baslik": {"type": "string"},
+                "bloom": {"type": "string"}, "sayfalar": {"type": "array", "items": {"type": "integer"}}},
+                "required": ["id", "makale", "baslik", "bloom", "sayfalar"]},
+                "description": "yalnız kendi makalelerinden sınavda: Nilgün'ün önerdiği hedefler; sayfalar o makalede "
+                               "metni olan sayfalar olmalı"}},
             "required": ["ogrenci", "sinav", "sorular"]},
     },
     {
