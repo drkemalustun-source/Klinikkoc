@@ -1208,6 +1208,7 @@ class Isleyici(http.server.SimpleHTTPRequestHandler):
         if S is None or not surum_.ogretmen_mi():
             return self._json(404, {"hata": "Ders hazırlama yalnız öğretmen sürümünde vardır."})
         ogretmen_profili_isaretle()
+        aractan = bool(self.headers.get("X-KlinikKoc-Arac"))  # Claude'un araç süreci (tahta-mcp.py) böyle tanınır
         try:
             if yol == "liste":
                 return self._json(200, {"taslaklar": S.liste(), "kademeler": S.KADEME_ADI, "bloom": S.BLOOM})
@@ -1221,7 +1222,9 @@ class Isleyici(http.server.SimpleHTTPRequestHandler):
                 return self._json(405, {"hata": "POST gerekli"})
             ders = q.get("ders", "")
             if yol == "not":
-                return self._json(200, S.not_ekle(ders, govde, q.get("ad") or "not.docx", q.get("kademe") or "fakulte"))
+                # Araç sürecinden (Claude) gelen not onay bekler; tarayıcıdan gelen not öğretmenin kendi eklediğidir.
+                return self._json(200, S.not_ekle(ders, govde, q.get("ad") or "not.docx", q.get("kademe") or "fakulte",
+                                                  ekleyen="claude" if aractan or q.get("ekleyen") == "claude" else None))
             if yol == "video":
                 return self._json(200, S.video_ekle(ders, govde, q.get("ad") or "video.mp4", q.get("kademe") or "fakulte"))
             if yol == "vaka":
@@ -1238,6 +1241,10 @@ class Isleyici(http.server.SimpleHTTPRequestHandler):
                 return self._json(200, S.kunyeleri_yenile(ders))
             if yol == "ana":
                 return self._json(200, S.ana_kaynak(ders, str(v.get("id", ""))))
+            if yol == "not_onayla":
+                if aractan:  # onayı yalnız öğretmen verir (sihirbaz sayfasından)
+                    return self._json(403, {"hata": "Notu yalnız öğretmen, sihirbaz sayfasında onaylar."})
+                return self._json(200, S.not_onayla(ders, str(v.get("id", "")), str(v.get("kademe", ""))))
             if yol == "oge":
                 return self._json(200, S.oge_kaydet(ders, str(v.get("liste", "")), v.get("oge") or {}))
             if yol == "sil":

@@ -215,8 +215,14 @@ def oge_kaydet(ders, liste_adi, oge):
             lst.append({"terim": terim})
         return taslak_yaz(ders, t)
     oge = dict(oge)
+    for a in ONAY_ALANLARI:  # onay bilgisi bu yoldan yazılamaz (bkz. not_onayla)
+        oge.pop(a, None)
     if "kademe" in oge and oge["kademe"] not in KADEMELER:
         raise ValueError("Kademe fakulte, acik ya da paylasilmaz olmalı.")
+    if liste_adi == "notlar" and any(x.get("id") == oge.get("id") and x.get("onay_bekliyor") for x in lst):
+        # Claude'un eklediği not onaylanana kadar "Hiç paylaşılmaz"dır; kademesi yalnız onayla birlikte seçilir.
+        for a in ("kademe", "izinli"):
+            oge.pop(a, None)
     if "bloom" in oge and oge["bloom"] and oge["bloom"] not in BLOOM:
         raise ValueError("Bloom düzeyi şunlardan biri olmalı: " + ", ".join(BLOOM))
     if liste_adi == "videolar" and "adres" in oge:
@@ -622,8 +628,17 @@ def yayin_izi(bolumler, ilk=6000):
     return [ad for desen, ad in YAYIN_IZLERI if re.search(desen, metin)]
 
 
+def not_girer(n, kademeler):
+    """Not bu kademelerden kurulan bir pakete (ya da bu bilgisayardaki derse) girer mi? Claude'un eklediği not,
+    öğretmen onaylayana kadar hiçbirine girmez (kademesine bakılmaz)."""
+    return not n.get("onay_bekliyor") and n.get("kademe") in kademeler
+
+
 @_tek_yazar
-def not_ekle(ders, veri, ad, kademe="fakulte"):
+def not_ekle(ders, veri, ad, kademe="fakulte", ekleyen=None):
+    """ekleyen="claude": notu öğretmenin gösterdiği dosyadan Claude'un aracı ekledi. Not "Claude ekledi, öğretmen onayı
+    bekliyor" diye işaretlenir, kademesi "Hiç paylaşılmaz" olur (istenen kademe yalnız öneri olarak saklanır) ve öğretmen
+    sihirbazda onaylayıp kademesini seçene kadar hiçbir pakete girmez (bkz. not_onayla, not_girer)."""
     if kademe not in KADEMELER:
         raise ValueError("Kademe fakulte, acik ya da paylasilmaz olmalı.")
     t = taslak_oku(ders)
@@ -652,8 +667,30 @@ def not_ekle(ders, veri, ad, kademe="fakulte"):
                         "sozcuk": sum(len(b["metin"].split()) for b in bolumler)})
     if len(izler) >= 2:  # tek iz (ör. kaynakçadaki bir DOI) kendi notunda da olur
         t["notlar"][-1]["yayin_izi"] = izler
+    if ekleyen == "claude":
+        t["notlar"][-1].update(kademe="paylasilmaz", ekleyen="claude", onay_bekliyor=True, onerilen_kademe=kademe)
     taslak_yaz(ders, t)
     return t["notlar"][-1]
+
+
+@_tek_yazar
+def not_onayla(ders, nid, kademe):
+    """Öğretmen, Claude'un eklediği notu sihirbazda onaylar ve paylaşım kademesini seçer. Yalnız sihirbaz sayfasından
+    çağrılır (sunucu, araç sürecinden gelen onayı kabul etmez)."""
+    if kademe not in KADEMELER:
+        raise ValueError("Onaylarken paylaşım kademesini seçin: fakulte, acik ya da paylasilmaz.")
+    t = taslak_oku(ders)
+    n = next((x for x in t.get("notlar", []) if x.get("id") == nid), None)
+    if not n:
+        raise ValueError("Not bulunamadı: %s" % nid)
+    if not n.get("onay_bekliyor"):
+        raise ValueError("Bu not onay beklemiyor.")
+    n.pop("onay_bekliyor", None)
+    n.pop("onerilen_kademe", None)
+    n["kademe"] = kademe
+    n["onay"] = {"tarih": time.strftime("%Y-%m-%d %H:%M")}
+    taslak_yaz(ders, t)
+    return n
 
 
 def not_bolumleri(ders, nid):
@@ -661,7 +698,8 @@ def not_bolumleri(ders, nid):
 
 
 def tum_bolumler(t):
-    """Bütün notların bölümleri sırayla, kalıcı sayfa numaralarıyla: [(sayfa, not, bölüm)]."""
+    """Bütün notların bölümleri sırayla, kalıcı sayfa numaralarıyla: [(sayfa, not, bölüm)]. Onay bekleyen not da
+    sayılır (onaylanınca hedeflerin sayfa numaraları kaymasın); içeriğinin nereye gireceğine not_girer karar verir."""
     out, sayfa = [], 0
     for n in t.get("notlar", []):
         for b in not_bolumleri(t["ders"], n["id"]):
@@ -768,7 +806,7 @@ def kural_onerileri(ders):
     """İnternetsiz, modelsiz öneriler: not başlıklarından hedef taslakları, fiilden Bloom düzeyi,
     notta geçen bilinen terimler ve sık geçen tıbbi sözcük öbekleri. Bekleyen önerilerin sonuna eklenir."""
     t = taslak_oku(ders)
-    bolumler = tum_bolumler(t)
+    bolumler = [x for x in tum_bolumler(t) if not x[1].get("onay_bekliyor")]  # onaysız not öneriye kaynak olmaz
     hedefler = []
     for sayfa, n, b in bolumler:
         bas = b["baslik"].strip()
@@ -799,7 +837,7 @@ def kural_onerileri(ders):
 
 ONERI_TURLERI = ("hedefler", "terimler", "sorular", "yanilgilar", "onemli", "cizimler")
 # Onay bilgisi taşıyan alanlar: yalnız öğretmenin sihirbazdaki onayıyla yazılır; öneriyle ya da araçla gelirse atılır.
-ONAY_ALANLARI = ("onay", "onayla")
+ONAY_ALANLARI = ("onay", "onayla", "onay_bekliyor", "ekleyen", "onerilen_kademe")
 
 
 def _oneri_ozu(x):
@@ -888,9 +926,12 @@ def oneri_reddet(ders, tur, oneri_id):
 def claude_icin_malzeme(ders, en_cok_sozcuk=6000):
     """Eğitmen aracı sihirbaz_oku için: Claude'un öneri yazması gereken her şey, kısaltılmış olarak."""
     t = taslak_oku(ders)
+    bekleyen_notlar = [n.get("ad") for n in t.get("notlar", []) if n.get("onay_bekliyor")]
     bolumler = []
     kalan = en_cok_sozcuk
     for sayfa, n, b in tum_bolumler(t):
+        if n.get("onay_bekliyor"):
+            continue  # öğretmenin henüz onaylamadığı not öneriye kaynak olmaz
         sozler = b["metin"].split()
         al = sozler[:max(0, min(len(sozler), kalan))]
         kalan -= len(al)
@@ -909,6 +950,7 @@ def claude_icin_malzeme(ders, en_cok_sozcuk=6000):
         "onemli_noktalar": t.get("onemli"), "cizimler": t.get("cizimler"),
         "videolar": [{"id": v.get("id"), "baslik": v.get("baslik")} for v in t.get("videolar", [])],
         "talimat": ONERI_TALIMAT,
+        **({"onay_bekleyen_notlar": bekleyen_notlar} if bekleyen_notlar else {}),
     }
 
 
@@ -950,8 +992,12 @@ def denetle(ders):
     for h in t.get("hedefler", []):
         if not h.get("bloom"):
             hatalar.append("Hedef %s için Bloom düzeyi seçilmemiş." % h.get("id"))
-    if not t.get("notlar") and not t.get("kaynaklar"):
+    if not [n for n in t.get("notlar", []) if not n.get("onay_bekliyor")] and not t.get("kaynaklar"):
         hatalar.append("Ne ders notu ne makale var: eğitmenin dayanacağı bir kaynak yok.")
+    for n in t.get("notlar", []):
+        if n.get("onay_bekliyor"):
+            uyarilar.append("Not \"%s\": Claude ekledi, onayınızı bekliyor. Siz onaylayıp paylaşım kademesini seçene kadar "
+                            "hiçbir pakete girmez ve bu bilgisayardaki derse de kurulmaz." % n.get("ad"))
     for n in t.get("notlar", []):
         if n.get("yayin_izi") and n.get("kademe") != "paylasilmaz" and not n.get("izinli"):
             hatalar.append(
@@ -994,7 +1040,7 @@ def denetle(ders):
     bekleyen = sum(len(v or []) for k, v in (t.get("oneriler") or {}).items() if isinstance(v, list))
     if bekleyen:
         uyarilar.append("%d öneri onay bekliyor; onaylanmayanlar pakete girmez." % bekleyen)
-    if not any(n["kademe"] == "acik" for n in t.get("notlar", [])) and t.get("notlar"):
+    if not any(not_girer(n, ("acik",)) for n in t.get("notlar", [])) and t.get("notlar"):
         uyarilar.append("Açık pakette ders notu olmayacak (hiçbir not herkese açık değil); başka üniversite "
                         "öğrencileri yalnız makale listesi, açık sorular ve açık vakalarla çalışır.")
     return {"hatalar": hatalar, "uyarilar": uyarilar}
@@ -1009,13 +1055,13 @@ def _ders_klasoru_yaz(t, hedef, kademeler, ders_adi):
     girmeyen_sayfalar = []
     for sayfa, n, b in tum_bolumler(t):
         sayfa_sayisi = sayfa
-        if n["kademe"] in kademeler:
+        if not_girer(n, kademeler):
             with open(os.path.join(hedef, "kaynak", "sayfa-%02d.txt" % sayfa), "w", encoding="utf-8") as f:
                 f.write("%s\n\n%s\n" % (b["baslik"], b["metin"]))
         else:
             girmeyen_sayfalar.append(sayfa)
     acik_mi = kademeler == ("acik",)
-    notlar = [n for n in t.get("notlar", []) if n["kademe"] in kademeler]
+    notlar = [n for n in t.get("notlar", []) if not_girer(n, kademeler)]
     ana = next((k for k in t["kaynaklar"] if k.get("rol") == "ana"), None)
     kaynak = {"baslik": ", ".join(n["ad"] for n in notlar) or (ana or {}).get("atif") or t.get("baslik"),
               "tur": "ders notu" if notlar else "makale listesi", "sayfaSayisi": sayfa_sayisi,
