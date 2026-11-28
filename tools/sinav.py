@@ -480,6 +480,12 @@ def rapor_md(s, r, adlar=None, karsilastirma=None, tavsiye=None):
                                              ("sorulmadı" if h["puan"] is None else "")))
     for c in r["cikarilan_hedefler"]:
         y.append("| %s | - | - | sorulamadı: %s |" % (c["hedef"], c["neden"]))
+    if s.get("hedef_belirleyen") == "nilgun":
+        # Nilgün'ün hedefleri hangi makalenin hangi sayfalarına dayanıyor: öğrenci kendisi de bakabilsin.
+        y += ["", "Hedeflerin dayandığı sayfalar:"]
+        y += ["- %s: %s, s. %s" % (h["id"], h.get("makale_adi") or h.get("makale") or "-",
+                                   ", ".join(str(x) for x in h.get("sayfalar") or []))
+              for h in sorulan_hedefler(s)]
     y += ["", "## Sorular", ""]
     for x in r["sorular"]:
         y += ["### %d. %s (%s, %s)%s" % (x["no"], x["soru"], x["hedef"], DUZEY_AD[x["duzey"]],

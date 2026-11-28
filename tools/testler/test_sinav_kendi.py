@@ -168,6 +168,9 @@ class Rapor(unittest.TestCase):
         self.assertTrue(baslik1.endswith("— program doğrulayamadı"))
         self.assertNotIn("doğrulayamadı", baslik2)
         self.assertEqual(md.count("program doğrulayamadı"), 2)
+        # hedeflerin makalesi ve sayfaları raporda
+        self.assertIn("- N1: Birinci makale, s. 2, 3", md)
+        self.assertIn("- N2: İkinci makale, s. 1, 2", md)
 
     def test_dayanagi_guclu_sinavda_isaret_ve_baslik_cumlesi_yok(self):
         """Ders paketi sınavının sonucu ve raporu değişmedi: yeni alan, yeni satır yok."""
@@ -182,6 +185,7 @@ class Rapor(unittest.TestCase):
         md = sinav.rapor_md(s, sonuc, {"d": "Ders"})
         self.assertNotIn("Nilgün belirledi", md)
         self.assertNotIn("doğrulayamadı", md)
+        self.assertNotIn("Hedeflerin dayandığı sayfalar", md)
         self.assertEqual(md.split("\n")[2], "Tarih: x · Süre: kısa · Dersler: Ders")
 
 
