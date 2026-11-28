@@ -263,6 +263,23 @@ class SihirbazTest(unittest.TestCase):
         t = sh.oneri_kabul(d, "sorular", s["oneri_id"])
         self.assertEqual((t["sorular"][0]["hedef"], t["sorular"][0]["kademe"]), ("H2", "fakulte"))
 
+    def test_kabul_edilen_oneri_dogrulama_hatasinda_kaybolmaz(self):
+        # B1 (Fable incelemesi): öneri önce silinip sonra ekleniyordu; ekleme denetime takılınca öneri de gidiyordu.
+        sh.yeni("akut", "Akut")
+        sh.oneri_yaz("akut", {"sorular": [{"metin": "Hangisi?", "tur": "secmeli", "secenekler": ["Yalnız bir"], "dogru": 0},
+                                          {"metin": "Açıkla.", "tur": "acik"}]}, kim="claude")
+        oid = sh.taslak_oku("akut")["oneriler"]["sorular"][0]["oneri_id"]
+        with self.assertRaises(ValueError):
+            sh.oneri_kabul("akut", "sorular", oid)  # tek seçenek: "En az iki seçenek gerekir."
+        t = sh.taslak_oku("akut")
+        self.assertEqual([x["oneri_id"] for x in t["oneriler"]["sorular"]], [oid, "claude-s-2"], "öneri yerinde kalmalı")
+        self.assertEqual(t["sorular"], [])
+        # Öğretmen düzeltip yeniden kabul eder: soru eklenir, öneri ancak şimdi listeden çıkar.
+        t = sh.oneri_kabul("akut", "sorular", oid, {"secenekler": ["Bir", "İki"]})
+        self.assertEqual([s["secenekler"] for s in t["sorular"]], [["Bir", "İki"]])
+        self.assertEqual([x["oneri_id"] for x in t["oneriler"]["sorular"]], ["claude-s-2"])
+        self.assertEqual(sh.taslak_oku("akut"), t)
+
     def test_claude_onerisi_ve_malzeme(self):
         d = self.taslak()
         sh.not_ekle(d, docx_yap(NOT_DOCX), "not.docx", "fakulte")

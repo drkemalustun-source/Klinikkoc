@@ -807,14 +807,12 @@ def oneri_yaz(ders, oneriler, kim="claude"):
 
 
 def oneri_kabul(ders, tur, oneri_id, duzeltme=None):
-    """Bir öneriyi (öğretmenin düzelttiği haliyle) asıl listeye taşır."""
+    """Bir öneriyi (öğretmenin düzelttiği haliyle) asıl listeye taşır. Eklenemezse öneri listede kalır."""
     t = taslak_oku(ders)
     lst = (t.get("oneriler") or {}).get(tur) or []
     x = next((y for y in lst if y.get("oneri_id") == oneri_id), None)
     if not x:
         raise ValueError("Öneri bulunamadı (yenilenmiş olabilir).")
-    lst.remove(x)
-    taslak_yaz(ders, t)
     oge = {k: v for k, v in x.items() if k not in ("oneri_id", "kim", "gerekce")}
     oge.update(duzeltme or {})
     if tur == "sorular":
@@ -825,7 +823,11 @@ def oneri_kabul(ders, tur, oneri_id, duzeltme=None):
             h = next((h for h in t.get("hedefler", []) if h.get("baslik") == hb), None)
             if h:
                 oge["hedef"] = h["id"]
-    return oge_kaydet(ders, tur, oge)
+    # Önce ekle, sonra öneriden sil: ekleme bir denetime takılırsa (ör. tek seçenekli soru) öneri yerinde kalır.
+    t = oge_kaydet(ders, tur, oge)
+    o = t.get("oneriler") or {}
+    o[tur] = [y for y in o.get(tur) or [] if y.get("oneri_id") != oneri_id]
+    return taslak_yaz(ders, t)
 
 
 def oneri_reddet(ders, tur, oneri_id):
