@@ -109,6 +109,16 @@ def taslak_yolu(ders):
     return os.path.join(taslak_klasoru(ders), "taslak.json")
 
 
+def kurulu_dersin_taslagi(ders):
+    """Kurulu bir dersin sihirbaz taslağının kimliği; taslağı yoksa None. Sihirbaz dersi lessons/ozel-<ders> olarak
+    kurar, taslağı ise <ders> adıyla saklar: 'ozel-' öneki soyulur. Taslak kimliği olamayacak ad için de None."""
+    aday = ders[5:] if (ders or "").startswith("ozel-") else ders
+    try:
+        return aday if os.path.exists(taslak_yolu(aday)) else None
+    except ValueError:
+        return None
+
+
 def dosya_klasoru(ders):
     return os.path.join(taslak_klasoru(ders), "dosyalar")
 

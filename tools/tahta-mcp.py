@@ -2623,8 +2623,7 @@ def ar_makale_sekli_ekle(a):
         icerik.append({"type": "image", "data": base64.b64encode(_ikili_oku(r["dosya"])).decode("ascii"),
                        "mimeType": "image/png"})
     # Ders sihirbazla hazırlandıysa taslağa da yaz: yeniden paketlenince şekil tanımı kaybolmasın.
-    taslak_ders = next((t for t in (ders, ders[5:] if ders.startswith("ozel-") else None)
-                        if t and os.path.exists(sihirbaz.taslak_yolu(t))), None)
+    taslak_ders = sihirbaz.kurulu_dersin_taslagi(ders) if sihirbaz else None
     if taslak_ders:
         sihirbaz.oge_kaydet(taslak_ders, "gorseller", {"id": a.get("ad"), "baslik": a.get("baslik"),
                                                        "aciklama": a.get("aciklama"), "makaleden": r["makaleden"]})
