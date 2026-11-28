@@ -48,6 +48,7 @@ import kayit_aktar  # noqa: E402
 import kayit_deposu as kd  # noqa: E402
 import makale_bulucu  # noqa: E402
 import makale_sekil  # noqa: E402
+import oturum as oturum_  # noqa: E402
 try:
     import sihirbaz  # noqa: E402  (yalnız öğretmen sürümünde vardır)
 except ImportError:
@@ -727,6 +728,7 @@ def ar_egitmen_hazirla(a):
     if not_:
         out["not"] = not_
     kimlik, soru = ogrenci_sec(a)
+    OTURUM.ac(ogrenci=kimlik, ders=ders)  # oturum burada açılır: "önce anlat" denetimi ilk sorudan itibaren çalışır
     if kimlik:
         k = kayit_yukle(kimlik, ders)
         out["ogrenci"] = {"ad": k["ogrenci"], "kimlik": kimlik, "kayit": kayit_ozeti(k, eg),
@@ -783,14 +785,40 @@ def ar_egitmen_hazirla(a):
 # Buse'nin raporu: öğrenci sorudan önce anlatım istedi, ama bir kez bölüm anlatılmadan soru geldi. "Önce anlat" kipinde
 # (varsayılan) bu oturumda anlatılmamış ve daha önce hiç çalışılmamış bir hedeften soru_sor gelirse soru tahtaya
 # GÖNDERİLMEZ; eğitmene önce anlatması söylenir. Denetim için eğitmen tahta'ya ve soru_sor'a hedef verir.
-OTURUM = {"ders": None, "ogrenci": None, "anlatilan": {}}
+# Oturumu egitmen_hazirla açar (kayit_oku ve kayit_yaz da işler). Bir hedef ancak anlatımı GERÇEKTEN bitince
+# (sonuç "bitti") anlatılmış sayılır: süren, duraklayan ya da öğrencinin araya girdiği anlatımın numarası izlenir ve
+# bitişi bekle(no), tahta_durumu(no) ya da anlatima_devam ile görülünce işaretlenir. İptal, durdurma ve hatada
+# işaret konmaz. Durum diskte de durur (tools/oturum.py): Claude yeniden açılırsa oturum kaldığı yerden sürer.
+OTURUM = oturum_.Oturum()
+ANLATIM_SURUYOR = ("sürüyor", "duraklatildi", "kullanici_konustu", "iptal_edildi")  # bitiş henüz görülmedi
 
 
 def _oturum_isle(a):
-    if a.get("ders"):
-        OTURUM["ders"] = a["ders"]
-    if a.get("ogrenci"):
-        OTURUM["ogrenci"] = a["ogrenci"]
+    OTURUM.ac(ogrenci=a.get("ogrenci"), ders=a.get("ders"))
+
+
+def _anlatim_izle(r, ders, hedefler):
+    """tahta komutu gönderildi (r: ilk sonuç). Hedefleri bitince işaretlenmek üzere komut numarasıyla izlenir."""
+    if not isinstance(r, dict) or r.get("gonderilmedi") or r.get("no") is None:
+        return
+    OTURUM.anlatim_bekliyor(int(r["no"]), ders, hedefler)
+    _anlatim_sonucu(r["no"], r)
+
+
+def _anlatim_sonucu(no, r):
+    """no'lu komutun görülen sonucu. "bitti": hedefleri anlatılmış sayılır. Sürüyorsa iz kalır. Başka her sonuçta
+    (iptal, durduruldu, hata, bilinmiyor) iz silinir, hedef anlatılmış SAYILMAZ."""
+    durum = r.get("durum") if isinstance(r, dict) else None
+    if no is None or durum in ANLATIM_SURUYOR:
+        return
+    iz = OTURUM.anlatim_al(int(no))
+    if iz and durum == "bitti":
+        ders, hedefler = iz
+        try:
+            kimlik = ogrenci_kimligi(OTURUM.ogrenci) if OTURUM.ogrenci else None
+        except Exception:
+            kimlik = None  # öğrenci belirsiz: yalnız bu çalıştırma için bellekte tutulur
+        OTURUM.anlatildi(kimlik, ders, hedefler)
 
 
 def _hedefler(deger):
@@ -802,18 +830,18 @@ def _hedefler(deger):
 def once_anlat_denetle(a):
     """soru_sor gönderilmeden önce. Engel varsa sonuç sözlüğü, yoksa None döner. Emin olunamazsa engellemez."""
     hedefler = _hedefler(a.get("hedef"))
-    ders = a.get("ders") or OTURUM["ders"]
-    if not hedefler or not ders or not OTURUM["ogrenci"]:
+    ders = a.get("ders") or OTURUM.ders
+    if not hedefler or not ders or not OTURUM.ogrenci:
         return None
     if re.match(r"\s*(ön|son)\s*test", str(a.get("etiket") or ""), re.I):
         return None
     try:
-        k = kayit_yukle(OTURUM["ogrenci"], ders)
+        k = kayit_yukle(OTURUM.ogrenci, ders)
     except Exception:
         return None
     if k.get("mod", "once_anlat") != "once_anlat":
         return None
-    anlatilan = OTURUM["anlatilan"].get(ders, set())
+    anlatilan = OTURUM.anlatilanlar(k.get("_kimlik"), ders)
     eksik = []
     for h in hedefler:
         onceki = (k.get("hedefler") or {}).get(h) or {}
@@ -2160,10 +2188,7 @@ def ar_tahta(a):
         komut["ders"] = a["ders"]
     uyari = cizim_uyarilari(adimlar)
     r = gonder(komut, a.get("bekle", True) is not False)
-    hedefler = _hedefler(a.get("hedef"))
-    if hedefler and isinstance(r, dict) and r.get("durum") not in ("hata", "bağlı değil", "kullanici_konustu") \
-            and not r.get("gonderilmedi"):
-        OTURUM["anlatilan"].setdefault(a.get("ders") or OTURUM["ders"], set()).update(hedefler)
+    _anlatim_izle(r, a.get("ders") or OTURUM.ders, _hedefler(a.get("hedef")))
     if uyari and isinstance(r, dict):
         r["cizim_uyarilari"] = uyari[:12]
         r["cizim_notu"] = "Bu şekiller istediğin gibi çizilmemiş olabilir; tahta_durumu(goruntu: true) ile bak."
@@ -2206,7 +2231,9 @@ def ar_tahta_durumu(a):
                             {"type": "text", "text": json.dumps(bilgi, ensure_ascii=False)}]}
     if a.get("no"):
         try:
-            return metin(_suruyor_notu(uzun_bekle(int(a["no"]))))
+            r = _suruyor_notu(uzun_bekle(int(a["no"])))
+            _anlatim_sonucu(int(a["no"]), r)  # beklenen bir anlatımsa ve bittiyse hedefi anlatılmış sayılır
+            return metin(r)
         except urllib.error.URLError:
             return metin({"durum": "bağlı değil"})
     try:
@@ -2297,6 +2324,8 @@ def ar_anlatima_devam(a):
     birak = a.get("birak") is True
     r = gonder({"tur": "devam", "birak": birak}, bekle=True)
     no = r.get("anlatim_no")
+    if birak:
+        OTURUM.bekleyenleri_birak()  # bırakılan anlatımın hedefi anlatılmış sayılmaz
     if birak or r.get("durum") not in ("devam_ediyor", "zaten_suruyor") or not no:
         return metin(r)
     # Anlatım sürüyor: bitişini tahta aracındaki gibi bekle (kullanıcı yine konuşursa hemen döner).
@@ -2304,6 +2333,7 @@ def ar_anlatima_devam(a):
         s = _suruyor_notu(uzun_bekle(int(no)))
     except urllib.error.URLError:
         return metin(r)
+    _anlatim_sonucu(int(no), s)  # araya girilen anlatım devamla bittiyse hedefi anlatılmış sayılır
     s["devam"] = r.get("durum")
     return metin(s)
 
@@ -2354,6 +2384,7 @@ def ar_dinle(a):
 
 
 def ar_durdur(_):
+    OTURUM.bekleyenleri_birak()  # durdurulan anlatımın hedefi anlatılmış sayılmaz
     return metin(gonder({"tur": "dur"}, bekle=True))
 
 

@@ -40,8 +40,23 @@ class OnceAnlat(unittest.TestCase):
         self.m.bilgi_bankasi.dizinle = lambda *a, **k: None
         self.m.ders_sonu.depo = self.m.depo
         self.eski_ortam = os.environ.pop("KLINIK_KOC_KAYIT", None)
+        self.m.OTURUM.kok = os.path.join(self.gecici.name, "oturum")  # her test kendi oturum klasöründe
         self.gonderilen = []
-        self.m.gonder = lambda komut, bekle=True: (self.gonderilen.append(komut) or {"durum": "bitti", "no": len(self.gonderilen)})
+        self.tahta_sonucu = {"durum": "bitti"}   # tahta/soru komutunun ilk sonucu
+        self.bekleme_sonucu = {"durum": "bitti"}  # bekle(no), tahta_durumu(no), anlatima_devam'ın gördüğü sonuç
+        self.m.gonder = self.sahte_gonder
+        self.m.uzun_bekle = lambda no=None, ilk=None: dict(self.bekleme_sonucu, no=no)
+
+    def sahte_gonder(self, komut, bekle=True):
+        self.gonderilen.append(komut)
+        if komut["tur"] == "devam":
+            if komut.get("birak"):
+                return {"durum": "birakildi"}
+            return {"durum": "devam_ediyor", "anlatim_no": self.son_anlatim_no}
+        if komut["tur"] == "adimlar":
+            self.son_anlatim_no = len(self.gonderilen)
+            return dict(self.tahta_sonucu, no=len(self.gonderilen))
+        return {"durum": "bitti", "no": len(self.gonderilen)}
 
     def tearDown(self):
         self.m.bilgi_bankasi.dizinle, self.m.ders_sonu.depo = self._eski
@@ -82,6 +97,100 @@ class OnceAnlat(unittest.TestCase):
         self.assertNotEqual(self.soru(hedef="H1.a", etiket="Ön test · 1/12").get("durum"), "gonderilmedi")
         self.arac("kayit_yaz", ogrenci="Buse", ders=DERS, mod="once_yanitla")
         self.assertNotEqual(self.soru(hedef="H1.a").get("durum"), "gonderilmedi")
+
+    # ---- B3 (Fable incelemesi): denetimin üç açığı ----
+    def anlat(self, hedef="H1.a", **sonuc):
+        self.tahta_sonucu = sonuc or {"durum": "bitti"}
+        return self.arac("tahta", adimlar=[{"komutlar": [{"type": "title", "text": hedef}], "anlat": "Anlatım."}],
+                         hedef=hedef, ders=DERS)
+
+    def engellendi(self, hedef="H1.a"):
+        return self.soru(hedef=hedef).get("durum") == "gonderilmedi"
+
+    def test_egitmen_hazirla_oturumu_acar(self):
+        # Açık 1: denetim ilk kayit_oku / kayit_yaz'a kadar sessizce devre dışıydı.
+        r = self.arac("egitmen_hazirla", ders=DERS, ogrenci="Buse", ayirt="123")
+        self.assertTrue(r["ogrenci"]["kimlik"])
+        self.assertTrue(self.engellendi(), "egitmen_hazirla'dan sonraki ilk soru da denetlenir")
+        self.anlat()
+        self.assertFalse(self.engellendi())
+
+    def test_bitmemis_anlatim_anlatilmis_sayilmaz(self):
+        # Açık 2: "sürüyor", "iptal", "durduruldu", "duraklatildi" sonuçlarında da hedef işaretleniyordu.
+        self.arac("kayit_oku", ogrenci="Buse", ders=DERS)
+        for sonuc in ({"durum": "sürüyor"}, {"durum": "duraklatildi"}, {"durum": "iptal"}, {"durum": "durduruldu"},
+                      {"durum": "hata", "hata": "x"}, {"durum": "iptal_edildi"}, {"durum": "kullanici_konustu"},
+                      {"durum": "kullanici_konustu", "gonderilmedi": True}, {"durum": "bağlı değil"}):
+            self.anlat(**sonuc)
+            self.assertTrue(self.engellendi(), "anlatılmış sayılmamalı: %s" % sonuc)
+
+    def test_suren_anlatim_bitisi_gorulunce_isaretlenir(self):
+        for arac in ("bekle", "tahta_durumu"):
+            with self.subTest(arac=arac):
+                self.m.OTURUM = self.m.oturum_.Oturum(os.path.join(self.gecici.name, "oturum-" + arac))
+                self.arac("kayit_oku", ogrenci="Buse", ders=DERS)
+                no = self.anlat(durum="sürüyor")["no"]
+                self.bekleme_sonucu = {"durum": "sürüyor"}
+                self.arac(arac, no=no)
+                self.assertTrue(self.engellendi(), "hâlâ sürüyor")
+                self.bekleme_sonucu = {"durum": "bitti"}
+                self.arac(arac, no=no)
+                self.assertFalse(self.engellendi(), "bitişi görülen anlatımın hedefi anlatılmıştır")
+
+    def test_suren_anlatim_iptalle_biterse_isaretlenmez(self):
+        self.arac("kayit_oku", ogrenci="Buse", ders=DERS)
+        no = self.anlat(durum="sürüyor")["no"]
+        self.bekleme_sonucu = {"durum": "durduruldu"}
+        self.arac("bekle", no=no)
+        self.bekleme_sonucu = {"durum": "bitti"}  # aynı numara sonradan "bitti" görünse de iz silinmiştir
+        self.arac("bekle", no=no)
+        self.assertTrue(self.engellendi())
+
+    def test_araya_girilen_anlatim_devamla_bitince_isaretlenir(self):
+        # Açık 3: öğrenci araya girince hedef hiç işaretlenmiyor, ardından gelen soru haksız yere duruyordu.
+        self.arac("kayit_oku", ogrenci="Buse", ders=DERS)
+        self.anlat(durum="kullanici_konustu", duraklatildi=True)
+        self.assertTrue(self.engellendi(), "anlatım yarıda")
+        r = self.arac("anlatima_devam")
+        self.assertEqual((r["durum"], r["devam"]), ("bitti", "devam_ediyor"))
+        self.assertFalse(self.engellendi(), "devamla biten anlatımın hedefi anlatılmıştır")
+
+    def test_birakilan_ve_durdurulan_anlatim_isaretlenmez(self):
+        self.arac("kayit_oku", ogrenci="Buse", ders=DERS)
+        no = self.anlat(durum="kullanici_konustu")["no"]
+        self.arac("anlatima_devam", birak=True)
+        self.arac("bekle", no=no)
+        self.assertTrue(self.engellendi(), "bırakılan anlatım")
+        no = self.anlat(durum="sürüyor")["no"]
+        self.arac("durdur")
+        self.arac("bekle", no=no)
+        self.assertTrue(self.engellendi(), "durdurulan anlatım")
+
+    def test_oturum_diskte_durur_ve_suresi_dolunca_biter(self):
+        r = self.arac("egitmen_hazirla", ders=DERS, ogrenci="Buse", ayirt="123")
+        kimlik = r["ogrenci"]["kimlik"]
+        self.anlat()
+        yol = os.path.join(self.gecici.name, "oturum", kimlik, DERS + ".json")
+        with open(yol, encoding="utf-8") as f:
+            d = json.load(f)
+        self.assertEqual((d["ogrenci"], d["ders"], d["anlatilan"]), (kimlik, DERS, ["H1.a"]))
+        self.assertNotIn(os.path.join(self.gecici.name, "kayitlar"), yol, "oturum dosyası kayıt klasörüne girmez")
+        # Claude yeniden açıldı: araç süreci baştan başlar, oturum diskten sürer.
+        self.m.OTURUM = self.m.oturum_.Oturum(os.path.join(self.gecici.name, "oturum"))
+        self.arac("egitmen_hazirla", ders=DERS, ogrenci_kimligi=kimlik, yalniz_ogrenci=True)
+        self.assertFalse(self.engellendi("H1.a"))
+        self.assertTrue(self.engellendi("H1.b"))
+        # Başka öğrenci aynı dersi açarsa onun oturumu boştur.
+        self.m.OTURUM = self.m.oturum_.Oturum(os.path.join(self.gecici.name, "oturum"))
+        self.arac("egitmen_hazirla", ders=DERS, ogrenci="Ada", ayirt="456")
+        self.assertTrue(self.engellendi("H1.a"))
+        # Süresi dolan oturum yeniden başlar.
+        d["son_etkinlik_t"] -= self.m.oturum_.OMUR_SN + 60
+        with open(yol, "w", encoding="utf-8") as f:
+            json.dump(d, f)
+        self.m.OTURUM = self.m.oturum_.Oturum(os.path.join(self.gecici.name, "oturum"))
+        self.arac("egitmen_hazirla", ders=DERS, ogrenci_kimligi=kimlik, yalniz_ogrenci=True)
+        self.assertTrue(self.engellendi("H1.a"))
 
     def test_hedef_verilmezse_engellemez(self):
         self.arac("kayit_oku", ogrenci="Buse", ders=DERS)
