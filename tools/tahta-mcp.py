@@ -683,6 +683,11 @@ def ogrenci_sec(a):
                              "yeni_ogrenci=true ile çağır; yeni ve ayrı bir kayıt açılır."}
 
 
+BOLUM_PLANI_NOTU = ("Bu dersin bölümleri. Tahtada bölüm sayacı (ör. '2 / 6 · başlık') görünsün istersen ilk tahta "
+                    "çağrısına {type:'plan', bolumler:[...]} komutunu bu listeyle ekle; sonra her tahta çağrısına "
+                    "anlattığın bölümü bolum ile ver.")
+
+
 def ar_egitmen_hazirla(a):
     ders = a.get("ders")
     OTURUM.vaka_dersleri.discard(ders)  # yeni ders hazırlığı: vaka muafiyeti biter
@@ -716,6 +721,10 @@ def ar_egitmen_hazirla(a):
                     "vakalar": [os.path.splitext(os.path.basename(y))[0]
                                 for y in sorted(glob.glob(ders_yolu(ders, "vakalar", "*.json")))]},
            "bloom_sirasi": BLOOM}
+    plan = dersin_modeli(ders).bolum_plani()
+    if plan:
+        # Dersin bölüm planı (4.1.3). Tahtaya kendiliğinden gönderilmez; eğitmen plan komutuyla gönderirse sayaç görünür.
+        out["ders"]["bolum_plani"] = {"bolumler": plan["bolumler"], "not": BOLUM_PLANI_NOTU}
     ilgili = dersle_ilgili_sablonlar(ders, eg, d)
     if ilgili:
         out["sablonlar"] = {"bu_dersle_ilgili": [sablon_ozeti(x) for x in ilgili],
@@ -2339,6 +2348,14 @@ def ar_tahta(a):
         komut["ders"] = a["ders"]
     uyari = cizim_uyarilari(adimlar)
     komut_uyari = komut_denetle.komut_uyarilari(adimlar)  # yalnız uyarır; komut olduğu gibi gider
+    # Bölüm planı (4.1.3): bu anlatım planın hangi bölümü? Tahta, anlatım oynamaya başlayınca sayacı ilerletir.
+    bolum = a.get("bolum")
+    if bolum is not None:
+        if komut_denetle.bolum_gosterimi_mi(bolum):
+            komut["bolum"] = bolum.strip() if isinstance(bolum, str) else bolum
+        else:
+            komut_uyari = komut_uyari + ["bolum %r anlaşılmadı (tam sayı: 1'den başlayan sıra; yazı: bölümün id'si); "
+                                         "bölüm sayacı değişmedi" % (bolum,)]
     r = gonder(komut, a.get("bekle", True) is not False)
     _anlatim_izle(r, a.get("ders") or OTURUM.ders, _hedefler(a.get("hedef")))
     if uyari and isinstance(r, dict):

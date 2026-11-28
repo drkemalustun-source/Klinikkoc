@@ -370,6 +370,13 @@
 
     cmd_clear() { this.clear(); }
 
+    // Bölüm planı (4.1.3): tahtaya bir şey çizmez. Canlı tahta (js/canli.js) onPlan ile dinler ve bölüm sayacını
+    // kurar; oynatıcıda dinleyen yoktur, komut yok sayılır.
+    cmd_plan(c) {
+      if (typeof this.onPlan === 'function') this.onPlan({ bolumler: c.bolumler, aktif: c.aktif });
+      return null;
+    }
+
     cmd_title(c) {
       this.header.replaceChildren();
       const h = rich(el('h2'), c.text);

@@ -126,6 +126,56 @@ def _komut_denetle(c, yer):
     if eksik:
         out.append("%s: %s için eksik alan %s" % (yer, tur, ", ".join(eksik)))
     out += _alan_uyarilari(c, alanlar, yer, tur)
+    if tur == "plan":
+        out += _plan_uyarilari(c, yer)
+    return out
+
+
+def bolum_gosterimi_mi(v):
+    """Bölüm gösteren değer (plan.aktif, tahta aracının bolum alanı): tam sayı = 1'den başlayan sıra, yazı = id."""
+    if isinstance(v, bool):
+        return False
+    return (isinstance(v, int) and v >= 1) or (isinstance(v, str) and bool(v.strip()))
+
+
+def plan_bolumu_bul(bolumler, bolum):
+    """Bölümün 0'dan başlayan sırası; yoksa -1 (js/bolum-plani.js'teki 'bul' ile aynı kural)."""
+    liste = [b for b in bolumler if isinstance(b, (dict, str))] if isinstance(bolumler, list) else []
+    if isinstance(bolum, bool) or bolum is None:
+        return -1
+    if isinstance(bolum, int):
+        return bolum - 1 if 1 <= bolum <= len(liste) else -1
+    ad = str(bolum).strip()
+    idler = [str(b.get("id")).strip() if isinstance(b, dict) and b.get("id") is not None else None for b in liste]
+    for esit in (lambda a, b: a == b, lambda a, b: a.lower() == b.lower()):
+        for i, kimlik in enumerate(idler):
+            if kimlik and esit(kimlik, ad):
+                return i
+    return plan_bolumu_bul(liste, int(ad)) if ad.isdigit() else -1
+
+
+def _plan_uyarilari(c, yer):
+    """plan komutunun bölümleri: başlıksız bölüm, yinelenen id, planda olmayan aktif."""
+    out = []
+    bolumler = c.get("bolumler")
+    if not isinstance(bolumler, list):
+        return out
+    gecerli, idler = [], []
+    for i, b in enumerate(bolumler, 1):
+        baslik = b.get("baslik") if isinstance(b, dict) else b
+        if not isinstance(baslik, (str, int, float)) or isinstance(baslik, bool) or not str(baslik).strip():
+            out.append("%s: plan için %d. bölümde baslik yok; bölüm plana alınmadı" % (yer, i))
+            continue
+        gecerli.append(b)
+        if isinstance(b, dict) and b.get("id") is not None:
+            kimlik = str(b["id"]).strip()
+            if kimlik in idler:
+                out.append("%s: plan için id %r iki bölümde kullanılmış; bolum ile gösterince ilki seçilir" % (yer, kimlik))
+            idler.append(kimlik)
+    aktif = c.get("aktif")
+    if aktif is not None and gecerli and plan_bolumu_bul(gecerli, aktif) < 0:
+        out.append("%s: plan için aktif %r planda yok (tam sayı: 1'den başlayan sıra; yazı: bölümün id'si); "
+                   "etkin bölüm seçilmedi" % (yer, aktif))
     return out
 
 

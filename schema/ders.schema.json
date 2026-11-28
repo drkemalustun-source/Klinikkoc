@@ -353,7 +353,8 @@
             "tree",
             "video",
             "video_kontrol",
-            "kaynak"
+            "kaynak",
+            "plan"
           ]
         },
         "cue": {
@@ -563,6 +564,20 @@
           "then": {
             "required": [
               "nodes"
+            ]
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "type": {
+                "const": "plan"
+              }
+            }
+          },
+          "then": {
+            "required": [
+              "bolumler"
             ]
           }
         }

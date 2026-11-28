@@ -169,10 +169,14 @@ KOMUT_SEMASI = {
                    "video_kontrol{eylem:oynat|duraklat|git, saniye?} tahtadaki videoyu yönetir. "
                    "KAYNAK: kaynak{text:'Su ve ark. 2010, s. 8', makale?:makaleler aracındaki id ya da kısa ad, sayfa:PDF sayfa "
                    "sırası} tahtaya dokunulabilir bir kaynak yazar; öğrenci dokununca o sayfa kendi PDF'inden büyük açılır. "
-                   "Sayfa numarası verdiğin her yerde bunu kullan (yalnız yazıyla 's. 336' deme).",
+                   "Sayfa numarası verdiğin her yerde bunu kullan (yalnız yazıyla 's. 336' deme)."
+                   " BÖLÜM PLANI: plan{bolumler:[{id?,baslik}],aktif?} tahtaya bir şey çizmez; üst çubukta bölüm sayacını "
+                   "('2 / 6 · başlık') ve Ders akışı panelinde bölüm listesini kurar. Planı bir kez gönder; sonra tahta "
+                   "çağrılarında anlattığın bölümü bolum ile ver. aktif ve bolum: tam sayı 1'den başlayan sıra, yazı bölümün "
+                   "id'si. Boş bolumler planı kaldırır.",
     "properties": {"type": {"type": "string", "enum": [
         "clear", "title", "bullets", "point", "text", "term", "image", "highlight", "unhighlight",
-        "zoom", "unzoom", "table", "flow", "compare", "draw", "tree", "video", "video_kontrol", "kaynak"]}},
+        "zoom", "unzoom", "table", "flow", "compare", "draw", "tree", "video", "video_kontrol", "kaynak", "plan"]}},
     "required": ["type"],
     "additionalProperties": True,
 }
@@ -183,7 +187,8 @@ ARACLAR = [
         "description": "Bir dersi öğretmeden önce ilk çağrılacak araç. Dersin eğitmenini (İnci: lisans, Mercan: uzmanlık), "
                        "öğretim kurallarını, hedefleri ve Bloom hedef düzeylerini, öğretmen notlarını, bilinen yanılgıları "
                        "ve ogrenci verilirse öğrencinin kaydını (tekrar zamanı gelen hedefler, mola noktası) döndürür. "
-                       "Dönen kurallara bütün oturum boyunca uy.",
+                       "Dönen kurallara bütün oturum boyunca uy."
+                       " Derste bölümler varsa ders.bolum_plani de döner.",
         "inputSchema": {"type": "object", "properties": {
             "ders": {"type": "string"},
             "ogrenci": {"type": "string", "description": "öğrencinin adı (ya da daha önce dönen kimliği). Kayıt yalnız "
@@ -732,7 +737,9 @@ ARACLAR = [
                     "anlat": {"type": "string", "description": "bu adımda sesli okunacak metin"}}}},
             "bekle": {"type": "boolean", "description": "anlatımın bitmesini bekle (varsayılan: evet)"},
             "hedef": {"type": "string", "description": "bu anlatımın ait olduğu ders hedefi, ör. 'H3' (birden çoksa "
-                      "virgülle). Ver: 'önce anlat' kipinde soru_sor bu hedefin anlatıldığını buradan bilir."}},
+                      "virgülle). Ver: 'önce anlat' kipinde soru_sor bu hedefin anlatıldığını buradan bilir."},
+            "bolum": {"type": ["string", "integer"], "description": "plan komutu gönderildiyse bu anlatımın bölümü: bölümün "
+                      "id'si ya da 1'den başlayan sırası. Anlatım başlayınca tahtadaki bölüm sayacı o bölüme geçer."}},
             "required": ["adimlar"]},
     },
     {
