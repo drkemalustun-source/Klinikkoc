@@ -47,6 +47,8 @@ EN_COK_KART = 10
 KART_GUN = {1: 3, 2: 7, 3: 21, 4: 60}  # kart kutusu → sonraki tekrara kadar gün
 ARSIV_SURUM = 1
 ARSIVE_GIRMEYEN = ("makale-metin", "audio", "videolar")  # bu bilgisayarda üretilen ya da büyük olanlar
+# Makaleden kesilen görseller de arşive girmez (ders paketindeki kuralın aynısı: telifli şekil zip'le dolaşmasın).
+# Geri yüklemede makaleler yeniden hazırlanırken öğrencinin PDF'inden yeniden çizilirler; PDF yoksa şekil eksik kalır.
 KART_DOSYASI = os.path.join("tekrar", "kartlar.json")  # alt klasörde: ders kaydı (*.json) sanılmasın
 
 
@@ -547,6 +549,22 @@ Arşivlenme tarihi: {tarih}
 """
 
 
+def _arsive_girecekler(klasor):
+    """Ders klasöründen arşive girecek dosyalar: [(tam yol, göreli yol)]. Bu bilgisayarda üretilen klasörler ve
+    makaleden kesilen görseller dışarıda kalır."""
+    makaleden = ders_paketi.makaleden_gorseller(klasor)
+    out = []
+    for kok, klasorler, dosyalar in os.walk(klasor):
+        if os.path.relpath(kok, klasor) == ".":
+            klasorler[:] = [x for x in klasorler if x not in ARSIVE_GIRMEYEN]
+        for ad in dosyalar:
+            tam = os.path.join(kok, ad)
+            rel = os.path.relpath(tam, klasor).replace(os.sep, "/")
+            if rel not in makaleden:
+                out.append((tam, rel))
+    return out
+
+
 def arsivle(ders, cikis=None):
     """Dersi arşive kaldırır. Sıra: raporlar → zip → zip denetimi → silme. Zip sağlam değilse hiçbir şey silinmez."""
     klasor = ders_klasoru(ders)
@@ -586,13 +604,8 @@ def arsivle(ders, cikis=None):
         with zipfile.ZipFile(gecici, "w", zipfile.ZIP_DEFLATED) as z:
             z.writestr("arsiv.json", json.dumps(manifest, ensure_ascii=False, indent=1))
             z.writestr("BENIOKU.txt", BENIOKU.format(baslik=baslik, makale_klasoru=makale_klasoru, tarih=manifest["tarih"]))
-            for kok, klasorler, dosyalar in os.walk(klasor):
-                rel = os.path.relpath(kok, klasor)
-                if rel == ".":
-                    klasorler[:] = [x for x in klasorler if x not in ARSIVE_GIRMEYEN]
-                for ad in dosyalar:
-                    tam = os.path.join(kok, ad)
-                    z.write(tam, "ders/%s/%s" % (ders, os.path.relpath(tam, klasor).replace(os.sep, "/")))
+            for tam, rel in _arsive_girecekler(klasor):
+                z.write(tam, "ders/%s/%s" % (ders, rel))
             kkok = veri_yeri.kayit_kok()
             for kimlik in ogrenciler:
                 z.write(os.path.join(kkok, kimlik, ders + ".json"), "kayitlar/%s/%s.json" % (kimlik, ders))
@@ -608,13 +621,9 @@ def arsivle(ders, cikis=None):
             if z.testzip() is not None:
                 raise RuntimeError("Arşiv zip'i bozuk çıktı; ders silinmedi.")
             adlar = set(z.namelist())
-            for kok, klasorler, dosyalar in os.walk(klasor):
-                if os.path.relpath(kok, klasor) == ".":
-                    klasorler[:] = [x for x in klasorler if x not in ARSIVE_GIRMEYEN]
-                for ad in dosyalar:
-                    rel = os.path.relpath(os.path.join(kok, ad), klasor).replace(os.sep, "/")
-                    if "ders/%s/%s" % (ders, rel) not in adlar:
-                        raise RuntimeError("Arşivde eksik dosya var (%s); ders silinmedi." % rel)
+            for _, rel in _arsive_girecekler(klasor):
+                if "ders/%s/%s" % (ders, rel) not in adlar:
+                    raise RuntimeError("Arşivde eksik dosya var (%s); ders silinmedi." % rel)
         os.replace(gecici, zip_yolu)
     except BaseException:
         if os.path.exists(gecici):
