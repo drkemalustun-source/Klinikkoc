@@ -46,6 +46,19 @@
     if (RENK_KALIBI.test(r.trim())) return { deger: r.trim() };
     return null;
   }
+  // Şablonu adından bulur: { tur: 'kavram' | 'anatomik', s }. Kavramsal şablonlar js/kavram.js'te, anatomik
+  // şablonlar js/anatomi*.js'te kayıtlıdır; hangisi olduğuna kayıt karar verir. Bilinmeyen ad: null.
+  function sablonBul(ad) {
+    if (typeof ad !== 'string' || !ad) return null;
+    const own = (o) => o && Object.prototype.hasOwnProperty.call(o, ad);
+    if (AT.kavram && own(AT.kavram.SABLONLAR)) return { tur: 'kavram', s: AT.kavram.SABLONLAR[ad] };
+    if (AT.anatomi && own(AT.anatomi.SABLONLAR)) return { tur: 'anatomik', s: AT.anatomi.SABLONLAR[ad] };
+    return null;
+  }
+  // Kullanıcı az hareket istiyor mu (işletim sistemi ayarı)?
+  function azHareket() {
+    try { return !!(window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches); } catch (e) { return false; }
+  }
   function oran(x, varsayilan) {
     const n = Number(x);
     return Number.isFinite(n) ? Math.min(Math.max(n, 0), 1) : varsayilan;
@@ -753,7 +766,11 @@
       defs.appendChild(marker);
       s.appendChild(defs);
       wrap.appendChild(s);
-      if (c.template && AT.anatomi) {
+      // Şablon tek bir aramayla bulunur: anatomik (sabit durumlar, js/anatomi*.js) ya da kavramsal (veriyle beslenen,
+      // js/kavram.js). Bilinmeyen ad bugünkü gibi anatomik yoldan geçer: hiçbir şey çizilmez, konsola uyarı düşer.
+      const sablon = sablonBul(c.template);
+      if (sablon && sablon.tur === 'kavram') this._kavramCiz(wrap, s, c, instant);
+      else if (c.template && AT.anatomi) {
         const key = [c.template, c.variant || '', c.probe ? 1 : 0].join('|');
         const prev = this.visual.querySelector('.board-draw');
         const sure = Math.min(Math.max(Number(c.gecis) || 0, 0), 10);
@@ -820,11 +837,44 @@
         this._anim = this._anim ? Promise.all([this._anim, a]) : a;
       }
       // E aşaması: şablonda dokunarak işaretleme ve etiket sürükleme (js/board-etkilesim.js).
-      if (c.template && (c.isaretle || c.etiket_surukle) && this._etkilesim) {
+      if (c.template && !(sablon && sablon.tur === 'kavram') && (c.isaretle || c.etiket_surukle) && this._etkilesim) {
         const bekle = this._anim || Promise.resolve();
         bekle.then(() => { if (wrap.isConnected) this._etkilesim(wrap, s, c); });
       }
       return wrap;
+    }
+
+    // Kavramsal şablon (4.1.3): şablon veriden serbest şekiller üretir (AT.kavram.kur), tahta onları kendi çizicisiyle
+    // çizer. Satırlar sırayla belirir (çerçeve, çalışmalar, en son özet elması ve alt yazı); toplam süre satır sayısı
+    // artsa da birkaç saniyeyi geçmez. Aynı veriyle yeniden gönderilen şablon yeniden canlanmaz; tahtada aynı şablonun
+    // başka verisi varsa yeni çizim bütün olarak solarak gelir. Az hareket isteyen kullanıcıda hepsi birden görünür.
+    // Üretilen şekiller wrap._liste'ye girmez: sonraki ekle:true komutu şablonun üstüne şekil ekler, şablona dokunmaz.
+    _kavramCiz(wrap, s, c, instant) {
+      const kur = AT.kavram.kur(c.template, c.veri);
+      const key = 'kavram|' + c.template + '|' + JSON.stringify(c.veri == null ? null : c.veri);
+      const prev = this.visual.querySelector('.board-draw');
+      const ayni = !!prev && prev.dataset.tpl === key;
+      const baskaVeri = !!prev && !ayni && prev.dataset.sablon === c.template && prev.classList.contains('kavramsal');
+      wrap.dataset.tpl = key;
+      wrap.dataset.sablon = c.template;
+      wrap.classList.add('kavramsal');
+      s.setAttribute('viewBox', kur.viewBox);
+      for (const u of kur.uyarilar || []) console.warn(c.template + ':', u.ileti);
+      const g = svg('g', { class: 'kv-sablon' });
+      s.appendChild(g);
+      const hemen = instant || ayni || azHareket();
+      if (!hemen && baskaVeri) g.classList.add('fade-in');
+      const sirali = !hemen && !baskaVeri;
+      const satirSayisi = kur.gruplar.length;
+      const aralik = Math.min(0.45, 4.5 / Math.max(satirSayisi, 1));
+      kur.gruplar.forEach((grup, i) => {
+        for (const sh of grup.shapes) {
+          const node = this._shape(sh);
+          if (!node) continue;
+          g.appendChild(node);
+          if (sirali) this._belir(node, sh, i * aralik + (sh.kind === 'text' ? 0 : 0.1));
+        }
+      });
     }
 
     // Artımlı çizim: tahtadaki çizimin svg'sine dokunmadan yalnız değişeni işler. Şablon, başlık, viewBox ve süren
@@ -1155,6 +1205,7 @@
   }
 
   Board.renkCoz = renkCoz; // testler ve belge için
+  Board.sablonBul = sablonBul;
   Board.sekilBirlestir = sekilBirlestir;
   Board.satirlaraBol = satirlaraBol;
   Board.kutuOlculeri = kutuOlculeri;
