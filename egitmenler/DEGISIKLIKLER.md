@@ -36,6 +36,10 @@ Aynı gün alınan, metne girmeyen kararlar: "önce anlat" denetimi vaka karar s
 
 Bu değişiklikle kural izleri: `inci` 08e0df5b42, `mercan` b8b87e7892 (`nilgun` 886bf71904, değişmedi).
 
+### 2026-11-29 — 6a, 6b, 6c hatırlatmaları programa girdi (Aşama 6)
+
+Onaylı üç cümle eğitmen dosyalarına değil, programın kural tablosuna (`tools/kurallar.py`, `tools/tahta-mcp.py`) kelimesi kelimesine girdi; araç sonucunda `hatirlatma` alanıyla eğitmene verilir. Yer tutucular: 6b'de "Bu sayfada" ya da "Bu hedefte" ve şekil numarası; numaranın iyelik eki okunuşa göre yazılır (Şekil 1'i, Şekil 2'si, Şekil 6'sı). Her kural `ayarlar.json`'da `kural_bitis_onerisi`, `kural_makale_sekli`, `kural_kayit` (ve `kural_once_anlat`) ile tek tek kapatılabilir. Genel talimata (TALIMAT) `hatirlatma` alanını anlatan tek cümle eklendi. Eğitmen metinleri ve kural izleri bu adımda değişmedi.
+
 ## 4.1.2 (yayımlandı: 27 Kasım 2026)
 
 Yayımdaki kural izleri: `inci` 73aa226834, `mercan` e01a157225, `nilgun` 698004732a.
