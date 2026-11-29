@@ -1038,7 +1038,28 @@ def kayit_kurali(arac, a, sonuc):
     return KAYIT_HATIRLATMASI
 
 
-SEKIL_HATIRLATMASI = "Bu %s makalenin Şekil %s'si var (görsel: %s). Bu bölümü anlatırken göster."  # yer, N, görsel adı
+SEKIL_HATIRLATMASI = "Bu %s makalenin Şekil %s var (görsel: %s). Bu bölümü anlatırken göster."  # yer, N + iyelik eki, görsel adı
+
+
+def _sekil_no_ekli(no):
+    """Onaylı cümledeki "Şekil N'si": sayının okunuşuna uyan iyelik eki (1'i, 2'si, 3'ü, 6'sı, 9'u, 10'u, 40'ı...).
+    Ek, sayının son sözcüğünün okunuşuna göre seçilir: bir, iki, üç, dört, beş, altı, yedi, sekiz, dokuz; sıfırla
+    bitenlerde onlar basamağı (on, yirmi, otuz, kırk, elli, altmış, yetmiş, seksen, doksan), yüzler (yüz), binler (bin)."""
+    s = str(no)
+    if not s.isdigit():
+        return s + "'si"
+    n = int(s)
+    birler = {1: "i", 2: "si", 3: "ü", 4: "ü", 5: "i", 6: "sı", 7: "si", 8: "i", 9: "u"}
+    onlar = {1: "u", 2: "si", 3: "u", 4: "ı", 5: "si", 6: "ı", 7: "i", 8: "i", 9: "ı"}
+    if n % 10:
+        ek = birler[n % 10]
+    elif n % 100:
+        ek = onlar[(n // 10) % 10]
+    elif n % 1000:
+        ek = "ü"      # yüz
+    else:
+        ek = "i" if n else "ı"   # bin; sıfır
+    return "%s'%s" % (s, ek)
 SEKIL_NO = re.compile(r"(?<![a-zçğıöşü])(?:şekil|sekil|figure|figür|figur|fig\.?)\s*[-_ ]?\s*(\d+[a-z]?)\b", re.I)
 
 
@@ -1114,7 +1135,7 @@ def makale_sekli_kurali(arac, a, sonuc):
     if not yeni:
         return None
     OTURUM.hatirlatildi(kimlik, ders, yeni)
-    return [SEKIL_HATIRLATMASI % (yer, sekiller[ad]["no"], ad) for ad in yeni]
+    return [SEKIL_HATIRLATMASI % (yer, _sekil_no_ekli(sekiller[ad]["no"]), ad) for ad in yeni]
 
 
 KURALLAR = kurallar_.Tablo([
