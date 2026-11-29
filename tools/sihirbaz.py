@@ -1334,13 +1334,12 @@ def _gorsel_tanimi(g):
 
 def ders_gorselleri(t, kademeler):
     """Üretilen ders.json'ın görsel listesi. Makale şekillerinin yalnız yeri girer (dosyası pakete girmez). İçe alınmış
-    dersin elle eklenmiş görselleri açık pakete girmez (elle eklenen hiçbir şey açık pakete girmez)."""
+    dersin görsel listesi (elle yazılmış tanımlar: alt yazı, açıklama, emeği geçen...) açık pakete girmez (elle eklenen
+    hiçbir şey açık pakete girmez); açık pakete yalnız sihirbazda tanımlı makale şekilleri girer."""
     acik_mi = kademeler == ("acik",)
     out = {}
-    for k, v in ((t.get("ders_iskeleti") or {}).get("assets") or {}).items():
+    for k, v in ((t.get("ders_iskeleti") or {}).get("assets") or {}).items() if not acik_mi else ():
         if not isinstance(v, dict):
-            continue
-        if acik_mi and not (v.get("makaleden") or re.match(r"https?:", str(v.get("src") or ""))):
             continue
         out[k] = copy.deepcopy(v)
     kids = {k["id"] for k in t.get("kaynaklar", [])}
@@ -1352,12 +1351,16 @@ def ders_gorselleri(t, kademeler):
 
 def ders_json_uret(t, kademeler, ders_adi):
     """Onaylı bölümlerden ders.json (schema/ders.schema.json). Bu kademelerde onaylı bölüm yoksa None: ders.json
-    yazılmaz. İçe alınmış ders varsa iskeleti (hedefler, dilimler, ses bildirimi...) aynen korunur."""
+    yazılmaz. İçe alınmış ders varsa iskeleti (hedefler, dilimler, ses bildirimi...) fakülte paketinde ve bu
+    bilgisayardaki derste aynen korunur. AÇIK pakete iskelet hiç girmez (elle yazılmış ders.json'dan gelen künye,
+    hedef, yanılgı, yazar, dilim, ses bildirimi... yalnız fakülte paketine girer; 4.1.2'deki kural): açık paketin
+    ders.json'ı yalnız sihirbazın kendi alanlarından (başlık, düzey, süre, hedefler) ve kademesi "Herkese açık" olan
+    onaylı bölümlerden kurulur."""
     bolumler = [b for b in t.get("bolumler", []) if bolum_onayli(b) and b.get("kademe", "fakulte") in kademeler]
     if not bolumler:
         return None
     acik_mi = kademeler == ("acik",)
-    d = copy.deepcopy(t.get("ders_iskeleti") or {})
+    d = {} if acik_mi else copy.deepcopy(t.get("ders_iskeleti") or {})
     if not d:
         notlu = any(not_girer(n, kademeler) for n in t.get("notlar", []))
         d = {"schemaVersion": 1, "title": t.get("baslik") or ders_adi, "language": "tr-TR",
@@ -1371,8 +1374,6 @@ def ders_json_uret(t, kademeler, ders_adi):
         if isinstance(t.get("sure_dk"), int):
             d["estimatedMinutes"] = t["sure_dk"]
         d["distribution"] = "open" if acik_mi else "faculty"
-    elif acik_mi:
-        d["distribution"] = "open"
     d["id"] = ders_adi
     gorseller = ders_gorselleri(t, kademeler)
     if gorseller:
@@ -1581,6 +1582,17 @@ def denetle(ders):
                            "için Claude'a 'makalenin şeklini derse ekle' deyin) ya da o adımı bölümden çıkarın."
                            % (ad, ", ".join(tanimsiz)))
         elif b.get("kademe") == "acik":
+            if t.get("ders_iskeleti"):
+                # Açık paketin hedefleri sihirbazın hedefleridir; içe alınmış dersin hedef listesi oraya girmez.
+                bagli = list(b.get("hedefler") or []) + [a["question"].get("goal") for a in b.get("adimlar") or []
+                                                         if isinstance(a.get("question"), dict)]
+                var = {h.get("id") for h in t.get("hedefler", [])}
+                yok = list(dict.fromkeys(str(g) for g in bagli if g and g not in var))
+                if yok:
+                    hatalar.append("%s herkese açık işaretli ama taslağa alınmış dersin şu hedeflerine bağlı: %s. Elle yazılmış "
+                                   "dersin hedefleri ve öteki üst bilgisi (künye, yanılgılar, yazarlar...) yalnız fakülte paketine "
+                                   "girer; açık pakete sihirbazdaki hedefler girer. Bölümü 'Yalnız fakülte' yapın."
+                                   % (ad, ", ".join(yok)))
             acikta_yok = [g for g in gosterilen if g not in ders_gorselleri(t, ("acik",))]
             if acikta_yok:
                 hatalar.append("%s herkese açık işaretli ama şu görseller açık pakete girmiyor: %s (elle eklenen görsel "

@@ -997,6 +997,79 @@ class PaketteBolumler(Temel):
         self.assertEqual(dj["sections"][0], asil["sections"][0], "dokunulmayan bölüm aynen kalır")
         self.assertEqual((dj["title"], dj["sessions"], sema_hatalari(dj)), ("Elle yazılmış başlık", asil["sessions"], []))
 
+    def test_ice_alinan_dersin_ust_bilgisi_acik_pakete_girmez(self):
+        # İnceleme Ö2 (iskelet.py): elle yazılmış ders.json taslağa alınır, yeni bir bölüm "Herkese açık" onaylanır.
+        d = self.taslak()
+        sh.paketle(d, cikis=self.cikis)
+        os.makedirs(self.kurulu(d, "assets"), exist_ok=True)
+        with open(self.kurulu(d, "assets", "hasta-foto.jpg"), "wb") as f:
+            f.write(b"JPGHASTAPIKSEL")
+        elle = {"schemaVersion": 1, "id": "ozel-akut", "title": "GIZLIBASLIK elle ders", "subtitle": "GIZLIALTBASLIK",
+                "language": "tr-TR", "authors": ["GIZLIYAZAR"],
+                "source": {"label": "GIZLIKAYNAK hocanın fakülte içi ders notu", "citation": "GIZLIKUNYE"},
+                "goals": [{"id": "G", "title": "GIZLIHEDEF fakülte içi hedef", "subgoals": [{"id": "H1", "text": "GIZLIALTHEDEF"}]}],
+                "sessions": [{"id": "S1", "title": "GIZLIDILIM", "sections": ["s1"]}],
+                "audio": {"manifest": "GIZLISES/manifest.json"}, "knowledge": {"index": "GIZLIBILGI/index.json"},
+                "misconceptions": [{"id": "Y1", "goal": "H1", "text": "GIZLIYANILGI"}],
+                "assets": {"foto": {"src": "assets/hasta-foto.jpg", "alt": "GIZLIFOTO hasta fotoğrafı"}},
+                "sections": [{"id": "s1", "title": "Bölüm", "steps": [{"id": "x1", "say": "Kendi sözlerimle anlatım."}]}]}
+        with open(self.kurulu(d, "ders.json"), "w", encoding="utf-8") as f:
+            json.dump(elle, f, ensure_ascii=False)
+        sh.ders_json_ice_al(d)
+        self.bolum(d, "Açık bölüm", [{"id": "a1", "say": "Herkese açık anlatım."}], kademe="acik")
+        self.assertEqual(sh.denetle(d)["hatalar"], [])
+        sh.paketle(d, cikis=self.cikis)
+        p = self.paket_dosyalari()
+        gizli = ("GIZLIBASLIK", "GIZLIALTBASLIK", "GIZLIYAZAR", "GIZLIKAYNAK", "GIZLIKUNYE", "GIZLIHEDEF", "GIZLIALTHEDEF",
+                 "GIZLIDILIM", "GIZLISES", "GIZLIBILGI", "GIZLIYANILGI", "GIZLIFOTO", "JPGHASTAPIKSEL")
+        for iz in gizli:
+            self.assertEqual([n for n, v in p["acik"].items() if iz.encode() in v], [], iz + " açık pakete girdi")
+            self.assertTrue([n for n, v in p["fakulte"].items() if iz.encode() in v], iz + " fakülte paketinde kalmalı")
+        # Açık paketin ders.json'ı yalnız sihirbazın alanlarından ve açık bölümden kurulur.
+        dj = json.loads(p["acik"]["akut/ders.json"])
+        self.assertEqual(sema_hatalari(dj), [])
+        self.assertEqual(dj, {"schemaVersion": 1, "id": "akut", "title": "Akut lezyonlar", "language": "tr-TR",
+                              "source": {"label": "Makale"}, "level": "Lisans", "estimatedMinutes": 20, "distribution": "open",
+                              "assets": {"sekil1": {"src": "gorseller/sekil1.png", "caption": "Şekil 1. Kritik kontur",
+                                                    "alt": "Kritik kontur",
+                                                    "makaleden": {"kaynak": "K1", "sayfa": 3, "bolge": [0.1, 0.1, 0.9, 0.5]}}},
+                              "goals": [{"id": "G", "title": "Akut lezyonlar",
+                                         "subgoals": [{"id": "H1", "text": "NG'yi ayırt eder", "bloom": "cozumle"}]}],
+                              "sections": [{"id": "B2", "title": "Açık bölüm", "goals": ["H1"],
+                                            "steps": [{"id": "B2-a1", "say": "Herkese açık anlatım."}]}]})
+        self.assertEqual(json.loads(p["acik"]["akut/ders.js"].decode("utf-8").split("AT.registerLesson(", 1)[1].rsplit(");", 1)[0]), dj)
+        # Fakülte paketi ve bu bilgisayardaki ders: iskelet aynen, iki bölümle.
+        fj = json.loads(p["fakulte"]["ozel-akut/ders.json"])
+        self.assertEqual({k: v for k, v in fj.items() if k not in ("sections", "assets")},
+                         {k: v for k, v in elle.items() if k not in ("sections", "assets")})
+        self.assertEqual(fj["assets"]["foto"], elle["assets"]["foto"])
+        self.assertEqual([x["id"] for x in fj["sections"]], ["s1", "B2"])
+        self.assertEqual(self.oku(self.kurulu(d, "ders.json")), fj)
+
+    def test_ice_alinan_bolum_acik_yapilinca_kendi_kademesiyle_gider(self):
+        d, asil = self.elle_yazilmis_ders()
+        sh.ders_json_ice_al(d)
+        # Hedefsiz ve elle görselsiz bölümü öğretmen sihirbazda tek tek "Herkese açık" yapabilir.
+        sh.bolum_guncelle(d, "ozet", {"kademe": "acik"})
+        self.assertEqual(sh.denetle(d)["hatalar"], [])
+        sh.paketle(d, cikis=self.cikis)
+        dj = json.loads(self.paket_dosyalari()["acik"]["akut/ders.json"])
+        self.assertEqual(sema_hatalari(dj), [])
+        self.assertEqual((dj["title"], dj["sections"]), ("Akut lezyonlar", [asil["sections"][1]]))
+        for alan in ("subtitle", "audio", "sessions", "misconceptions"):
+            self.assertNotIn(alan, dj)
+        self.assertEqual(dj["assets"]["sekil1"]["caption"], "Şekil 1. Kritik kontur", "sihirbazdaki tanım; elle yazılmış tanım değil")
+        self.assertNotIn("elle", dj["assets"])
+        self.assertEqual(dj["goals"][0]["subgoals"], [{"id": "H1", "text": "NG'yi ayırt eder", "bloom": "cozumle"}])
+        # İçe alınmış dersin hedefine bağlı bölüm açık yapılamaz: o hedef açık pakette yoktur.
+        t = sh.taslak_oku(d)
+        t["bolumler"][0]["kademe"] = "acik"
+        t["bolumler"][0]["adimlar"][0].pop("board")  # elle görsel ayrı hatadır
+        sh.taslak_yaz(d, t)
+        hatalar = sh.denetle(d)["hatalar"]
+        self.assertEqual(len(hatalar), 1, hatalar)
+        self.assertIn("taslağa alınmış dersin şu hedeflerine bağlı: H1.a", hatalar[0])
+
     def test_dilimler_pakete_girmeyen_bolumu_gostermez(self):
         d, asil = self.elle_yazilmis_ders()
         sh.ders_json_ice_al(d)
