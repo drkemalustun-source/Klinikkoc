@@ -1112,17 +1112,17 @@ class PaketteBolumler(Temel):
         self.assertNotIn("elle_ders_json", sh.denetle(d))
         with self.assertRaises(ValueError):
             sh.ders_json_ice_al(d)  # yalnız bir kez
-        # Paketle: taslaktan üretilen ders.json özgünüyle aynı; fakülte paketine görseliyle girer, açık pakete girmez.
+        # Paketle: taslaktan üretilen ders.json özgünüyle aynı; fakülte paketine girer, açık pakete girmez. Elle eklenen
+        # görsel dosyası hiçbir pakete girmez (Kemal, 29 Kasım: "Yalnız benim bilgisayarımda kalsın").
         r = sh.paketle(d, cikis=self.cikis)
         self.assertEqual(self.oku(self.kurulu(d, "ders.json")), asil)
         self.assertEqual(sema_hatalari(asil), [])
         p = self.paket_dosyalari()
         self.assertEqual(json.loads(p["fakulte"]["ozel-akut/ders.json"]), asil)
-        self.assertIn("ozel-akut/gorseller/elle.png", p["fakulte"])
         self.assertIn("ozel-akut/ders.js", p["fakulte"])
-        self.assertNotIn("ozel-akut/gorseller/sekil1.png", p["fakulte"])
+        self.assertFalse([n for n in p["fakulte"] if n.endswith(".png")])
         self.assertFalse([n for n in p["acik"] if "ders.js" in n or n.endswith(".png")])
-        self.assertEqual(r["korunan"], ["gorseller/elle.png"])
+        self.assertEqual(r["elle_kalanlar"]["dosyalar"], ["gorseller/elle.png"])
         self.assertTrue(os.path.exists(self.kurulu(d, "gorseller", "elle.png")), "elle eklenen görsel derste kalır")
         # Artık tek kaynak taslak: canlı bölüm eklenir, öğretmenin düzeltmesi sonraki pakete girer.
         b = sh.bolum_kabul(d, x["oneri_id"])
@@ -1162,6 +1162,9 @@ class PaketteBolumler(Temel):
                  "GIZLIDILIM", "GIZLISES", "GIZLIBILGI", "GIZLIYANILGI", "GIZLIFOTO", "JPGHASTAPIKSEL")
         for iz in gizli:
             self.assertEqual([n for n, v in p["acik"].items() if iz.encode() in v], [], iz + " açık pakete girdi")
+            if iz == "JPGHASTAPIKSEL":  # elle eklenen görselin dosyası hiçbir pakete girmez
+                self.assertEqual([n for n, v in p["fakulte"].items() if iz.encode() in v], [], iz)
+                continue
             self.assertTrue([n for n, v in p["fakulte"].items() if iz.encode() in v], iz + " fakülte paketinde kalmalı")
         # Açık paketin ders.json'ı yalnız sihirbazın alanlarından ve açık bölümden kurulur.
         dj = json.loads(p["acik"]["akut/ders.json"])
@@ -1220,9 +1223,10 @@ class PaketteBolumler(Temel):
     def test_taslaga_alinmayan_elle_ders_eskisi_gibi(self):
         d, asil = self.elle_yazilmis_ders()
         r = sh.paketle(d, cikis=self.cikis)
-        self.assertEqual(r["korunan"], ["ders.json", "gorseller/elle.png"])
+        self.assertEqual(r["elle_kalanlar"], {"not": sh.ELLE_NOTU, "dosyalar": ["ders.json", "gorseller/elle.png"]})
         self.assertEqual(self.oku(self.kurulu(d, "ders.json")), asil)
-        self.assertEqual(json.loads(self.paket_dosyalari()["fakulte"]["ozel-akut/ders.json"]), asil)
+        for paket, dosyalar in self.paket_dosyalari().items():  # elle yazılmış ders yalnız bu bilgisayarda kalır
+            self.assertFalse([n for n in dosyalar if n.endswith(("ders.json", "ders.js", ".png"))], paket)
 
     def test_denetimden_gecmeyen_ders_ice_alinmaz(self):
         d, asil = self.elle_yazilmis_ders()

@@ -1387,7 +1387,7 @@ def ders_json_uret(t, kademeler, ders_adi):
     """Onaylı bölümlerden ders.json (schema/ders.schema.json). Bu kademelerde onaylı bölüm yoksa None: ders.json
     yazılmaz. İçe alınmış ders varsa iskeleti (hedefler, dilimler, ses bildirimi...) fakülte paketinde ve bu
     bilgisayardaki derste aynen korunur. AÇIK pakete iskelet hiç girmez (elle yazılmış ders.json'dan gelen künye,
-    hedef, yanılgı, yazar, dilim, ses bildirimi... yalnız fakülte paketine girer; 4.1.2'deki kural): açık paketin
+    hedef, yanılgı, yazar, dilim, ses bildirimi... yalnız fakülte paketine girer): açık paketin
     ders.json'ı yalnız sihirbazın kendi alanlarından (başlık, düzey, süre, hedefler) ve kademesi "Herkese açık" olan
     onaylı bölümlerden kurulur."""
     bolumler = [b for b in t.get("bolumler", []) if bolum_onayli(b) and paket_kademesi(t, b) in kademeler]
@@ -1939,6 +1939,9 @@ def denetle(ders):
         if any(bolum_onayli(b) for b in t.get("bolumler", [])):
             hatalar.append(ICE_ALMA_UYARISI)
         sonuc["elle_ders_json"] = True  # sihirbaz "Taslağa al" düğmesini gösterir
+    elle = elle_kalanlar(ders, t)
+    if elle:  # kurulu derste kalan, hiçbir pakete girmeyen elle eklenmiş dosyalar (9. adımda listelenir)
+        sonuc["elle_kalanlar"] = {"not": ELLE_NOTU, "dosyalar": elle}
     return sonuc
 
 
@@ -2123,50 +2126,32 @@ def _zip_yaz(klasor, ust_ad, zip_yolu):
                 z.write(yol, "%s/%s" % (ust_ad, os.path.relpath(yol, klasor).replace(os.sep, "/")))
 
 
-def _elle_eklenenler(ders, t=None):
-    """Kurulu derste (lessons/ozel-<ders>) sihirbazın üretmediği, elle eklenmiş oynatıcı dersi: ders.json ve onun
-    kullandığı görseller (makaleden olanlar hariç; onları öğrenci kendi PDF'inden çıkarır). Döner: [(kaynak, göreli yol)].
-    Paketle bunları fakülte paketine koyar. (Kurulu derste kalmaları ayrı kuraldır: bkz. _koruyucu.)
-    ders.json'ı Paketle ürettiyse ya da tek kaynak taslaksa (onaylı bölüm var, ders.json taslağa alınmış) kurulu
-    ders.json elle eklenmiş SAYILMAZ: yoksa eski bir üretimin içindeki 'Hiç paylaşılmaz' bölüm fakülte paketine sızardı.
-    O durumda yalnız içe alınmış dersin elle eklenmiş görsel dosyaları döner."""
+# Elle eklenen dosyalar (Kemal, 29 Kasım 2026: "Yalnız benim bilgisayarımda kalsın"). Kurulu derse elle konan oynatıcı
+# dersi (ders.json) ve sihirbazın üretmediği yan dosyaları (ders.js, kaynak dizini, vaka paketi, görseller) yeniden
+# kurulumda yerinde kalır (bkz. _koruyucu) ama HİÇBİR pakete (açık, fakülte) girmez: kopya denetiminden geçmezler,
+# makaleden kesilmiş şekil ya da makale cümlesi taşıyabilirler. Paylaşmak için ders.json sihirbazda taslağa alınır.
+ELLE_NOTU = "Elle eklenen dosyalar yalnız bu bilgisayarda kalır; paylaşmak için sihirbazda 'taslağa al' deyin."
+_ELLE_ADLAR = ("ders.json", "ders.js")
+_GORSEL_UZANTILARI = (".png", ".jpg", ".jpeg", ".gif", ".webp", ".svg", ".bmp", ".tif", ".tiff", ".avif")
+
+
+def _elle_dosyasi_mi(rel):
+    ad = rel.rsplit("/", 1)[-1]
+    return (rel in _ELLE_ADLAR or re.fullmatch(r"(kaynak-dizini|vaka-paketi)\.[A-Za-z0-9]+", rel) is not None
+            or ad.lower().endswith(_GORSEL_UZANTILARI))
+
+
+def elle_kalanlar(ders, t=None):
+    """Kurulu derste (lessons/ozel-<ders>) sihirbazın üretmediği, elle eklenmiş dosyalar: elle yazılmış ders.json,
+    ders.js, kaynak dizini, vaka paketi ve sihirbazın üretmediği görseller (makaleden kesilenler hariç: onlar türetilmiş
+    dosyadır). Bunlar yeniden kurulumda yerinde kalır (bkz. _koruyucu), hiçbir pakete girmez (bkz. ELLE_NOTU).
+    Döner: sıralı göreli yollar."""
     kurulu = _kurulu_klasor(ders)
-    dj = os.path.join(kurulu, "ders.json")
-    tek = t is not None and taslak_tek_kaynak_mi(t)
-    out = []
-    if tek:
-        g = ((t or {}).get("ders_iskeleti") or {}).get("assets") or {}
-    elif os.path.isfile(dj) and not _paketle_uretti_mi(ders, "ders.json"):
-        out = [(dj, "ders.json")]
-        g = (_json_oku(dj, {}) or {}).get("assets") or {}
-    else:
+    if not os.path.isdir(kurulu):
         return []
-    for v in g.values():
-        src = v.get("src") if isinstance(v, dict) else None
-        if not src or (isinstance(v, dict) and v.get("makaleden")):
-            continue
-        rel = os.path.normpath(src)
-        if rel.startswith("..") or os.path.isabs(rel):
-            continue
-        yol = os.path.join(kurulu, rel)
-        if os.path.isfile(yol):
-            out.append((yol, rel))
-    return out
-
-
-def _elle_eklenenleri_koy(liste, klasor):
-    for kaynak, rel in liste:
-        hedef = os.path.join(klasor, rel)
-        if os.path.exists(hedef):  # sihirbazın ürettiği dosyanın üstüne yazılmaz
-            continue
-        os.makedirs(os.path.dirname(hedef), exist_ok=True)
-        shutil.copy2(kaynak, hedef)
-        if rel == "ders.json" and not os.path.exists(os.path.join(klasor, "ders.js")):
-            # Dosyadan doğrudan açma için ders.js (tools/paketle.mjs'nin ürettiğinin aynısı; Kemal, 29 Kasım: fakülte
-            # paketine girsin). Her zaman paketteki ders.json'dan üretilir; eski bir ders.js kopyalanmaz.
-            ders_ = _json_oku(hedef, None)
-            if isinstance(ders_, dict):
-                _ders_js_yaz(klasor, ders_)
+    t = t if t is not None else taslak_oku(ders)
+    koru = _koruyucu(ders, t, None)
+    return sorted(rel for rel in _klasordeki_dosyalar(kurulu) if koru(rel) and _elle_dosyasi_mi(rel))
 
 
 def _klasordeki_dosyalar(klasor):
@@ -2194,7 +2179,9 @@ def _koruyucu(ders, t, yeni_klasor):
     kurulu = os.path.join(ders_paketi.KOK, "lessons", ortak.ozel_kimlik(ders))
     onceki = (_json_oku(os.path.join(kurulu, ders_paketi.URETILEN_DOSYASI), {}) or {}).get("dosyalar")
     onceki = set(onceki) if isinstance(onceki, list) else None
-    makaleden = ders_paketi.makaleden_gorseller(kurulu) | ders_paketi.makaleden_gorseller(yeni_klasor)
+    makaleden = ders_paketi.makaleden_gorseller(kurulu)
+    if yeni_klasor:
+        makaleden |= ders_paketi.makaleden_gorseller(yeni_klasor)
 
     tek = taslak_tek_kaynak_mi(t)
 
@@ -2210,8 +2197,9 @@ def _koruyucu(ders, t, yeni_klasor):
 def paketle(ders, cikis=None, kur=True):
     """Dersi bu bilgisayara kurar (lessons/ozel-<ders>, bütün kademeler) ve açık + fakülte zip'lerini üretir.
     Kurulu derste Paketle'nin üretmediği dosyalar (elle eklenenler) yeniden kurulumda yerinde kalır (bkz. _koruyucu);
-    Paketle ürettiği dosyaların listesini derse bırakır (ders_paketi.URETILEN_DOSYASI). Elle eklenmiş oynatıcı dersi
-    (ders.json ve listesindeki görseller) ayrıca fakülte paketine girer; açık pakete elle eklenen hiçbir şey girmez."""
+    Paketle ürettiği dosyaların listesini derse bırakır (ders_paketi.URETILEN_DOSYASI). Elle eklenen dosyalar (elle
+    yazılmış ders.json ve yan dosyaları, sihirbazın üretmediği görseller) HİÇBİR pakete girmez; sonuçta
+    "elle_kalanlar" altında ELLE_NOTU ile listelenir (bkz. elle_kalanlar)."""
     d = denetle(ders)
     if d["hatalar"]:
         raise ValueError("Paketlenemedi:\n- " + "\n- ".join(d["hatalar"]))
@@ -2226,15 +2214,13 @@ def paketle(ders, cikis=None, kur=True):
     if d.get("fakulte_kalanlar"):
         # Fakülte paketine giren, AÇIK pakete girmeyen ögeler (tek alıntısı "Yalnız fakülte" bir nottan olanlar).
         sonuc["fakulte_kalanlar"] = ["%s: %s" % (y["ad"], y["not"]) for y in d["fakulte_kalanlar"]]
-    elle = _elle_eklenenler(ders, t)
-    if elle:
-        sonuc["korunan"] = [rel.replace(os.sep, "/") for _, rel in elle]
+    if d.get("elle_kalanlar"):
+        # Kurulu derste kalan, hiçbir pakete girmeyen elle eklenmiş dosyalar (bkz. ELLE_NOTU).
+        sonuc["elle_kalanlar"] = d["elle_kalanlar"]
     try:
         for ad, kademeler, ust in (("acik", ("acik",), ders), ("fakulte", ("acik", "fakulte"), ortak.ozel_kimlik(ders))):
             klasor = os.path.join(gecici, ad)
             _ders_klasoru_yaz(t, klasor, kademeler, ust)
-            if ad == "fakulte":
-                _elle_eklenenleri_koy(elle, klasor)
             zip_yolu = os.path.join(cikis, "%s-%s.zip" % (ders, ad))
             _zip_yaz(klasor, ust, zip_yolu)
             sonuc["paketler"][ad] = {"dosya": zip_yolu, "boyut_kb": round(os.path.getsize(zip_yolu) / 1024, 1),

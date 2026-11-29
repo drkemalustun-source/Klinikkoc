@@ -40,6 +40,13 @@ Her not, vaka ve soru için bir kademe seçilir:
 - Pakette olmayan not bölümleri için eğitmene "bu kısmı bu pakette okuyamıyorum" demesi söylenir.
 - Paketlerken ders bu bilgisayara bütün kademeleriyle (`lessons/ozel-<ders>`) kurulur; canlı tahtada hemen
   denenebilir.
+- **Elle eklenen dosyalar yalnız bu bilgisayarda kalır** (Kemal, 29 Kasım 2026: "Yalnız benim bilgisayarımda
+  kalsın"). Kurulu derse elle konan `ders.json` (ör. Claude Code ile yazılmış ders) ve sihirbazın üretmediği yan
+  dosyaları (`ders.js`, `kaynak-dizini.*`, `vaka-paketi.*`, görseller) yeniden kurulumda silinmez; ama kopya
+  denetiminden geçmedikleri için **hiçbir pakete** (açık, fakülte) ve dolayısıyla hiçbir öğrenci arşivine girmez. 9. adım
+  ve Paketle sonucu bunları şu cümleyle listeler: "Elle eklenen dosyalar yalnız bu bilgisayarda kalır; paylaşmak için
+  sihirbazda 'taslağa al' deyin." (4.1.2 bunları kurulu dersten de siliyordu; 4.1.3'ün ilk taslağı fakülte paketine
+  koyuyordu, yayından önce geri alındı.)
 
 ## Onay bekleyen içerik (4.1.3)
 

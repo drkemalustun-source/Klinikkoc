@@ -414,16 +414,15 @@ class SihirbazTest(unittest.TestCase):
         with open(os.path.join(kurulu, "ders.json"), "w", encoding="utf-8") as f:
             json.dump(ders_json, f)
         r = sh.paketle(d, cikis=self.cikis)
-        self.assertEqual(sorted(r["korunan"]), ["ders.json", "gorseller/orman.png"])
+        # Elle eklenenler bu bilgisayarda kalır, hiçbir pakete girmez (Kemal, 29 Kasım: "Yalnız benim bilgisayarımda kalsın").
+        self.assertEqual(r["elle_kalanlar"], {"not": sh.ELLE_NOTU, "dosyalar": ["ders.json", "gorseller/orman.png"]})
         self.assertTrue(os.path.isfile(os.path.join(kurulu, "ders.json")), "yeniden kurulumda ders.json kalmalı")
         self.assertTrue(os.path.isfile(os.path.join(kurulu, "gorseller", "orman.png")))
         self.assertTrue(os.path.isfile(os.path.join(kurulu, "egitmen.json")))
-        with zipfile.ZipFile(r["paketler"]["fakulte"]["dosya"]) as z:
-            adlar = z.namelist()
-        self.assertIn("ozel-%s/ders.json" % d, adlar)
-        self.assertIn("ozel-%s/gorseller/orman.png" % d, adlar)
-        with zipfile.ZipFile(r["paketler"]["acik"]["dosya"]) as z:
-            self.assertNotIn("%s/ders.json" % d, z.namelist(), "açık pakete girmez")
+        for paket in ("acik", "fakulte"):
+            with zipfile.ZipFile(r["paketler"][paket]["dosya"]) as z:
+                adlar = [a.split("/", 1)[1] for a in z.namelist()]
+            self.assertFalse([a for a in adlar if a in ("ders.json", "ders.js") or a.startswith("gorseller/")], paket)
 
     def test_paketle_kendi_uretmedigi_dosyayi_silmez(self):
         """B4 (Fable incelemesi): Paketle, kurulu derse elle eklenen yan dosyaları (ders.js, kaynak dizini, vaka paketi,
@@ -465,21 +464,15 @@ class SihirbazTest(unittest.TestCase):
                 self.assertIn("egitmen.json", uretilen)
                 self.assertIn("terimler.json", uretilen)
                 self.assertFalse(set(uretilen) & set(elle), "elle eklenen dosya üretilenler listesine girmez")
-                # Fakülte paketine ders.json, ondan üretilen ders.js (Kemal, 29 Kasım) ve listedeki görsel girer; kaynak
-                # dizini girmez ("Hiç paylaşılmaz" notların metni sızmasın). Açık pakete hiçbiri.
-                with zipfile.ZipFile(r["paketler"]["fakulte"]["dosya"]) as z:
-                    fak = {a.split("/", 1)[1] for a in z.namelist()}
-                    kok_ad = z.namelist()[0].split("/", 1)[0]
-                    dj = json.loads(z.read(kok_ad + "/ders.json").decode("utf-8"))
-                    djs = z.read(kok_ad + "/ders.js").decode("utf-8")
-                self.assertEqual(fak & set(elle), {"ders.json", "ders.js", "gorseller/orman.png"})
-                self.assertIn("AT.registerLesson(", djs)
-                govde = djs.split("AT.registerLesson(", 1)[1].rsplit(");", 1)[0]
-                self.assertEqual(json.loads(govde), dj, "paketteki ders.js paketteki ders.json'dan üretilir")
-                self.assertNotIn(ders_paketi.URETILEN_DOSYASI, fak)
-                with zipfile.ZipFile(r["paketler"]["acik"]["dosya"]) as z:
-                    acik = {a.split("/", 1)[1] for a in z.namelist()}
-                self.assertEqual(acik & (set(elle) | {ders_paketi.URETILEN_DOSYASI}), set(), "açık pakete elle eklenen girmez")
+                # Elle eklenen hiçbir dosya pakete girmez (Kemal, 29 Kasım: "Yalnız benim bilgisayarımda kalsın"); Paketle
+                # sonucu ders.json'ı, yan dosyalarını ve sihirbazın üretmediği görselleri listeler.
+                for paket in ("acik", "fakulte"):
+                    with zipfile.ZipFile(r["paketler"][paket]["dosya"]) as z:
+                        icerik = {a.split("/", 1)[1] for a in z.namelist()}
+                    self.assertEqual(icerik & (set(elle) | {ders_paketi.URETILEN_DOSYASI}), set(), paket)
+                self.assertEqual(r["elle_kalanlar"]["dosyalar"],
+                                 ["ders.js", "ders.json", "gorseller/listede-yok.png", "gorseller/orman.png", "kaynak-dizini.js",
+                                  "kaynak-dizini.json", "vaka-paketi.js", "vaka-paketi.json"])
         # Paketle'nin kendi ürettiği dosya taslaktan çıkınca kurulu dersten de çıkar (bayat dosya kalmaz).
         self.assertTrue(os.path.isfile(os.path.join(kurulu, "terimler.json")))
         sh.oge_sil(d, "terimler", "nekrotizan gingivitis")

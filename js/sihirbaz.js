@@ -815,7 +815,14 @@
           if (confirm('ders.json taslağa alınsın mı? Bu işlem bir kez yapılır.')) degistir('taslaga_al', { ders }, '#paketMesaj');
         } }, 'Taslağa al')));
     }
+    elleKalanlar(k, d.elle_kalanlar);
     $('#paketDugme').disabled = d.hatalar.length > 0;
+  }
+  // Kurulu derse elle eklenen dosyalar (elle yazılmış ders.json, yan dosyaları, görseller): bu bilgisayarda kalır,
+  // hiçbir pakete girmez. Cümle sunucudan gelir (sihirbaz.ELLE_NOTU).
+  function elleKalanlar(kap, e) {
+    if (!e || !(e.dosyalar || []).length) return;
+    kap.append(el('p', { class: 'sh-uyari' }, e.not), el('ul', {}, e.dosyalar.map((f) => el('li', {}, f))));
   }
   $('#paketDugme').addEventListener('click', async () => {
     mesaj('#paketMesaj', 'Paketleniyor…');
@@ -837,6 +844,7 @@
         m.append(el('p', { class: 'sh-uyari' }, `Fakülte paketine giren, herkese açık pakete girmeyen ${r.fakulte_kalanlar.length} öge:`),
           el('ul', {}, r.fakulte_kalanlar.map((u) => el('li', {}, u))));
       }
+      elleKalanlar(m, r.elle_kalanlar);
       for (const u of r.uyarilar || []) m.append(el('p', { class: 'sh-uyari' }, '! ' + u));
       T = await api('taslak?ders=' + encodeURIComponent(ders));
       adimlariCiz();
