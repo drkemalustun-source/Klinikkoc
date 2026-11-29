@@ -274,6 +274,112 @@ class Gosterildi(SekilTesti):
         self.assertEqual(self.gosterilen(), [])
 
 
+class KayitVeRapor(SekilTesti):
+    def yaz(self, **a):
+        return self.arac("kayit_yaz", ogrenci="Buse", ders=DERS, **a)
+
+    def bitir(self):
+        return self.arac("ders_bitir", ogrenci="Buse", ders=DERS, form=False)
+
+    def rapor(self, r):
+        with open(r["rapor"], encoding="utf-8") as f:
+            return f.read()
+
+    def test_kayda_ek_alan_olarak_yazilir(self):
+        self.goster("sekil1")
+        self.yaz(cevaplar=[{"soru": "s1", "dogru": True}])
+        k = self.kayit()
+        self.assertEqual(k["gosterilen_gorseller"], {"sekil1": self.m.bugun()})
+        self.assertEqual(k["oturumlar"], [], "oturum özeti verilmediyse oturum satırı açılmaz")
+        self.goster("sekil2")
+        self.gecsin(25)
+        self.anlat(ders=DERS)   # bitiş önerisi burada yapıldı
+        self.yaz(oturum={"egitmen": "inci", "ozet": "İki şekil gösterildi.", "sure_dk": 25})
+        k = self.kayit()
+        self.assertEqual(sorted(k["gosterilen_gorseller"]), ["sekil1", "sekil2"])
+        o = k["oturumlar"][-1]
+        self.assertEqual(o["gosterilen_gorseller"], ["sekil1", "sekil2"])
+        self.assertRegex(o["bitis_onerisi"], r"^\d\d:\d\d$")
+        self.assertEqual(o["ozet"], "İki şekil gösterildi.")
+
+    def test_hic_sekil_gosterilmeyen_oturumda_alan_bos_yazilir(self):
+        self.yaz(mola=None)
+        k = self.kayit()
+        self.assertEqual(k["gosterilen_gorseller"], {}, "boş alan: 4.1.3 kaydı, hiçbir şekil gösterilmedi")
+        self.yaz(oturum={"ozet": "x"})
+        self.assertNotIn("gosterilen_gorseller", self.kayit()["oturumlar"][-1])
+        self.assertNotIn("bitis_onerisi", self.kayit()["oturumlar"][-1])
+
+    def test_eski_kayit_aynen_okunur(self):
+        # 4.1.2'nin yazdığı kayıt: yeni alanlar yok.
+        eski = {"ogrenci": "Buse", "ders": DERS, "olusturma": "2026-11-20", "mod": "once_anlat",
+                "hedefler": {"H1.a": {"kutu": 2, "durum": "bagimsiz_yapti", "kanitlar": [], "son": "2026-11-20"}},
+                "yanilgilar": {}, "guven": [], "sorular": [], "testler": [], "mola": None, "vakalar": [],
+                "oturumlar": [{"tarih": "2026-11-20", "ozet": "İlk oturum", "sure_dk": 20}],
+                "cevaplar": [{"soru": "s1", "hedef": "H1.a", "puan": 1.0, "en_yuksek": 1.0, "tarih": "2026-11-20"}]}
+        kimlik = self.m.ogrenci_kimligi("Buse")
+        self.m.depo().yaz(kimlik, DERS, dict(eski))
+        k = self.kayit()
+        self.assertNotIn("gosterilen_gorseller", k)
+        for alan, deger in eski.items():
+            self.assertEqual(k[alan], deger, alan)
+        self.assertEqual(self.arac("kayit_oku", ogrenci="Buse", ders=DERS)["oturum_sayisi"], 1)
+        self.assertTrue(self.arac("karne", ogrenci="Buse", ders=DERS))
+        # Eski kayıtta gösterilenler bilinmiyor: arşivleme sırasında yeniden yazılan rapor bu bölümü yazmaz.
+        r = self.m.ders_sonu.tamamlama_raporu(kimlik, DERS, isaretle=False)
+        self.assertEqual(r["gosterilmeyen_sekiller"], [])
+        self.assertNotIn("Gösterilmeyen şekiller", self.rapor({"rapor": r["dosya"]}))
+        # 4.1.3 kayda dokununca yalnız ek alan gelir; eski alanlar yerinde.
+        self.yaz(cevaplar=[{"soru": "s2", "hedef": "H1.a", "dogru": True}])
+        k = self.kayit()
+        self.assertEqual(k["gosterilen_gorseller"], {})
+        self.assertEqual(k["oturumlar"], eski["oturumlar"])
+        self.assertEqual(k["cevaplar"][0], eski["cevaplar"][0])
+        self.assertEqual(k["hedefler"]["H1.a"]["kutu"], 2)
+
+    def test_rapor_gosterilmeyen_sekilleri_listeler(self):
+        self.yaz(cevaplar=[{"soru": "s1", "hedef": "H1.a", "dogru": True}])
+        self.goster("sekil1")
+        self.tahta_sonucu = {"durum": "iptal"}
+        self.goster("sekil2")          # yarıda kaldı: gösterilmiş sayılmaz
+        r = self.bitir()               # araya kayit_yaz girmeden: ders_bitir oturumu kayda kendisi işler
+        self.assertEqual(r["gosterilmeyen_sekiller"], ["Şekil 2 (sekil2)", "Genel görünüm (kusbakisi)", "fig-4"])
+        metin = self.rapor(r)
+        bolum = metin.split("## Gösterilmeyen şekiller")[1].split("\n## ")[0]
+        self.assertEqual([s for s in bolum.strip().splitlines() if s], [
+            "Makalenin şu şekilleri bu derste tahtada gösterilmedi:",
+            "- Şekil 2 (Ramanauskaite ve ark. 2026, s. 3)",
+            "- Genel görünüm (Ramanauskaite ve ark. 2026, s. 5)",
+            "- fig-4 (Ramanauskaite ve ark. 2026, s. 7)"])
+        self.assertNotIn("Şekil 1", bolum)
+        self.assertEqual(self.kayit()["gosterilen_gorseller"], {"sekil1": self.m.bugun()})
+
+    def test_hepsi_gosterildiyse_ve_sekilsiz_derste_bolum_yok(self):
+        self.yaz(cevaplar=[{"soru": "s1", "hedef": "H1.a", "dogru": True}])
+        for ad in GORSELLER:
+            self.goster(ad)
+        r = self.bitir()
+        self.assertNotIn("gosterilmeyen_sekiller", r)
+        self.assertNotIn("Gösterilmeyen şekiller", self.rapor(r))
+        self.arac("kayit_yaz", ogrenci="Buse", ders=ornek_ders.DERS, cevaplar=[{"soru": "s1", "dogru": True}])
+        r = self.arac("ders_bitir", ogrenci="Buse", ders=ornek_ders.DERS, form=False)
+        self.assertNotIn("gosterilmeyen_sekiller", r)
+        self.assertNotIn("Gösterilmeyen şekiller", self.rapor(r))
+
+    def test_onceki_oturumda_gosterilen_sonraki_raporda_sayilir(self):
+        self.goster("sekil1")
+        self.yaz(cevaplar=[{"soru": "s1", "dogru": True}])
+        self.m.OTURUM = self.m.oturum_.Oturum(os.path.join(self.gecici.name, "yeni-oturum"))   # başka gün, yeni oturum
+        self.arac("kayit_oku", ogrenci="Buse", ders=DERS)
+        self.goster("sekil2")
+        self.assertEqual(self.bitir()["gosterilmeyen_sekiller"], ["Genel görünüm (kusbakisi)", "fig-4"])
+
+    def test_kaydi_olmayan_derste_ders_bitir_eskisi_gibi(self):
+        with self.assertRaises(FileNotFoundError):
+            self.m.ISLEYICILER["ders_bitir"]({"ogrenci": "Buse", "ders": DERS, "form": False})
+        self.assertFalse(os.path.exists(self.m.kayit_yolu("Buse", DERS)), "kayıt dosyası ders_bitir yüzünden oluşmaz")
+
+
 class HedefAlani(SekilTesti):
     """Şeklin isteğe bağlı `hedef` alanı ve egitmen_hazirla'da hedef başına görseller (öncelik sırasıyla)."""
 

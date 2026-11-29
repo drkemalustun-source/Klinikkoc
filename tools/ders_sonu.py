@@ -37,6 +37,7 @@ import zipfile
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import bilgi_bankasi  # noqa: E402
 import depo_json  # noqa: E402
+import ders_modeli  # noqa: E402
 import ders_paketi  # noqa: E402
 import karne as karne_  # noqa: E402
 import kayit_deposu as kd  # noqa: E402
@@ -432,6 +433,27 @@ def _sure_metni(oturumlar):
     return "%d saat %d dakika" % divmod(int(round(dk)), 60) if dk >= 60 else "%d dakika" % round(dk)
 
 
+def gosterilmeyen_sekiller(klasor, k):
+    """Dersin makaleden şekillerinden bu öğrenciye tahtada hiç gösterilmeyenler: [{ad, baslik, kaynak, sayfa}].
+    Kayıtta gosterilen_gorseller alanı yoksa (4.1.3 öncesi kayıt) gösterilenler bilinmiyordur: None döner ve rapor
+    bu bölümü hiç yazmaz. Şeklin kendisi pakette yoktur; yalnız adı, başlığı ve makaledeki yeri yazılır."""
+    gosterilen = k.get("gosterilen_gorseller")
+    if not isinstance(gosterilen, dict):
+        return None
+    try:
+        m = ders_modeli.oku(klasor, kati=False)
+        gorseller, kisa = m.gorseller(), {str(x.get("id")): x.get("kisa") for x in m.kaynaklar() if isinstance(x, dict)}
+    except Exception:
+        return None
+    out = []
+    for ad, g in gorseller.items():
+        yer = g.get("makaleden")
+        if isinstance(yer, dict) and yer.get("kaynak") and ad not in gosterilen:
+            out.append({"ad": ad, "baslik": g.get("baslik") or ad, "aciklama": g.get("aciklama"),
+                        "kaynak": kisa.get(str(yer["kaynak"])) or str(yer["kaynak"]), "sayfa": yer.get("sayfa")})
+    return out
+
+
 def tamamlama_raporu(kimlik, ders, ogrenci_notu=None, isaretle=True):
     """Dersin tamamlama raporunu yazar (<kayıtlar>/<kimlik>/raporlar/<ders>_tamamlama.md, her seferinde
     güncellenir), tekrar kartlarını yeniler ve kaydı 'tamamlandı' diye işaretler."""
@@ -488,6 +510,11 @@ def tamamlama_raporu(kimlik, ders, ogrenci_notu=None, isaretle=True):
                                           if v.get("yeniden_anlatilan_bolumler") else ""))
         if kr["tehlikeli_secimler"]:
             y.append("- Hastaya zarar verebilecek seçim: %d kez" % len(kr["tehlikeli_secimler"]))
+    gosterilmeyen = gosterilmeyen_sekiller(klasor, k) or []
+    if gosterilmeyen:
+        y += ["", "## Gösterilmeyen şekiller", "", "Makalenin şu şekilleri bu derste tahtada gösterilmedi:", ""]
+        y += ["- %s%s (%s%s)" % (g["baslik"], (": " + g["aciklama"]) if g.get("aciklama") else "", g["kaynak"],
+                                (", s. %s" % g["sayfa"]) if g.get("sayfa") else "") for g in gosterilmeyen]
     if k.get("sorular"):
         y += ["", "## Sorduğun sorular", ""]
         y += ["- %s%s" % (s.get("soru", ""), " (kaynakta yok)" if s.get("kaynakta_yok") else "") for s in k["sorular"][-15:]]
@@ -506,7 +533,9 @@ def tamamlama_raporu(kimlik, ders, ogrenci_notu=None, isaretle=True):
     k["tamamlama_raporu"] = bugun()
     dp.yaz(kimlik, ders, k)
     return {"dosya": yol, "kart_sayisi": len(kartlar), "genel_basari": kr["genel_oran"],
-            "gelistirilecek": kr["gelistirilecek"], "yoklanmayan": kr["yoklanmayan"]}
+            "gelistirilecek": kr["gelistirilecek"], "yoklanmayan": kr["yoklanmayan"],
+            "gosterilmeyen_sekiller": [g["baslik"] if g["baslik"] == g["ad"] else "%s (%s)" % (g["baslik"], g["ad"])
+                                       for g in gosterilmeyen]}
 
 
 # ---------- Arşiv ----------

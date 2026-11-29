@@ -1190,6 +1190,24 @@ def kuralli(arac, f):
     return g
 
 
+def gosterilenleri_kayda_isle(k, ders):
+    """Bu oturumda tahtada gösterilen görselleri öğrencinin kaydına işler: k["gosterilen_gorseller"] = {görsel: ilk
+    gösterildiği gün} (dersin bütün oturumlarının birikimi). Oturum kapanışı ayrı bir olay olmadığı için her kayit_yaz
+    ve ders_bitir'de işlenir. Alan boş da olsa yazılır: alanı OLMAYAN kayıt 4.1.3 öncesidir, gösterilenler bilinmiyordur
+    (rapor o kayıtta "gösterilmeyen şekiller" demez). Eski kayıtlar olduğu gibi okunur."""
+    try:
+        _gorselleri_tara()  # bekle:false ile sıraya girip biten gösterimler de sayılsın
+    except Exception:
+        pass
+    onceki = k.get("gosterilen_gorseller")
+    g = dict(onceki) if isinstance(onceki, dict) else {}
+    oturumda = OTURUM.gosterilenler(k.get("_kimlik"), ders) if ders else []
+    for ad in oturumda:
+        g.setdefault(ad, bugun())
+    k["gosterilen_gorseller"] = g
+    return oturumda
+
+
 def ar_kayit_oku(a):
     _oturum_isle(a)
     k = kayit_yukle(a.get("ogrenci"), a.get("ders"))
@@ -1283,8 +1301,15 @@ def ar_kayit_yaz(a):
     if "mola" in a:
         k["mola"] = a.get("mola")
     damga = damgala(k, a.get("ders"), eg, b)
+    oturumda_gosterilen = gosterilenleri_kayda_isle(k, a.get("ders"))
     if a.get("oturum"):
         o = dict(a["oturum"], tarih=b, surum=damga)
+        # Oturum özeti (4.1.3, yalnız ek alan): bu oturumda gösterilen görseller ve bitiş önerisinin saati.
+        if oturumda_gosterilen:
+            o["gosterilen_gorseller"] = oturumda_gosterilen
+        onerildi = OTURUM.bitis_onerisi_saati(k.get("_kimlik"), a.get("ders"))
+        if onerildi:
+            o["bitis_onerisi"] = time.strftime("%H:%M", time.localtime(onerildi))
         if k["oturumlar"] and k["oturumlar"][-1].get("tarih") == b and not a["oturum"].get("yeni"):
             k["oturumlar"][-1].update(o)
         else:
@@ -3245,6 +3270,11 @@ def ar_ders_bitir(a):
     ders = a.get("ders")
     ders_yolu(ders)
     kimlik = ogrenci_kimligi(a.get("ogrenci"))
+    k, _ = depo().yukle(kimlik, ders)
+    if k:  # rapor yalnız kaydı okur: bu oturumda gösterilen görseller rapordan önce kayda işlenir
+        k["_kimlik"] = kimlik
+        gosterilenleri_kayda_isle(k, ders)
+        depo().yaz(kimlik, ders, kayit_temiz(k))
     r = ders_sonu.tamamlama_raporu(kimlik, ders, a.get("ogrenci_notu"))
     tespit = degerlendirme.claude_notu(kimlik, ders, a.get("claude_tespitleri") or [])
     oneri = ana_ekran.oneri_ekle(ders, a.get("program_onerileri") or []) if a.get("program_onerileri") else None
@@ -3253,6 +3283,8 @@ def ar_ders_bitir(a):
            "yoklanmayan": r["yoklanmayan"], "claude_tespiti": len(tespit),
            "not": "Öğrenciye raporun yerini ve 3–4 cümlelik özetini söyle (en güçlü hedef, zorlandığı konu, tekrar kartı "
                   "sayısı). Ders yerinde kalır. Tekrar kartları zamanı gelince tekrar_listesi'nde çıkar."}
+    if r.get("gosterilmeyen_sekiller"):
+        out["gosterilmeyen_sekiller"] = r["gosterilmeyen_sekiller"]  # makalenin tahtada gösterilmeyen şekilleri (raporda da var)
     if a.get("form", True):
         sayfayi_ac("degerlendirme.html?ders=%s&ogrenci=%s" % (urllib.parse.quote(ders), urllib.parse.quote(kimlik)))
         out["form"] = "Değerlendirme formu tarayıcıda açıldı."
