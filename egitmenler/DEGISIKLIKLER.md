@@ -6,7 +6,9 @@ Program her öğrenci kaydına bir **sürüm damgası** yazar: programın sürü
 
 Kural: Eğitmen metinleri Kemal Üstün'ün onayı olmadan değişmez. Her değişiklik buraya tarihiyle yazılır; sürüm yayımlanınca o sürümün izleri eklenir.
 
-## 4.1.3 (hazırlanıyor)
+## 4.1.3 (yayımlandı: 29 Kasım 2026)
+
+Yayımlanan kural izleri: `inci` 98389da1f9, `mercan` 08bab583b7, `nilgun` 886bf71904. Kemal Üstün'ün yayım onayı: 29 Kasım 2026, 11:05 ("onaylıyorum 4.1.3 ü hazır olunca main de yayınla").
 
 ### 2026-11-29 — Kemal Üstün'ün tek tek onayladığı değişiklikler
 
