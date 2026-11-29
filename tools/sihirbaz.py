@@ -1063,11 +1063,11 @@ ONERI_TALIMAT = """Öğretmen için ÖNERİ yaz; karar öğretmenindir. sihirbaz
   anatomik çizimler. sablon ve varyant adlarını tahta aracının açıklamasındaki şablon listesinden AYNEN al (ör. sablon
   "dis", varyant "saglikli"). Bir değişimi göstermek gerekiyorsa canlandırma öner: "bitis" alanına varılacak durumu yaz
   (ör. varyant "saglikli", bitis "periodontitis", sure_sn 3); tarif = çizim akarken söylenecek bir-iki cümle
-  (animasyon tarifi). Konuya uyan şablon yoksa önerme. Her hedefe en çok bir-iki çizim.
+  (animasyon tarifi). Konuya uyan şablon yoksa şablonlu çizim önerme (aşağıdaki serbest çizime bak). Her hedefe en çok bir-iki çizim.
 - cizimler (serbest çizim): uyan hazır şablon yoksa ve konu çizimle daha iyi anlaşılacaksa serbest çizim önerebilirsin:
   {baslik, tur: "serbest", komut: {type: "draw", shapes: [...]}, tarif, hedef_baslik, gerekce}. komut, tahta aracındaki
-  draw komutunun aynısıdır (şablonsuz). Görsel sırası: önce makalenin kendi şekli, yoksa hazır anatomik şablon, o da yoksa
-  serbest çizim. Kaynakta olmayan ölçü (mm) yazma. Serbest çizim, öğretmen sihirbazda önizleyip onaylamadan pakete girmez.
+  draw komutunun aynısıdır (şablonsuz). Görsel seçerken sıra şudur: önce makalenin kendi şekli; yoksa hazır anatomik
+  şablon; o da yoksa serbest çizim. Kaynakta olmayan ölçü (mm) yazma. Serbest çizim, öğretmen sihirbazda önizleyip onaylamadan pakete girmez.
 Öğretmenin "dikkat edilecekler" listesine uy. Makale sonuçlarını kesinleştirme; araştırma ayrıntısı verme.
 Bitince öğretmene önerilerin sihirbaz sayfasında onay beklediğini söyle."""
 

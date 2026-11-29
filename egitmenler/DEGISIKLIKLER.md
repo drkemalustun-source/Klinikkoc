@@ -27,6 +27,15 @@ Aynı gün alınan, metne girmeyen kararlar: "önce anlat" denetimi vaka karar s
 
 `nilgun.md` cümlesi metne girdi (Aşama 8). Bu değişiklikle kural izleri: `nilgun` 886bf71904 (`inci` bed88cbde9, `mercan` 67b1855b72, değişmedi).
 
+### 2026-11-29 — 6d görsel öncelik cümlesi metne girdi
+
+| Dosya | Değişiklik | Neden |
+| --- | --- | --- |
+| `ortak.md` §8 | Yeni ilk-anatomi maddesi: "Görsel seçerken sıra şudur: önce makalenin kendi şekli; yoksa hazır anatomik şablon; o da yoksa serbest çizim." (onaylanan cümle, kelimesi kelimesine). | Kemal'in 28 Kasım kararı, 29 Kasım'da cümle olarak onaylandı (6d). |
+| `tools/sihirbaz.py` öneri talimatı | "Konuya uyan şablon yoksa önerme." → "Konuya uyan şablon yoksa şablonlu çizim önerme (aşağıdaki serbest çizime bak)."; serbest çizim maddesindeki sıra cümlesi onaylanan cümleyle değiştirildi. | 6d onayında "bu cümle de buna göre değişir" denmişti; yeni ifade sonda Kemal'e önce/sonra gösterilecek. |
+
+Bu değişiklikle kural izleri: `inci` 08e0df5b42, `mercan` b8b87e7892 (`nilgun` 886bf71904, değişmedi).
+
 ## 4.1.2 (yayımlandı: 27 Kasım 2026)
 
 Yayımdaki kural izleri: `inci` 73aa226834, `mercan` e01a157225, `nilgun` 698004732a.
