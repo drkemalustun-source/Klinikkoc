@@ -3,7 +3,7 @@
   oku(yol, varsayilan)   dosya yoksa ya da bozuksa varsayılanı verir (hata vermez)
   oku_kati(yol)          dosya yoksa ya da bozuksa hata verir (OSError / ValueError)
   yaz(yol, veri)         atomik: önce aynı klasörde geçici dosyaya yazılır, diske işlenir, sonra yerine konur;
-                         yarıda kesilen yazma eski dosyayı bozmaz
+                         yarıda kesilen yazma eski dosyayı bozmaz. ozel=True: yalnız sahibi okur (kişisel veri)
   guncelle(yol, islev)   oku–değiştir–yaz, kilit altında: iki süreç (yerel sunucu ve Claude'un araç süreci) aynı
                          dosyayı aynı anda değiştirirse birinin yazdığı kaybolmaz
   kilit(yol)             aynı korumayı birden çok adımlı işlemler için verir (with depo_json.kilit(yol): ...)
@@ -49,7 +49,16 @@ def yerine_koy(kaynak, hedef):
             time.sleep(0.1 * (deneme + 1))
 
 
-def yaz(yol, veri, girinti=1):
+# Yeni dosyanın olağan izni (sürecin umask'ına göre; çoğu bilgisayarda 0644). İçe aktarmada bir kez okunur.
+_UMASK = os.umask(0)
+os.umask(_UMASK)
+
+
+def yaz(yol, veri, girinti=1, ozel=False):
+    """ozel=True: dosyayı yalnız sahibi okuyabilir (Mac ve Linux'ta 0600). Yalnız kişisel veride kullanılır: öğrenci
+    kayıtları, oturum durumu, tekrar kartları, değerlendirme taslağı. Öteki dosyalar (ders ve taslak dosyaları,
+    ayarlar, makale durumu) olağan izinle yazılır: elle yazılmış bir dosyanın izniyle aynı, böylece dersi kopyalayan,
+    yedekleyen ya da ortak kullanan başka bir kullanıcı ya da araç dosyayı okuyabilir."""
     klasor = os.path.dirname(yol) or "."
     os.makedirs(klasor, exist_ok=True)
     fd, gecici = tempfile.mkstemp(prefix="." + os.path.basename(yol) + ".", suffix=".tmp", dir=klasor)
@@ -58,6 +67,8 @@ def yaz(yol, veri, girinti=1):
             json.dump(veri, f, ensure_ascii=False, indent=girinti)
             f.flush()
             os.fsync(f.fileno())
+        if not ozel and os.name != "nt":  # mkstemp dosyayı 0600 açar; Windows'ta izin biti yoktur
+            os.chmod(gecici, 0o666 & ~_UMASK)
         yerine_koy(gecici, yol)
     except BaseException:
         try:
@@ -195,7 +206,7 @@ def _oku_guncellemek_icin(yol, varsayilan):
             time.sleep(0.1 * (deneme + 1))
 
 
-def guncelle(yol, islev, varsayilan=None, girinti=1):
+def guncelle(yol, islev, varsayilan=None, girinti=1, ozel=False):
     """Dosyayı kilit altında okur, islev(veri) ile değiştirir ve yazar. islev yeni veriyi döndürür (None dönerse
     verdiğimiz nesnenin yerinde değiştirildiği kabul edilir). Yazılan veriyi döndürür."""
     with kilit(yol):
@@ -203,5 +214,5 @@ def guncelle(yol, islev, varsayilan=None, girinti=1):
         yeni = islev(veri)
         if yeni is None:
             yeni = veri
-        yaz(yol, yeni, girinti)
+        yaz(yol, yeni, girinti, ozel)
         return yeni

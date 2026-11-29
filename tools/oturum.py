@@ -125,7 +125,7 @@ class Oturum:
             d["egitmen"] = self.egitmenler[ders]
         d["son_etkinlik_t"] = simdi
         try:
-            depo_json.yaz(yol, d)
+            depo_json.yaz(yol, d, ozel=True)  # oturum durumu kişiseldir: yalnız sahibi okur
         except OSError:
             pass  # disk yazılamasa da ders sürer; durum bellekte kalır
 

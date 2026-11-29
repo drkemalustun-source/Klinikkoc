@@ -90,7 +90,7 @@ def atomik_yaz(yol, veri, yedekle=True, yedek_sayisi=YEDEK_SAYISI):
                 os.remove(eski)
             except OSError:
                 pass
-    return depo_json.yaz(yol, veri)
+    return depo_json.yaz(yol, veri, ozel=True)  # öğrenci kaydı: yalnız sahibi okur
 
 
 def _json_oku(yol):

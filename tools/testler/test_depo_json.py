@@ -50,6 +50,39 @@ class DepoJson(unittest.TestCase):
         self.assertEqual(depo_json.oku_kati(self.yol), veri)
         self.assertEqual(os.listdir(os.path.dirname(self.yol)), ["veri.json"])
 
+    @unittest.skipIf(os.name == "nt", "Windows'ta izin biti yok")
+    def test_izinler_kisisel_veri_ozel_otekiler_olagan(self):
+        # İnceleme k3: ders, taslak ve ayar dosyaları olağan izinle (elle yazılmış dosya gibi); kişisel veri 0600.
+        with open(os.path.join(self.tmp.name, "elle.txt"), "w") as f:
+            f.write("x")
+        olagan = os.stat(os.path.join(self.tmp.name, "elle.txt")).st_mode & 0o777
+        izin = lambda yol: os.stat(yol).st_mode & 0o777  # noqa: E731
+        depo_json.yaz(self.yol, {"a": 1})
+        self.assertEqual(izin(self.yol), olagan)
+        depo_json.guncelle(self.yol, lambda a: a.update(b=2), {})
+        self.assertEqual(izin(self.yol), olagan)
+        ozel = os.path.join(self.tmp.name, "ozel.json")
+        depo_json.yaz(ozel, {"a": 1}, ozel=True)
+        self.assertEqual(izin(ozel), 0o600)
+        depo_json.guncelle(ozel, lambda a: a.update(b=2), {}, ozel=True)
+        self.assertEqual(izin(ozel), 0o600)
+        import kayit_deposu
+        kayit = os.path.join(self.tmp.name, "kayitlar", "ada-123", "ders.json")
+        kayit_deposu.atomik_yaz(kayit, {"ogrenci": "Ada"})
+        self.assertEqual(izin(kayit), 0o600, "öğrenci kaydını yalnız sahibi okur")
+        eski = (os.environ.get("KLINIK_KOC_VERI"), os.environ.get("KLINIK_KOC_KAYIT"))
+        os.environ["KLINIK_KOC_VERI"] = os.path.join(self.tmp.name, "veri")
+        os.environ["KLINIK_KOC_KAYIT"] = os.path.join(self.tmp.name, "veri", "kayitlar")
+        try:
+            ders_sonu.ayar_guncelle(lambda a: a.update(arac_bekleme_sn=120))
+            self.assertEqual(izin(ders_sonu.ayar_yolu()), olagan, "ayar dosyası olağan izinle")
+        finally:
+            for k, v in zip(("KLINIK_KOC_VERI", "KLINIK_KOC_KAYIT"), eski):
+                if v is None:
+                    os.environ.pop(k, None)
+                else:
+                    os.environ[k] = v
+
     def test_guncelle_iki_yazarda_kayip_olmaz(self):
         depo_json.yaz(self.yol, {})
 

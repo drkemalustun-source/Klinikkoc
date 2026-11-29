@@ -127,7 +127,7 @@ def taslak(kimlik, ders):
 def taslak_yaz(kimlik, ders, veri):
     veri = dict(veri)
     veri["guncelleme"] = datetime.datetime.now().isoformat(timespec="seconds")
-    _json_yaz(_taslak_yolu(kimlik, ders), veri)
+    _json_yaz(_taslak_yolu(kimlik, ders), veri, ozel=True)  # öğrencinin kayıt klasöründe: yalnız sahibi okur
     return veri
 
 

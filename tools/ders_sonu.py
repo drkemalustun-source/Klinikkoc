@@ -354,7 +354,7 @@ def kartlari_guncelle(kimlik, ders, kayit, klasor):
         if kid not in {x["id"] for x in yeni} and not k.get("ogrenildi"):
             yeni.append(k)
     d["kartlar"][ders] = yeni[:EN_COK_KART]
-    _json_yaz(kart_yolu(kimlik), d)
+    _json_yaz(kart_yolu(kimlik), d, ozel=True)
     return d["kartlar"][ders]
 
 
@@ -386,7 +386,7 @@ def sinav_kartlari_ekle(kimlik, ders, sorular):
         eklenen.append(kart)
     if eklenen:
         d["kartlar"][ders] = liste
-        _json_yaz(kart_yolu(kimlik), d)
+        _json_yaz(kart_yolu(kimlik), d, ozel=True)
     return eklenen
 
 
@@ -421,7 +421,7 @@ def kart_sonucu(kimlik, ders, kart_id, dogru):
         kart.pop("ogrenildi", None)
     kart["kutu"] = kutu
     kart["sonuclar"] = (kart.get("sonuclar") or [])[-9:] + [{"tarih": b, "dogru": bool(dogru)}]
-    _json_yaz(kart_yolu(kimlik), d)
+    _json_yaz(kart_yolu(kimlik), d, ozel=True)
     return kart
 
 
