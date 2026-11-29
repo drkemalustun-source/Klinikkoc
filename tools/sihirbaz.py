@@ -2145,6 +2145,103 @@ def denetle(ders):
     return sonuc
 
 
+# ---------- Ögelere bölünmüş alıntı: ders düzeyinde toplam (son denetim Ö1) ----------
+# Kopya denetimi her ögeyi (önemli nokta, soru, bölüm, vaka...) tek başına yapar. Bir alıntı birçok ögeye kısa parçalar
+# hâlinde bölünürse (ör. 9'ar sözcük) her öge tek başına temiz görünür. Paketle, her pakete giren BÜTÜN yazıya bakar:
+# bir kaynağın (makale metni ya da paketten daha kapalı bir not) en az PARCA_SOZCUK sözcüklük aynı parçaları ögeler
+# boyunca toplam BOLUNMUS_ALINTI sözcüğe ulaşırsa uyarır ve ögeleri listeler. Paketleme durmaz (yalnız uyarı). Toplamda
+# parçaların bütün sözcükleri sayılır (öge düzeyindeki parçalı alıntı kuralı kısa sözcükleri ve sayıları saymaz).
+BOLUNMUS_ALINTI = 40
+_PAKET_ADI = {"acik": "Herkese açık pakette", "fakulte": "Fakülte paketinde"}
+
+
+def _paketteki_yazilar(klasor):
+    """Paket klasörüne giren öğrenciye görünen yazılar, öge öge: [(öge adı, yazı)]. Not sayfaları (kaynak/) ve künye
+    (kaynaklar.json) sayılmaz: notun kendisi o pakete zaten girer, künye alıntı değildir."""
+    out = []
+
+    def ekle(ad, x):
+        yazi = " \n".join(y for y in anlatim_kaydi.okunan_yazilar(x) if y.strip()) if not isinstance(x, str) else x
+        if yazi.strip():
+            out.append((ad, yazi))
+    eg = _json_oku(os.path.join(klasor, "egitmen.json"), {}) or {}
+    for h in eg.get("hedefler") or []:
+        ekle("Hedef %s" % h.get("id"), {k: h.get(k) for k in ("baslik", "ogretmenKontrolu") if h.get(k)})
+    for liste, ad, alan in (("ogretmenNotlari", "Dikkat edilecek", "kural"), ("yanilgilar", "Yanılgı", "metin"),
+                            ("onemliNoktalar", "Önemli nokta", "metin")):
+        for x in eg.get(liste) or []:
+            ekle("%s %s" % (ad, x.get("id")), str(x.get(alan) or ""))
+    for x in eg.get("soruBankasi") or []:
+        ekle("Soru %s" % x.get("id"), {k: v for k, v in x.items() if k not in _OGE_YAPI})
+    for x in eg.get("cizimler") or []:
+        ekle("Çizim %s" % x.get("id"), {k: x.get(k) for k in ("baslik", "tarif", "komut") if x.get(k)})
+    for k, x in (eg.get("gorseller") or {}).items():
+        ekle("Makale şekli %s" % k, {a: x.get(a) for a in ("baslik", "aciklama") if x.get(a)})
+    if eg.get("aciklama"):
+        ekle("Öğrenciye açıklama", str(eg["aciklama"]))
+    dj = _json_oku(os.path.join(klasor, "ders.json"), None)
+    if isinstance(dj, dict):
+        for sec in dj.get("sections") or []:
+            if isinstance(sec, dict):
+                ekle("Bölüm %s (%s)" % (sec.get("id"), sec.get("title")),
+                     anlatim_kaydi.denetim_metinleri(sec.get("steps"), sec.get("title"))["tam"])
+        for yol, yazi in _iskelet_yazilari(dj):  # üst bilgi (taslağa alınan dersten) ve görsel tanımları
+            ekle("Üst bilgi (%s)" % yol, yazi)
+    for kart in sorted(glob.glob(os.path.join(glob.escape(klasor), "vakalar", "*.json"))):
+        import vaka_denetle
+        k = _json_oku(kart, {}) or {}
+        ekle("Vaka %s" % os.path.basename(kart)[:-5], " \n".join(y for _, y in vaka_denetle.metinleri_gez(k)
+                                                                 if isinstance(y, str) and y.strip()))
+    tekil, gorulen = [], set()
+    for ad, yazi in out:  # aynı yazı (ör. hedef hem egitmen.json'da hem ders.json'da) bir kez sayılır
+        anahtar = tuple(anlatim_kaydi._sozcukler(yazi))
+        if anahtar and anahtar not in gorulen:
+            gorulen.add(anahtar)
+            tekil.append((ad, yazi))
+    return tekil
+
+
+def bolunmus_alintilar(t, klasor, paket):
+    """Pakete giren yazıda ögelere bölünmüş alıntı: [{"paket", "kaynak", "toplam", "ogeler", "uyari"}] (bkz.
+    BOLUNMUS_ALINTI). Kaynaklar: bu bilgisayardaki makale metinleri (künyesi sayılmaz) ve bu paketten daha kapalı notlar
+    ("Hiç paylaşılmaz", onay bekleyen; açık paket için "Yalnız fakülte" de)."""
+    import ders_paketi
+    yazilar = _paketteki_yazilar(klasor)
+    if not yazilar:
+        return []
+    kaynaklar = []
+    for n in t.get("notlar", []):
+        if paket in _not_erisimi(n):
+            continue  # not bu pakete zaten giriyor
+        yol = os.path.join(dosya_klasoru(t["ders"]), "notlar", n["id"], "bolumler.json")
+        kisa = _dosya_dizileri(yol, lambda y: " \n".join(
+            "%s\n%s" % (b.get("baslik", ""), b.get("metin", "")) for b in (_json_oku(y, []) or [])))[1]
+        neden = "onayınızı bekleyen" if n.get("onay_bekliyor") else "'%s' kademesindeki" % KADEME_ADI.get(n.get("kademe"), "?")
+        kaynaklar.append(("%s \"%s\" notundan" % (neden, n.get("ad")), kisa, None))
+    kunye = _kunye_dizileri(t)[1]
+    makale = os.path.join(ders_paketi.KOK, "lessons", ortak.ozel_kimlik(t["ders"]), "makale-metin")
+    for k in sorted(glob.glob(os.path.join(glob.escape(makale), "*"))):
+        kisa = set()
+        for yol in sorted(glob.glob(os.path.join(glob.escape(k), "sayfa-*.txt"))):
+            kisa |= _dosya_dizileri(yol, _metin_dosyasi)[1]
+        if kisa:
+            kaynaklar.append(("makalenin metninden (%s)" % os.path.basename(k), kisa, kunye))
+    out = []
+    for kaynak_adi, kisa, haric in kaynaklar:
+        ogeler, toplam = [], 0
+        for ad, yazi in yazilar:
+            n, _ = anlatim_kaydi.parcali_ortusme(yazi, kisa, haric=haric, hepsi=True)
+            if n:
+                ogeler.append(ad)
+                toplam += n
+        if toplam >= BOLUNMUS_ALINTI:
+            out.append({"paket": paket, "kaynak": kaynak_adi, "toplam": toplam, "ogeler": ogeler, "uyari": (
+                "%s %s birden çok ögeye bölünmüş bir alıntı olabilir: ögelerdeki kaynakla aynı parçalar toplam %d sözcük "
+                "(%s). Her öge tek başına denetimden geçti ve paketleme durmadı; bu ögeleri kendi cümlelerinizle yazmanız "
+                "önerilir." % (_PAKET_ADI.get(paket, paket), kaynak_adi, toplam, ", ".join(ogeler)))})
+    return out
+
+
 def _ders_klasoru_yaz(t, hedef, kademeler, ders_adi):
     """Taslaktan bir ders klasörü yazar; yalnız verilen kademelerdeki not, vaka ve sorular girer.
     ders_adi: paketteki ders kimliği (açık pakette <ders>, fakültede ozel-<ders>)."""
@@ -2438,6 +2535,9 @@ def paketle(ders, cikis=None, kur=True):
             _ders_klasoru_yaz(t, klasor, kademeler, ust)
             if ad == "fakulte":
                 _onayli_gorselleri_koy(t, klasor)
+            for b in bolunmus_alintilar(t, klasor, ad):  # ögelere bölünmüş alıntı: yalnız uyarı (Ö1)
+                sonuc.setdefault("bolunmus_alintilar", []).append(b)
+                sonuc["uyarilar"].append(b["uyari"])
             zip_yolu = os.path.join(cikis, "%s-%s.zip" % (ders, ad))
             _zip_yaz(klasor, ust, zip_yolu)
             sonuc["paketler"][ad] = {"dosya": zip_yolu, "boyut_kb": round(os.path.getsize(zip_yolu) / 1024, 1),

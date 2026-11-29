@@ -142,6 +142,12 @@ Alıntı denetimi (kopya denetimi) şöyle çalışır:
 - Makalenin künyesi (kısa adı, başlığı, atfı) alıntı sayılmaz; pakette zaten vardır.
 - Kaynak etiketi kısa bir künyedir (ör. "Su ve ark. 2010, s. 8"): **en çok 120 karakter**. Kısa künye her pakete
   girer. Daha uzun etiketli bölüm de yalnız bu bilgisayarda kalır.
+- **Ögelere bölünmüş alıntı (yalnız uyarı):** denetim her ögeyi tek başına yapar. Paketle ayrıca her pakete giren
+  bütün yazıya (hedefler, önemli noktalar, dikkat edilecekler, yanılgılar, sorular, çizimler, şekil yazıları, bölümler,
+  vakalar, üst bilgi) birlikte bakar: bir kaynağın (makale metni ya da o paketten daha kapalı bir not) en az 5
+  sözcüklük aynı parçaları ögeler boyunca toplam **40 sözcüğe** ulaşırsa Paketle sonucunda uyarı çıkar ve ögeler
+  listelenir ("… birden çok ögeye bölünmüş bir alıntı olabilir …"). Paketleme durmaz. Toplamda parçaların bütün
+  sözcükleri sayılır; aynı yazı iki dosyada (ör. hedef hem `egitmen.json`'da hem `ders.json`'da) bir kez sayılır.
 - **Sınırı:** program yalnız aynen (ya da parçalara bölünmüş) kopyayı yakalar. Başka sözcüklerle yeniden yazılmış ya
   da çevrilmiş bir alıntıyı yakalamaz; önizlemede metni okumak öğretmenin işidir.
 

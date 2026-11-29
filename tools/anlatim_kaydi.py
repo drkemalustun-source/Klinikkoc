@@ -363,7 +363,7 @@ def ortak_parca(metin, kaynak_dizileri, n=KOPYA_SOZCUK, haric=None):
     return None
 
 
-def parcali_ortusme(metin, kaynak_dizileri, n=PARCA_SOZCUK, haric=None):
+def parcali_ortusme(metin, kaynak_dizileri, n=PARCA_SOZCUK, haric=None, hepsi=False):
     """Metnin, kaynakla en az n sözcük art arda aynı olan parçalarının kapladığı toplam sözcük sayısı ve ilk parça.
     Alıntı şekillere bölünüp sırası karıştırılsa ya da araya başka yazı girse de parçalar tek tek bulunur.
     Toplamda yalnız en az üç harfli sözcükler sayılır: sayı ve kısaltma dizileri (ör. "IL-1β, IL-6, IL-12", "PD 5 mm")
@@ -380,4 +380,6 @@ def parcali_ortusme(metin, kaynak_dizileri, n=PARCA_SOZCUK, haric=None):
             if ilk is None:
                 ilk = " ".join(g for _, g in c[i:i + n])
             kapli[i:i + n] = [True] * n
+    if hepsi:  # bütün sözcükler (ders düzeyindeki toplam için: bkz. sihirbaz.bolunmus_alintilar)
+        return sum(kapli), ilk
     return sum(1 for k, w in zip(kapli, s) if k and len(w) >= 3 and not w.isdigit()), ilk

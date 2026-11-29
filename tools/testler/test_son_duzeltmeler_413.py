@@ -336,6 +336,119 @@ class TurkceBuyukHarfVeUnicode(Temel):
             self.assertEqual([x["id"] for x in eg.get("onemliNoktalar", [])], ["N8"], paket)
 
 
+# Makalenin 45 sözcüklük cümlesi (her sözcük en az üç harfli: hepsi toplamda sayılır); 9'ar sözcüklük beş parçaya bölünür.
+UZUN_MAKALE = ("Researchers followed eighty adult patients with treated chronic periodontitis during three years and recorded "
+               "probing depth bleeding scores plaque index radiographic bone levels tooth mobility furcation status smoking "
+               "habits and supportive therapy attendance before concluding that irregular maintenance visits predicted "
+               "further attachment loss over time")
+
+# "Yalnız fakülte" notun 45 sözcüklük cümlesi (her sözcük en az üç harfli)
+FAKULTE_UZUN = ("Kliniğimizde başlangıç muayenesinde sondalama değerleri altı noktadan ölçülür kanama varlığı ayrıca işaretlenir "
+                "plak indeksi kaydedilir radyografide kemik düzeyi incelenir furkasyon tutulumu sınıflandırılır hareketlilik "
+                "derecesi yazılır sigara alışkanlığı sorgulanır diyabet kontrolü öğrenilir ilaç listesi güncellenir destek "
+                "tedavisi randevuları planlanır hastanın motivasyonu değerlendirilir eğitim materyali verilir sonuçlar "
+                "hasta dosyasına işlenir")
+
+
+def parcala(metin, n=9):
+    k = metin.split()
+    return [" ".join(k[i:i + n]) for i in range(0, len(k), n)]
+
+
+class OgelereBolunmusAlinti(Temel):
+    """Ö1 (S04, S13): alıntı birçok ögeye kısa parçalar hâlinde bölününce her öge tek başına temiz görünür. Paketle,
+    her pakete giren bütün yazıya bakar; aynı parçalar toplam 40 sözcüğe ulaşırsa uyarır (paketleme durmaz)."""
+
+    def taslak(self, ders="akut", notlu=True):
+        d = super().taslak(ders, notlu)
+        with open(self.kurulu(d, "makale-metin", "K1", "sayfa-02.txt"), "w", encoding="utf-8") as f:
+            f.write("Results\n\n" + UZUN_MAKALE + ". Other unrelated sentences follow here in the article text.")
+        return d
+
+    def test_dokuzar_sozcukluk_bes_ogeye_bolunmus_alinti_uyarilir(self):
+        d = self.taslak()
+        parcalar = parcala(UZUN_MAKALE)
+        self.assertEqual([len(p.split()) for p in parcalar], [9] * 5)
+        for p in parcalar:
+            sh.oge_kaydet(d, "onemli", {"metin": p})
+        sh.oge_kaydet(d, "onemli", {"metin": "Kendi cümlemle yazdığım temiz bir önemli nokta."})
+        self.assertNotIn("yerel_kalanlar", sh.denetle(d), "her öge tek başına temiz görünür")
+        r = sh.paketle(d, cikis=self.cikis)
+        b = r["bolunmus_alintilar"]
+        self.assertEqual([(x["paket"], x["kaynak"], x["toplam"]) for x in b],
+                         [("acik", "makalenin metninden (K1)", 45), ("fakulte", "makalenin metninden (K1)", 45)])
+        self.assertEqual(b[0]["ogeler"], ["Önemli nokta N%d" % i for i in range(1, 6)])
+        self.assertEqual(b[0]["uyari"],
+                         "Herkese açık pakette makalenin metninden (K1) birden çok ögeye bölünmüş bir alıntı olabilir: ögelerdeki "
+                         "kaynakla aynı parçalar toplam 45 sözcük (Önemli nokta N1, Önemli nokta N2, Önemli nokta N3, Önemli "
+                         "nokta N4, Önemli nokta N5). Her öge tek başına denetimden geçti ve paketleme durmadı; bu ögeleri "
+                         "kendi cümlelerinizle yazmanız önerilir.")
+        self.assertIn(b[0]["uyari"], r["uyarilar"])
+        self.assertTrue(b[1]["uyari"].startswith("Fakülte paketinde makalenin metninden (K1)"))
+        # Uyarı yalnız uyarıdır: paketler üretildi, ögeler içinde.
+        eg = yt.json.loads(self.paket_dosyalari()["acik"]["akut/egitmen.json"])
+        self.assertEqual(len(eg["onemliNoktalar"]), 6)
+
+    def test_esigin_altinda_uyari_yok(self):
+        # Son denetimin S04'ü: 4 x 9 = 36 sözcük; eşik (40) altında kalır.
+        d = self.taslak()
+        for p in parcala(UZUN_MAKALE)[:4]:
+            sh.oge_kaydet(d, "onemli", {"metin": p})
+        r = sh.paketle(d, cikis=self.cikis)
+        self.assertNotIn("bolunmus_alintilar", r)
+
+    def test_farkli_ogelere_bolunmus_alinti_ve_kademe(self):
+        # Parçalar önemli noktaya, açık bölümlere ve açık soruya dağılmış; ayrıca "Yalnız fakülte" notun cümlesi açık
+        # ögelere bölünmüş: o yalnız açık pakette uyarılır (not fakülte paketine zaten girer).
+        d = self.taslak()
+        p = parcala(UZUN_MAKALE)
+        sh.oge_kaydet(d, "onemli", {"metin": p[0]})
+        t = sh.taslak_oku(d)
+        t["bolumler"] = [{"id": "B%d" % i, "baslik": "Bölüm %d" % i, "kademe": "acik", "hedefler": ["H1"], "kaynak": "canli",
+                          "onay": {"tarih": "2026-11-29 10:00"}, "adimlar": [{"id": "B%d-a1" % i, "say": metin}]}
+                         for i, metin in ((1, p[1]), (2, p[2]))]
+        sh.taslak_yaz(d, t)
+        sh.oge_kaydet(d, "sorular", {"id": "S1", "metin": p[3] + "?", "tur": "acik", "kademe": "acik", "hedef": "H1",
+                                     "ornek_cevap": "Kendi cümlemle örnek cevap."})
+        sh.oge_kaydet(d, "onemli", {"metin": p[4]})
+        sh.not_ekle(d, ("# Klinik\n\n" + FAKULTE_UZUN + ". Notun geri kalanı burada sürer ve başka konulara geçer.")
+                    .encode("utf-8"), "klinik.md", "fakulte")
+        for parca in parcala(FAKULTE_UZUN):
+            sh.oge_kaydet(d, "dikkat", {"metin": parca})
+        self.assertNotIn("yerel_kalanlar", sh.denetle(d))
+        r = sh.paketle(d, cikis=self.cikis)
+        ozet = [(x["paket"], x["kaynak"]) for x in r["bolunmus_alintilar"]]
+        self.assertIn(("acik", "makalenin metninden (K1)"), ozet)
+        self.assertIn(("fakulte", "makalenin metninden (K1)"), ozet)
+        self.assertIn(("acik", "'Yalnız fakülte' kademesindeki \"klinik.md\" notundan"), ozet)
+        self.assertNotIn(("fakulte", "'Yalnız fakülte' kademesindeki \"klinik.md\" notundan"), ozet)
+        makale = next(x for x in r["bolunmus_alintilar"] if x["paket"] == "acik" and x["kaynak"].startswith("makale"))
+        self.assertEqual(makale["ogeler"], ["Önemli nokta N1", "Önemli nokta N2", "Soru S1", "Bölüm B1 (Bölüm 1)",
+                                            "Bölüm B2 (Bölüm 2)"])
+        fakulte = next(x for x in r["bolunmus_alintilar"] if x["kaynak"].endswith("\"klinik.md\" notundan"))
+        self.assertEqual((fakulte["toplam"], fakulte["ogeler"]), (45, ["Dikkat edilecek D%d" % i for i in range(1, 6)]))
+
+    def test_toplamda_kisa_sozcukler_de_sayilir(self):
+        # Son denetimin T4'ü gibi: kısa sözcükleri (in, of, a, the) olan 40 sözcüklük makale metni 8'er sözcük beş ögeye
+        # bölünmüş. Toplamda bütün sözcükler sayılır: 40.
+        d = self.taslak()
+        k = ("In a cohort of adults the use of an oral rinse was tied to a drop in the rate of gum bleeding and it was "
+             "not tied to any rise in the rate of tooth stain or of taste change").split()
+        self.assertEqual(len(k), 40)
+        with open(self.kurulu(d, "makale-metin", "K1", "sayfa-03.txt"), "w", encoding="utf-8") as f:
+            f.write(" ".join(k) + ".")
+        for i in range(5):
+            sh.oge_kaydet(d, "onemli", {"metin": " ".join(k[i * 8:(i + 1) * 8])})
+        r = sh.paketle(d, cikis=self.cikis)
+        self.assertEqual([(x["paket"], x["toplam"]) for x in r["bolunmus_alintilar"]], [("acik", 40), ("fakulte", 40)])
+
+    def test_alintisiz_derste_uyari_yok(self):
+        d = self.taslak()
+        sh.oge_kaydet(d, "onemli", {"metin": "Kendi cümlemle yazdığım temiz bir önemli nokta."})
+        self.bolum(d, kademe="acik")
+        self.assertNotIn("bolunmus_alintilar", sh.paketle(d, cikis=self.cikis))
+
+
 class SunucudaGorselOnayi(yt.SunucudaNotOnayi):
     kurulu = yt.PaketteBolumler.kurulu
     elle_ders_koy = Temel.elle_ders_koy
