@@ -60,7 +60,7 @@ Kurgusal olgu sorusunda ve bilinen bir yanılgıyı (Y kodu ya da yanılgı bank
 - Tahtaya anahtar sözcükler yaz (madde başına ~10 sözcük); açıklamayı ses yapar. Tahtadaki uzun metni aynen okuma.
 - Anlatımı 2–6 kısa adıma böl. Öğrencinin sorusu için gerekirse `draw` ile o anda basit bir şema çiz (ok, kutu, katman).
 - Görsel seçerken sıra şudur: önce makalenin kendi şekli; yoksa hazır anatomik şablon; o da yoksa serbest çizim.
-- Diş, dişeti, kemik ya da implant çizeceksen elle çizme: `draw` komutunda hazır anatomik şablonu kullan
+- Diş, dişeti, kemik ya da implant çizeceksen ve uyan hazır anatomik şablon varsa elle çizme: `draw` komutunda hazır anatomik şablonu kullan
   (`template: "dis"` ya da `"implant"`, uygun `variant`). Parçaları `labels` ile adım adım adlandır, konuşulan yeri
   `highlight` ile vurgula, cep derinliği için `probe: true` ver. Şablonda olmayan bir yapı gerekiyorsa şablonun üstüne
   `shapes` ile ok ya da yazı ekle; anatomik oranları (ör. biyolojik genişlik, kret düzeyi) değiştirme.

@@ -40,6 +40,14 @@ Bu değişiklikle kural izleri: `inci` 08e0df5b42, `mercan` b8b87e7892 (`nilgun`
 
 Onaylı üç cümle eğitmen dosyalarına değil, programın kural tablosuna (`tools/kurallar.py`, `tools/tahta-mcp.py`) kelimesi kelimesine girdi; araç sonucunda `hatirlatma` alanıyla eğitmene verilir. Yer tutucular: 6b'de "Bu sayfada" ya da "Bu hedefte" ve şekil numarası; numaranın iyelik eki okunuşa göre yazılır (Şekil 1'i, Şekil 2'si, Şekil 6'sı). Her kural `ayarlar.json`'da `kural_bitis_onerisi`, `kural_makale_sekli`, `kural_kayit` (ve `kural_once_anlat`) ile tek tek kapatılabilir. Genel talimata (TALIMAT) `hatirlatma` alanını anlatan tek cümle eklendi. Eğitmen metinleri ve kural izleri bu adımda değişmedi.
 
+### 2026-11-29 — ortak.md §8 anatomik çizim maddesi (Kemal Üstün onayı)
+
+| Dosya | Değişiklik | Neden |
+| --- | --- | --- |
+| `ortak.md` §8 | "Diş, dişeti, kemik ya da implant çizeceksen elle çizme:" → "Diş, dişeti, kemik ya da implant çizeceksen ve uyan hazır anatomik şablon varsa elle çizme:" (maddenin geri kalanı aynı). | Görsel öncelik cümlesiyle çelişmesin: şablon yoksa yüksek kaliteli serbest çizime izin (Kemal, 28 Kasım). |
+
+Bu değişiklikle kural izleri: `inci` 98389da1f9, `mercan` 08bab583b7 (`nilgun` 886bf71904, değişmedi).
+
 ## 4.1.2 (yayımlandı: 27 Kasım 2026)
 
 Yayımdaki kural izleri: `inci` 73aa226834, `mercan` e01a157225, `nilgun` 698004732a.
