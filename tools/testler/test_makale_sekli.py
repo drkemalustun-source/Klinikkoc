@@ -407,5 +407,23 @@ class HedefAlani(SekilTesti):
         self.assertNotIn("hedef_gorselleri", eski["ders"], "görseli hedefe bağlanmamış derste çıktı değişmez")
 
 
+class SihirbazSayfasi(unittest.TestCase):
+    def test_sekil_kartinda_hedef_secimi(self):
+        yol = os.path.join(KOK, "js", "sihirbaz.js")
+        if not os.path.exists(yol):
+            self.skipTest("öğrenci sürümü: ders hazırlama dosyaları yok")
+        with open(yol, encoding="utf-8") as f:
+            js = f.read()
+        govde = js.split("function gorselleriCiz()")[1].split("\n  function ")[0]
+        self.assertIn("hedefSecimi(g.hedef)", govde, "çizimlerdeki hedef seçiminin aynısı")
+        self.assertIn("liste: 'gorseller', oge: { id: g.id, hedef: h.value }", govde)
+
+
+class GenelTalimat(unittest.TestCase):
+    def test_hatirlatma_alani_anlatilir(self):
+        import mcp_araclar
+        self.assertIn("'hatirlatma' alanı varsa", mcp_araclar.TALIMAT)
+
+
 if __name__ == "__main__":
     unittest.main()
