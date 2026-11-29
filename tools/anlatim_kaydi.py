@@ -27,6 +27,8 @@ EN_COK_KAYIT = 200          # ders başına günlükte tutulan en çok çağrı 
 OMUR_SN = 30 * 24 * 3600    # bundan eski çağrılar günlükten düşer
 DERSSIZ = "_derssiz"
 KOPYA_SOZCUK = 10           # bu kadar sözcük art arda aynıysa "aynen alınmış" sayılır
+PARCA_SOZCUK = 5            # parçalı alıntı: en az bu kadar sözcük art arda aynı olan parçalar sayılır
+PARCA_TOPLAM = 20           # bir adımda bu parçaların kapladığı sözcük sayısı buna ulaşırsa "parçalı alıntı" sayılır
 EN_UZUN_YAZI = 6000         # tek bir yazı alanı bundan uzunsa (gömülü veri olabilir) bölüm kabul edilmez
 EN_UZUN_KAYNAK = 120        # kaynak etiketi (📄 düğmesinin yazısı) kısa bir künyedir; bundan uzunu kabul edilmez
 
@@ -141,25 +143,94 @@ def canli_ozellikleri(adim):
     return list(dict.fromkeys(out))
 
 
-def _yazilar(x, kaynaksiz=False):
-    """Bir adımdaki (ya da komuttaki) bütün yazı değerleri. kaynaksiz: 'kaynak' komutlarının yazıları alınmaz
-    (künye ve DOI bölümde olabilir; kopya ve yayın izi denetimine girmez)."""
+def _yazilar(x):
+    """Bir adımdaki (ya da komuttaki) bütün yazı değerleri, alan ayırt etmeden (gömülü veri ve uzunluk taraması için)."""
     if isinstance(x, str):
         yield x
     elif isinstance(x, dict):
-        if kaynaksiz and x.get("type") == "kaynak":
-            return
         for v in x.values():
-            yield from _yazilar(v, kaynaksiz)
+            yield from _yazilar(v)
     elif isinstance(x, list):
         for v in x:
-            yield from _yazilar(v, kaynaksiz)
+            yield from _yazilar(v)
+
+
+# Komutların ve soruların YAPI alanları: tahtada yazı olarak okunmazlar (tür, kimlik, renk, şablon ve parça adı,
+# dosya ve bağlantı, hedef kimliği...). Bu listede OLMAYAN her alan okunan yazı sayılır: yeni bir alan eklenip burada
+# sınıflanmazsa denetimden kaçmaz, yalnız okunan metne katılır (tools/testler: sözlükteki her alan sınıflanmış olmalı).
+YAPI_ALANLARI = frozenset((
+    "type", "kind", "id", "cue", "anchor", "align", "color", "fill", "stroke", "style", "shape", "direction", "state",
+    "parent", "path", "template", "variant", "asset", "viewBox", "d", "labels", "highlight", "region", "sil", "video",
+    "src", "youtube", "eylem", "makale", "olcu", "aktif", "goal", "goals", "bloom", "basis", "misconception", "targets"))
+# Okunan yazı alanları (belge niteliğinde; sınıflama testi bu iki listeyi birlikte kullanır).
+OKUNAN_ALANLAR = frozenset((
+    "say", "text", "subtitle", "title", "items", "term", "definition", "caption", "label", "headers", "rows", "secenekler",
+    "sutun_secenekleri", "dogru", "nodes", "columns", "credit", "bolumler", "baslik", "ad", "etiket", "sol_etiket",
+    "sag_etiket", "prompt", "options", "explanation", "why", "scenario", "hints", "rubric", "criterion", "modelAnswer",
+    "review", "sourceRef", "isaretle", "etiket_surukle", "shapes", "veri", "calismalar", "ozet", "kaynak", "board",
+    "question"))
+
+
+def _ayir(x, okunan, yapi, kaynaksiz, alan=None):
+    if isinstance(x, str):
+        (yapi if alan in YAPI_ALANLARI else okunan).append(x)
+    elif isinstance(x, (int, float)) and not isinstance(x, bool):
+        if alan == "text":  # şekil yazısı sayı olabilir (ör. bir alıntının içindeki "40")
+            okunan.append(str(x))
+    elif isinstance(x, dict):
+        if alan in YAPI_ALANLARI:
+            yapi.extend(_yazilar(x))
+            return
+        kaynak_mi = x.get("type") == "kaynak"
+        for k, v in x.items():
+            if kaynak_mi and kaynaksiz and k not in YAPI_ALANLARI:
+                continue
+            _ayir(v, okunan, yapi, kaynaksiz, k)
+    elif isinstance(x, list):
+        for v in x:
+            _ayir(v, okunan, yapi, kaynaksiz, alan)
+
+
+def okunan_yazilar(x, kaynaksiz=False):
+    """Bir adımın (ya da komutun) öğrenciye görünen ya da okunan yazıları, OKUMA SIRASIYLA ve ayrı ayrı: say, tahta
+    yazıları, şekil ve kutu yazıları, etiketler, başlıklar, maddeler, tablo hücreleri, kavramsal şablonun veri
+    etiketleri, soru metinleri. Yapı alanları (type, kind, id, renk, şablon adı...) alınmaz: araya girip art arda gelen
+    yazı parçalarını birbirinden koparmasınlar. kaynaksiz: 'kaynak' komutunun etiketi alınmaz."""
+    okunan = []
+    _ayir(x, okunan, [], kaynaksiz)
+    return okunan
+
+
+def yapi_yazilari(x):
+    """Yapı alanlarındaki yazılar (kimlik, şablon adı...). Öğrenciye görünmezler ama dosyada dururlar: her biri kopya
+    denetiminden tek başına geçer."""
+    yapi = []
+    _ayir(x, [], yapi, False)
+    return yapi
+
+
+def _adim_ozeti(a):
+    return {k: a.get(k) for k in ("say", "board", "question", "sourceRef")}
 
 
 def bolum_metni(adimlar, kaynaksiz=True):
-    """Bölümün öğrenciye görünen ya da okunan bütün metni (say, tahta yazıları, şekil yazıları), tek yazı olarak."""
-    return " \n".join(s for a in adimlar or [] if isinstance(a, dict)
-                      for s in _yazilar({k: a.get(k) for k in ("say", "board", "question", "sourceRef")}, kaynaksiz))
+    """Bölümün öğrenciye görünen ya da okunan bütün metni (say, tahta yazıları, şekil yazıları), okuma sırasıyla tek
+    yazı olarak. kaynaksiz: 'kaynak' komutlarının etiketi alınmaz (künye, DOI ve yayınevi adı etikette olağandır; yayın
+    izi denetimi bu metinle yapılır)."""
+    return " \n".join(s for a in adimlar or [] if isinstance(a, dict) for s in okunan_yazilar(_adim_ozeti(a), kaynaksiz))
+
+
+def denetim_metinleri(adimlar, *ekler):
+    """Kopya denetiminin baktığı metinler. ekler: bölümün ya da çizimin başlığı, tarifi gibi ek okunan yazılar.
+      izsiz    kaynak etiketleri dışındaki okunan metin (yayın izi denetimi)
+      tam      okunan bütün metin, okuma sırasıyla tek yazı (şekillere, maddelere bölünmüş alıntı yeniden birleşir)
+      adimlar  her adımın okunan metni (parçalı alıntı adım adım sayılır)
+      yapi     yapı alanlarındaki yazılar (her biri tek başına aranır)"""
+    adimlar = [a for a in adimlar or [] if isinstance(a, dict)]
+    ek = [str(e) for e in ekler if str(e or "").strip()]
+    adim_metinleri = [" \n".join(okunan_yazilar(_adim_ozeti(a))) for a in adimlar]
+    return {"izsiz": " \n".join(ek + [bolum_metni(adimlar)]), "tam": " \n".join(ek + adim_metinleri),
+            "adimlar": ek + adim_metinleri, "yapi": [s for a in adimlar for s in yapi_yazilari(_adim_ozeti(a))]}
 
 
 def kaynak_etiketleri(adimlar):
@@ -245,3 +316,22 @@ def ortak_parca(metin, kaynak_dizileri, n=KOPYA_SOZCUK, haric=None):
         if d in kaynak_dizileri and not (haric and d in haric):
             return " ".join(d)
     return None
+
+
+def parcali_ortusme(metin, kaynak_dizileri, n=PARCA_SOZCUK, haric=None):
+    """Metnin, kaynakla en az n sözcük art arda aynı olan parçalarının kapladığı toplam sözcük sayısı ve ilk parça.
+    Alıntı şekillere bölünüp sırası karıştırılsa ya da araya başka yazı girse de parçalar tek tek bulunur.
+    Toplamda yalnız en az üç harfli sözcükler sayılır: sayı ve kısaltma dizileri (ör. "IL-1β, IL-6, IL-12", "PD 5 mm")
+    kaynakla aynı diye alıntı sayılmasın. Döner: (toplam sözcük, ilk parça ya da None)."""
+    if not kaynak_dizileri:
+        return 0, None
+    s = _sozcukler(metin)
+    kapli = [False] * len(s)
+    ilk = None
+    for i in range(len(s) - n + 1):
+        d = tuple(s[i:i + n])
+        if d in kaynak_dizileri and not (haric and d in haric):
+            if ilk is None:
+                ilk = " ".join(d)
+            kapli[i:i + n] = [True] * n
+    return sum(1 for k, w in zip(kapli, s) if k and len(w) >= 3 and not w.isdigit()), ilk

@@ -1378,3 +1378,116 @@ class KaynakEtiketi(KopyaDenetimiTemeli):
         self.assertEqual(sh.denetle(d)["hatalar"], [])
         sh.paketle(d, cikis=self.cikis)
         self.assertIn(IN_MAKALE_BASLIGI.encode("utf-8"), self.paket_dosyalari()["acik"]["akut/ders.json"])
+
+
+class ParcaliAlinti(KopyaDenetimiTemeli):
+    """İnceleme Ö1: şekillere, maddelere bölünmüş alıntı kopya denetiminden kaçamaz; olağan anlatım yanlış alarm vermez."""
+
+    def cizim(self, d, komut, baslik="Bulgu"):
+        sh.oge_kaydet(d, "cizimler", {"tur": "serbest", "baslik": baslik, "komut": komut})
+        cid = sh.taslak_oku(d)["cizimler"][-1]["id"]
+        sh.cizim_onayla(d, cid)
+        return cid
+
+    def cizim_hatalari(self, d, komut):
+        t = sh.taslak_oku(d)
+        t["cizimler"] = []
+        sh.taslak_yaz(d, t)
+        self.cizim(d, komut)
+        return sh.denetle(d)["hatalar"]
+
+    @staticmethod
+    def beserli(cumle):
+        k = cumle.split()
+        return [" ".join(k[i * 5:(i + 1) * 5]) for i in range(len(k) // 5)]
+
+    def test_incelemenin_denemesi_beser_sozcuklu_sekillere_bolunmus_alinti(self):
+        d = self.taslak()
+        sekiller = [{"kind": "text", "x": 10, "y": 10 + 8 * i, "text": p} for i, p in enumerate(self.beserli(IN_MAKALE_CUMLESI))]
+        hatalar = self.cizim_hatalari(d, {"type": "draw", "shapes": sekiller})
+        self.assertEqual(len(hatalar), 1, hatalar)
+        self.assertIn("makalenin metninden (K1) uzun bir parçayı aynen içeriyor", hatalar[0])
+        with self.assertRaises(ValueError):
+            sh.paketle(d, cikis=self.cikis)
+        self.hicbir_yerde_yok(d, "soft tissue contour was")
+
+    def test_kimlikli_renkli_kutulara_bolunmus_alinti(self):
+        # Araya giren yapı alanları (id, kind, renk, hizalama) parçaları birbirinden koparmaz.
+        d = self.taslak()
+        sekiller = [{"kind": "kutu", "id": "kutu-%d" % i, "x": 5, "y": 5 + 12 * i, "w": 120, "color": "accent", "align": "left",
+                     "text": p} for i, p in enumerate(self.beserli(IN_MAKALE_CUMLESI))]
+        hatalar = self.cizim_hatalari(d, {"type": "draw", "title": "Bulgu", "shapes": sekiller})
+        self.assertTrue(any("aynen içeriyor" in x for x in hatalar), hatalar)
+
+    def test_sirasi_karistirilmis_parcalar(self):
+        # Parçalar ters sırayla yazılınca art arda on sözcük kalmaz; adımdaki parçaların toplamı sayılır.
+        d = self.taslak()
+        sekiller = [{"kind": "text", "x": 10, "y": 10 + 8 * i, "text": p}
+                    for i, p in enumerate(reversed(self.beserli(IN_MAKALE_CUMLESI)))]
+        hatalar = self.cizim_hatalari(d, {"type": "draw", "shapes": sekiller})
+        self.assertEqual(len(hatalar), 1, hatalar)
+        self.assertIn("makalenin metninden (K1) parçalara bölünmüş bir alıntı taşıyor (aynı adımda toplam", hatalar[0])
+
+    def test_bolumde_maddelere_tabloya_ve_adimlara_bolunmus_alinti(self):
+        d = self.taslak()
+        p = self.beserli(IN_GIZLI_CUMLE)
+        self.assertGreaterEqual(len(p), 4)
+        for board in ([{"type": "bullets", "title": "Not", "items": p}],
+                      [{"type": "table", "headers": ["A", "B"], "rows": [p[0:2], p[2:4]]}],
+                      [{"type": "text", "text": p[0], "style": "key"}, {"type": "point", "text": p[1]},
+                       {"type": "draw", "shapes": [{"kind": "text", "x": 1, "y": 1, "text": p[2], "anchor": "start"}]}]):
+            self.taslaga_bolum_koy(d, board, "fakulte", say="")
+            hatalar = sh.denetle(d)["hatalar"]
+            self.assertEqual(len(hatalar), 1, (board, hatalar))
+            self.assertIn("\"gizli.md\" notundan uzun bir parçayı aynen içeriyor", hatalar[0])
+        # Ardışık adımlara bölünmüş alıntı da okuma sırasıyla birleşir.
+        t = sh.taslak_oku(d)
+        t["bolumler"][0]["adimlar"] = [{"id": "B1-a%d" % i, "board": [{"type": "text", "text": x}]} for i, x in enumerate(p, 1)]
+        sh.taslak_yaz(d, t)
+        self.assertTrue(any("aynen içeriyor" in x for x in sh.denetle(d)["hatalar"]))
+
+    def test_yapi_alanina_yazilmis_alinti(self):
+        # Kimlik gibi öğrenciye görünmeyen alan da dosyada durur: tek başına aranır.
+        d = self.taslak()
+        hatalar = self.cizim_hatalari(d, {"type": "draw", "shapes": [
+            {"kind": "rect", "id": IN_MAKALE_CUMLESI, "x": 1, "y": 1, "w": 5, "h": 5}]})
+        self.assertTrue(any("makalenin metninden" in x for x in hatalar), hatalar)
+
+    def test_ingilizce_makaleyi_anlatan_turkce_bolum_yanlis_alarm_vermez(self):
+        d = self.taslak()
+        with open(self.kurulu(d, "makale-metin", "K1", "sayfa-02.txt"), "w", encoding="utf-8") as f:
+            f.write("Bleeding on probing was recorded at six sites per implant. Probing depth of 5 mm or more with bleeding "
+                    "on probing was defined as disease. IL-1β, IL-6, IL-12 and TNF-α levels were measured at baseline, "
+                    "3, 6 and 12 months. The pink esthetic score (PES) ranged from 0 to 14.")
+        self.bolum(d, "Yumuşak doku konturu", kademe="acik", adimlar=[
+            {"id": "a1", "say": "Su ve arkadaşları kırk hastada peri-implant yumuşak doku konturunu on iki ay izledi. Yazarların "
+                                "deyişiyle kritik kontur 'showed a strong association with mucosal recession', yani dişeti "
+                                "çekilmesiyle güçlü biçimde ilişkiliydi.",
+             "board": [{"type": "title", "text": "Kritik kontur", "subtitle": IN_MAKALE_BASLIGI},
+                       {"type": "bullets", "title": "Yöntem", "items": ["40 hasta, 12 ay", "Bleeding on probing (BOP): implant başına altı bölge",
+                                                                       "Hastalık: PD ≥ 5 mm ve BOP"]},
+                       {"type": "kaynak", "makale": "K1", "sayfa": 1, "text": "Su 2010, s. 1"}]},
+            {"id": "a2", "say": "Ölçülen sitokinler şunlardı: IL-1β, IL-6, IL-12 ve TNF-α; ölçümler başlangıçta, 3, 6 ve 12. ayda "
+                                "yapıldı. Pembe estetik skor sıfır ile on dört arasında değişir.",
+             "board": [{"type": "table", "headers": ["Sitokin", "Zaman"], "rows": [["IL-1β, IL-6, IL-12, TNF-α", "0, 3, 6, 12 ay"]]},
+                       {"type": "draw", "shapes": [{"kind": "kutu", "x": 5, "y": 5, "w": 80, "text": "Pink esthetic score (PES): 0–14"},
+                                                   {"kind": "text", "x": 5, "y": 40, "text": "anterior maxilla"}]}]}])
+        self.assertEqual(sh.denetle(d)["hatalar"], [])
+
+    def test_kendi_kapali_notundan_turetilmis_anlatim_yanlis_alarm_vermez(self):
+        # Öğretmen "Hiç paylaşılmaz" notundaki konuyu kendi sözleriyle anlatır: terimler ve kısa bir tanım ortak olabilir.
+        d = self.taslak()
+        sh.not_ekle(d, ("# Periodontal cep\n\nPeriodontal cep, dişeti oluğunun patolojik olarak derinleşmesidir. Cep derinliği "
+                        "periodontal sond ile altı bölgeden ölçülür ve sondlamada kanama ayrıca kaydedilir. Dört milimetre ve "
+                        "üzerindeki cepler sondlamada kanama ile birlikte ise aktif hastalık lehine yorumlanır. Klinik ataşman "
+                        "kaybı mine sement sınırından cep tabanına kadar ölçülür. " + "Ek açıklama burada yer alır. " * 8
+                        ).encode("utf-8"), "cep.md", "paylasilmaz")
+        self.bolum(d, "Periodontal cep", kademe="acik", adimlar=[
+            {"id": "a1", "say": "Periodontal cep, dişeti oluğunun patolojik olarak derinleşmesidir. Bunu nasıl ölçeriz? Periodontal "
+                                "sondu dişin çevresinde altı bölgede gezdiririz; her bölgede hem derinliği hem de sondlamada "
+                                "kanama olup olmadığını not ederiz.",
+             "board": [{"type": "term", "term": "Periodontal cep", "definition": "Dişeti oluğunun patolojik derinleşmesi"},
+                       {"type": "bullets", "items": ["Altı bölgeden ölçüm", "Sondlamada kanama", "Klinik ataşman kaybı"]}]},
+            {"id": "a2", "say": "Dört milimetre ve üzerindeki cepte kanama da varsa hastalığın aktif olduğunu düşünürüz. Ataşman "
+                                "kaybını ise mine sement sınırından cebin tabanına kadar ölçeriz."}])
+        self.assertEqual(sh.denetle(d)["hatalar"], [])

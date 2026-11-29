@@ -220,5 +220,82 @@ class OgrenciSurumundeYok(unittest.TestCase):
             self.assertTrue(os.path.isfile(os.path.join(KOK, *a.split("/"))) or ak is None, a)
 
 
+@unittest.skipIf(ak is None, "öğrenci sürümü: anlatım kaydı yok")
+class OkunanYazilar(unittest.TestCase):
+    """İnceleme Ö1: kopya denetimi yalnız okunan yazıları, okuma sırasıyla toplar; yapı alanları araya girmez."""
+
+    def test_cizimde_yalniz_okunan_yazilar_sirayla(self):
+        adim = {"id": "a1", "say": "Anlatım.", "board": [
+            {"type": "draw", "title": "Başlık", "viewBox": "0 0 100 60", "shapes": [
+                {"id": "s1", "kind": "text", "x": 1, "y": 2, "text": "birinci parça", "anchor": "start", "color": "accent"},
+                {"id": "s2", "kind": "kutu", "x": 1, "y": 9, "w": 30, "text": "ikinci parça", "align": "middle", "fill": "soft"},
+                {"kind": "text", "x": 1, "y": 20, "text": 40}, {"kind": "path", "d": "M0 0 L5 5", "stroke": "ink"}]},
+            {"type": "draw", "template": "orman-grafigi", "veri": {"olcu": "RR", "baslik": "Grafik", "sol_etiket": "Deney lehine",
+                                                                 "calismalar": [{"ad": "Su 2010", "etki": 0.8, "alt": 0.5, "ust": 1.2}],
+                                                                 "ozet": {"etki": 0.8, "alt": 0.6, "ust": 1.1, "etiket": "Toplam"}}},
+            {"type": "highlight", "id": "h1", "region": [0, 0, 1, 1], "label": "etiket", "color": "red", "shape": "rect"},
+            {"type": "kaynak", "makale": "K1", "sayfa": 3, "text": "Su 2010, s. 3"}]}
+        ozet = ak._adim_ozeti(adim)
+        self.assertEqual(ak.okunan_yazilar(ozet), ["Anlatım.", "Başlık", "birinci parça", "ikinci parça", "40", "Grafik",
+                                                   "Deney lehine", "Su 2010", "Toplam", "etiket", "Su 2010, s. 3"])
+        self.assertEqual(ak.okunan_yazilar(ozet, kaynaksiz=True)[-1], "etiket")
+        yapi = ak.yapi_yazilari(ozet)
+        for s in ("draw", "s1", "text", "start", "accent", "kutu", "M0 0 L5 5", "orman-grafigi", "RR", "K1", "0 0 100 60"):
+            self.assertIn(s, yapi)
+        self.assertEqual(ak.bolum_metni([adim]), "Anlatım. \nBaşlık \nbirinci parça \nikinci parça \n40 \nGrafik \nDeney lehine "
+                                                 "\nSu 2010 \nToplam \netiket")
+        m = ak.denetim_metinleri([adim], "Bölüm başlığı", None)
+        self.assertEqual(m["adimlar"][0], "Bölüm başlığı")
+        self.assertTrue(m["tam"].startswith("Bölüm başlığı \nAnlatım. \nBaşlık"))
+        self.assertTrue(m["tam"].endswith("Su 2010, s. 3"))
+        self.assertNotIn("Su 2010, s. 3", m["izsiz"])
+
+    def test_sozlukteki_her_yazi_alani_siniflanmis(self):
+        # Yeni bir komut alanı eklenince burada sınıflanmalı: okunan yazı mı, yapı alanı mı?
+        with open(os.path.join(KOK, "schema", "tahta-komutlari.json"), encoding="utf-8") as f:
+            sozluk = json.load(f)
+        with open(os.path.join(KOK, "schema", "ders.schema.json"), encoding="utf-8") as f:
+            sema = json.load(f)
+        adlar = set()
+
+        def alanlar(x):
+            for k, v in (x or {}).items():
+                if not isinstance(v, dict) or "tur" not in v:
+                    continue
+                tur = v["tur"] if isinstance(v["tur"], list) else [v["tur"]]
+                if set(tur) & {"metin", "dizi", "nesne", "herhangi"}:
+                    adlar.add(k)
+                alanlar(v.get("oge"))
+                alanlar(v.get("alanlar"))
+
+        alanlar(sozluk.get("ortak_alanlar"))
+        alanlar(sozluk.get("sekil_ortak"))
+        for grup in ("komutlar", "sekiller"):
+            for v in sozluk[grup].values():
+                alanlar(v.get("alanlar"))
+        for v in sozluk["kavram_sablonlari"].values():
+            alanlar(v.get("veri"))
+        for tanim in ("step", "question"):
+            ozellikler = sema["$defs"][tanim]["properties"]
+            adlar |= {k for k, v in ozellikler.items() if v.get("type") in ("string", "array", "object", None)}
+            for v in ozellikler.values():
+                adlar |= set(((v.get("items") or {}).get("properties") or {}))
+        adlar -= {"pauseAfter", "answer", "probe", "passRatio", "points", "required", "correct"}  # sayı ve mantık alanları
+        self.assertGreater(len(adlar), 40)
+        self.assertEqual(sorted(adlar - ak.YAPI_ALANLARI - ak.OKUNAN_ALANLAR), [])
+        self.assertEqual(sorted(ak.YAPI_ALANLARI & ak.OKUNAN_ALANLAR), [])
+
+    def test_parcali_ortusme(self):
+        kaynak = ak.dizi_kumesi("bir iki üç dört beş altı yedi sekiz dokuz on onbir oniki onüç ondört onbeş", ak.PARCA_SOZCUK)
+        self.assertEqual(ak.parcali_ortusme("altı yedi sekiz dokuz on araya giren yazı bir iki üç dört beş", kaynak),
+                         (8, "altı yedi sekiz dokuz on"))  # "on" ve "üç" iki harfli: toplamda sayılmaz
+        self.assertEqual(ak.parcali_ortusme("bir iki üç dört", kaynak), (0, None))
+        self.assertEqual(ak.parcali_ortusme("bir iki üç dört beş", set()), (0, None))
+        kisaltmalar = ak.dizi_kumesi("IL-1β, IL-6, IL-12 and TNF-α at 3, 6 and 12 months", ak.PARCA_SOZCUK)
+        self.assertEqual(ak.parcali_ortusme("IL-1β, IL-6, IL-12", kisaltmalar)[0], 0, "sayı ve kısaltma dizisi alıntı sayılmaz")
+        haric = ak.dizi_kumesi("bir iki üç dört beş", ak.PARCA_SOZCUK)
+        self.assertEqual(ak.parcali_ortusme("bir iki üç dört beş", kaynak, haric=haric), (0, None))
+
+
 if __name__ == "__main__":
     unittest.main()
