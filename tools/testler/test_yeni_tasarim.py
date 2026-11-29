@@ -109,6 +109,18 @@ class Guncelleme(Gecici):
         self.assertFalse(os.path.exists(os.path.join(kok, "js", "sihirbaz.js")))
         self.assertEqual(self.oku(kok, "SURUM-TURU").strip(), "ogrenci")
 
+    def test_ogrencide_kalan_ogretmen_dosyasi_sonraki_guncellemede_silinir(self):
+        # İnceleme k1: 4.1.2 öğrenci kurulumunu 4.1.3'e ESKİ güncelleyici taşır; onun listesinde olmayan yeni öğretmen
+        # dosyası (tools/anlatim_kaydi.py) öğrenci kurulumuna da yazılır. Sonraki güncelleme (bu güncelleyici) siler.
+        kok = self.kur(ogrenci=True)
+        kalan = os.path.join(kok, "tools", "anlatim_kaydi.py")
+        with open(kalan, "w", encoding="utf-8") as f:
+            f.write("# eski güncelleyicinin bıraktığı öğretmen dosyası")
+        self.assertIn("tools/anlatim_kaydi.py", surum.OGRETMEN_DOSYALARI)
+        surum.uygula(surum_zipi("3.5.0", ek={"tools/anlatim_kaydi.py": "# yeni"}), kok=kok)
+        self.assertFalse(os.path.exists(kalan))
+        self.assertEqual(self.oku(kok, "tools/sunucu.py"), "# sunucu 3.5.0")
+
     def test_bozuk_zip_reddedilir(self):
         kok = self.kur()
         with self.assertRaises(ValueError):
