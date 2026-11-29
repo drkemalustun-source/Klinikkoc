@@ -342,8 +342,15 @@ class SerbestCizim(Temel):
         with self.assertRaises(ValueError):
             sh.cizim_onayla(d, "yok")
 
-    def test_kavramsal_cizim_sablonu_gelene_kadar_onaylanamaz(self):
-        """Kavramsal şablonlar (orman grafiği vb.) sonraki aşamanın işi: tür kabul edilir, bilinmeyen şablon onaylanmaz."""
+    def test_kavramsal_cizim_kavramsal_sablon_ister(self):
+        """Kavramsal çizim (4.1.3, Aşama 7) bir kavramsal şablon taşır; anatomik şablon ya da bilinmeyen ad saklanmaz."""
+        d = self.taslak()
+        for kotu in ({"type": "draw", "template": "dis"}, {"type": "draw", "template": "kanit-piramidi", "veri": {}},
+                     {"type": "draw", "shapes": [{"kind": "line", "x1": 0, "y1": 0, "x2": 1, "y2": 1}]}):
+            with self.assertRaises(ValueError):
+                sh.oge_kaydet(d, "cizimler", {"tur": "kavram", "komut": kotu})
+
+    def test_verisi_eksik_kavramsal_cizim_onaylanamaz(self):
         d = self.taslak()
         t = sh.oge_kaydet(d, "cizimler", {"tur": "kavram", "komut": {"type": "draw", "template": "orman-grafigi", "veri": {}}})
         self.assertTrue(t["cizimler"][0]["uyarilar"])

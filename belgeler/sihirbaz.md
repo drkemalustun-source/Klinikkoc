@@ -52,7 +52,11 @@ Her not, vaka ve soru için bir kademe seçilir:
 - **Serbest çizim.** Çizim öğesinin türü `sablon` (hazır anatomik şablon), `serbest` ya da `kavram` olabilir. Serbest
   çizim tam bir `draw` komutu taşır ve komut sözlüğünden geçer. 5. adımda küçük tahtada görünür; öğretmen
   **Önizledim, onayla** demeden pakete girmez. Çizim değişirse onay düşer. Görsel sırası: önce makalenin kendi şekli,
-  yoksa hazır şablon, o da yoksa serbest çizim. (Kavramsal şablonlar henüz yok; `kavram` türü onaylanamaz.)
+  yoksa hazır şablon, o da yoksa serbest çizim.
+- **Kavramsal çizim.** `kavram` türü bir kavramsal şablon taşır (bugün yalnız `orman-grafigi`; anatomik şablon ya da
+  bilinmeyen ad kabul edilmez). Verisi komut sözlüğündeki şemayla denetlenir; uyarısı olan çizim onaylanamaz.
+  Kaynak gösterilen makale (`veri.kaynak.makale`) taslağın makale listesinde olmalıdır; kısa adını program yazar.
+  Kaynağı olmayan grafik onaylanabilir, ama altında "Taslak: veriler kaynaktan doğrulanmadı" notuyla çizilir.
 - **Anlatım bölümü.** Canlı tahtada biten anlatımlar bu bilgisayarda bir günlüğe yazılır (veri klasörü,
   `anlatim-gunlugu/`; pakete girmez). Öğretmen Claude'a "bu anlatımı bölüm olarak kaydet" deyince (`anlatimi_kaydet`)
   seçilen anlatımlar bir **bölüm önerisine** çevrilir. Öneri 8. adımda küçük tahtada adım adım önizlenir; okunan

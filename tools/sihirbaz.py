@@ -269,7 +269,9 @@ def oge_kaydet(ders, liste_adi, oge):
             raise ValueError("Çizim türü sablon, serbest ya da kavram olmalı.")
         if tur != "sablon":
             komut = oge.get("komut", (onceki or {}).get("komut"))
-            sorun = cizim_komutu_sorunlari(tur, komut)
+            if "komut" in oge and isinstance(komut, dict):
+                komut = oge["komut"] = copy.deepcopy(komut)  # kaynağın kısa adı komuta yazılır; çağıranın nesnesi değişmesin
+            sorun = cizim_komutu_sorunlari(tur, komut, _makale_adlari(t))
             if sorun and sorun[0][0] == "hata":
                 raise ValueError(sorun[0][1])
             oge["tur"] = tur
@@ -312,9 +314,10 @@ def _sablon_adi_uyarisi(c, yer):
     return []
 
 
-def cizim_komutu_sorunlari(tur, komut):
+def cizim_komutu_sorunlari(tur, komut, makaleler=None):
     """Serbest ya da kavramsal çizimin komutu için [("hata" | "uyari", ileti)]. hata: çizim saklanamaz.
-    uyari: komut sözlüğünün uyarısı (çizim istenen gibi görünmeyebilir); uyarısı olan çizim onaylanamaz."""
+    uyari: komut sözlüğünün uyarısı (çizim istenen gibi görünmeyebilir); uyarısı olan çizim onaylanamaz.
+    makaleler ({kimlik: kısa ad}) verilirse kavramsal çizimin veri.kaynak alanı dersin makalelerine bağlanır."""
     if not isinstance(komut, dict) or komut.get("type") != "draw":
         return [("hata", "Serbest ya da kavramsal çizim tam bir draw komutu taşımalı: komut: {type: 'draw', ...}.")]
     sekiller = komut.get("shapes")
@@ -323,12 +326,23 @@ def cizim_komutu_sorunlari(tur, komut):
             return [("hata", "Serbest çizimde şablon (template) olmaz; hazır şablon için çizim türünü 'sablon' seçin.")]
         if not isinstance(sekiller, list) or not sekiller:
             return [("hata", "Serbest çizimde en az bir şekil (shapes) olmalı.")]
-    if tur == "kavram" and not komut.get("template"):
-        return [("hata", "Kavramsal çizim bir şablon adı (template) taşımalı.")]
+    if tur == "kavram" and komut_denetle.kavram_sablonu(komut.get("template")) is None:
+        return [("hata", "Kavramsal çizim bir kavramsal şablon adı (template) taşımalı: %s."
+                 % (", ".join(komut_denetle.kavram_sablonlari()) or "bu sürümde kavramsal şablon yok"))]
     d = anlatim_kaydi.bolum_denetle([{"id": "cizim", "board": [komut]}], sablon_uyarilari=_sablon_adi_uyarisi)
     if d["hatalar"]:
         return [("hata", d["hatalar"][0].replace("Adım cizim: ", ""))]
-    return [("uyari", u.replace("adım 1, ", "").replace("adım 1: ", "")) for u in d["uyarilar"]]
+    uyarilar = list(d["uyarilar"])
+    if tur == "kavram" and makaleler is not None:
+        # Kaynak kuralı: veri.kaynak dersin bir makalesini göstermeli; kısa adı program yazar (komut yerinde değişir).
+        uyarilar += komut_denetle.kavram_kaynagini_bagla(komut, makaleler, sil=False, yer="adım 1")
+    return [("uyari", u.replace("adım 1, ", "").replace("adım 1: ", "")) for u in uyarilar]
+
+
+def _makale_adlari(t):
+    """Taslaktaki makaleler: {kimlik: kısa ad} (kavramsal çizimin kaynağı bunlardan biri olmalı)."""
+    return {str(k["id"]): k.get("kisa") or k.get("baslik") or str(k["id"])
+            for k in (t or {}).get("kaynaklar") or [] if isinstance(k, dict) and k.get("id")}
 
 
 def cizim_onayli(c):
@@ -350,7 +364,7 @@ def cizim_onayla(ders, cid):
     tur = c.get("tur") or "sablon"
     if tur == "sablon":
         raise ValueError("Şablon çizimleri onay gerektirmez.")
-    sorun = cizim_komutu_sorunlari(tur, c.get("komut"))
+    sorun = cizim_komutu_sorunlari(tur, c.get("komut"), _makale_adlari(t))
     if sorun:
         raise ValueError("Çizim denetimden geçmedi, onaylanamaz: " + "; ".join(m for _, m in sorun[:3]))
     c["uyarilar"] = []
@@ -965,7 +979,9 @@ def oneri_yaz(ders, oneriler, kim="claude"):
             for a in ("oneri_id", "kim") + ONAY_ALANLARI:  # onayı yalnız öğretmen verir; öneriyle gelemez
                 x.pop(a, None)
             if tur == "cizimler" and x.get("tur") in ("serbest", "kavram"):
-                x["uyarilar"] = [m for _, m in cizim_komutu_sorunlari(x["tur"], x.get("komut"))]
+                if isinstance(x.get("komut"), dict):
+                    x["komut"] = copy.deepcopy(x["komut"])
+                x["uyarilar"] = [m for _, m in cizim_komutu_sorunlari(x["tur"], x.get("komut"), _makale_adlari(t))]
             if _oneri_ozu(x) in var:
                 continue
             var.add(_oneri_ozu(x))
@@ -1499,6 +1515,10 @@ def denetle(ders):
             if not c.get("sablon"):
                 hatalar.append("Çizim %s için şablon seçilmemiş." % c.get("id"))
         elif cizim_onayli(c):
+            if tur == "kavram":
+                # Onaydan sonra değişmiş olabilir (ör. kaynak gösterilen makale taslaktan çıkarıldı): yeniden bakılır.
+                hatalar += ["Çizim %s: %s" % (c.get("id"), m) for _, m in
+                            cizim_komutu_sorunlari(tur, copy.deepcopy(c.get("komut")), _makale_adlari(t))]
             hatalar += icerik_sorunlari(t, anlatim_kaydi.bolum_metni([{"board": [c.get("komut")]}]) + " " +
                                         str(c.get("baslik") or "") + " " + str(c.get("tarif") or ""), "acik",
                                         "Çizim %s" % c.get("id"))
