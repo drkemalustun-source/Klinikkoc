@@ -71,10 +71,29 @@ Paketle, onaylı bölümlerden dersin oynatıcı dosyasını (`ders.json`, `ders
 ders `gereken_surum` taşır. Onaylı bölüm yoksa `ders.json` üretilmez. Kaydedilen bölümün hazır sesi yoktur; oynatıcı
 tarayıcının sesiyle okur. Bölümde makalenin metni ya da şeklin kendisi bulunmaz (yalnız görselin kimliği ve `kaynak`
 komutu). Paketleme şu durumlarda durur: bölümün ya da serbest çizimin metni yayımlanmış makaleye benziyorsa, daha
-kapalı kademedeki bir nottan ya da bu bilgisayardaki makale metninden art arda 10 sözcüğü aynen içeriyorsa.
+kapalı kademedeki bir nottan (onay bekleyen not dahil) ya da bu bilgisayardaki makale metninden alıntı taşıyorsa.
+
+Alıntı denetimi (kopya denetimi) şöyle çalışır:
+
+- Öğrenciye görünen ya da okunan her yazıya bakılır: okunan metin, tahta yazıları, şekil ve kutu yazıları, maddeler,
+  tablo hücreleri, başlıklar, grafik etiketleri ve **kaynak etiketi** (📄 düğmesinin yazısı). Yazılar okuma sırasıyla
+  birleştirilir; şekillere ya da maddelere bölünmüş bir cümle birleşince yine bulunur.
+- **Aynen alıntı:** art arda 10 sözcük kaynakla aynıysa.
+- **Parçalı alıntı:** bir adımda, en az 5 sözcüklük aynı parçaların toplamı 20 sözcüğe ulaşıyorsa (sırası
+  karıştırılmış ya da araya başka yazı girmiş alıntı). Sayılar ve iki harfli kısaltmalar toplamda sayılmaz.
+- Makalenin künyesi (kısa adı, başlığı, atfı) alıntı sayılmaz; pakette zaten vardır.
+- Kaynak etiketi kısa bir künyedir (ör. "Su ve ark. 2010, s. 8"): **en çok 120 karakter**. Daha uzun etiketli bölüm
+  kaydedilemez ve onaylanamaz.
+- **Sınırı:** program yalnız aynen (ya da parçalara bölünmüş) kopyayı yakalar. Başka sözcüklerle yeniden yazılmış ya
+  da çevrilmiş bir alıntıyı yakalamaz; önizlemede metni okumak öğretmenin işidir.
 
 Derste **elle yazılmış bir `ders.json`** varsa 9. adımda "Taslağa al" görünür. Bir kez yapılır: bölümler taslağa
 geçer, özgün dosyanın kopyası taslak klasöründe saklanır, sonraki paketlemelerde `ders.json` taslaktan üretilir.
+Taslağa alınan dersin bölümleri "Yalnız fakülte" kademesinde gelir; üst bilgisi (künye, hedefler, yanılgılar, yazarlar,
+dilimler, ses bildirimi, görsel tanımları) **yalnız fakülte paketine** ve bu bilgisayardaki derse girer. Açık paketin
+`ders.json`'ı yalnız sihirbazın kendi alanlarından (başlık, düzey, süre, sihirbazdaki hedefler, makale şekilleri) ve
+kademesi "Herkese açık" olan onaylı bölümlerden kurulur. Taslağa alınmış bir bölümü öğretmen 8. adımda tek tek
+"Herkese açık" yapabilir; bölüm elle yazılmış dersin hedefine ya da elle eklenmiş görseline bağlıysa denetim durdurur.
 Taslağa alınmayan ders eskisi gibi kalır. Taslağı olmayan derslerde (betikle üretilenler, "Kendi makalelerim")
 anlatım bölüm olarak kaydedilemez.
 

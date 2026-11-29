@@ -344,9 +344,12 @@ gerekmez:
 - Tahtada çizim yokken (boş tahta ya da tablo, görsel gibi başka bir içerik) `ekle` düz çizim gibi çalışır.
 - Ders dosyasında da kullanılabilir. Oynatıcı geri sarınca bölümün komutlarını baştan sırayla çalıştırdığı için
   sonuç aynıdır; `ekle`'nin dayandığı çizim aynı bölümde olmalıdır (yeni bölüm tahtayı temizler).
-- **Eski sürümler:** `kutu`, `ekle` ve `sil` 4.1.3 ile geldi. 4.1.2 ve öncesi `kutu`'yu çizmez, `ekle`'yi bilmediği
-  için çizimi baştan kurar. Bunları kullanan ders dosyası `gereken_surum: "4.1.3"` alanını taşır;
-  `python tools/komut_denetle.py --damgala <ders.json>` alanı kendisi yazar.
+- **Eski sürümler:** `kutu`, `ekle` ve `sil` 4.1.3 ile geldi. 4.1.2 ve öncesi `kutu`'yu çizmez; `ekle`'yi bilmediği
+  için çizimi yalnız son gönderilen şekillerle baştan kurar: **önceki şekillerin hepsi tahtadan kaybolur**. Bunları
+  kullanan ders dosyası `gereken_surum: "4.1.3"` alanını taşır; `python tools/komut_denetle.py --damgala <ders.json>`
+  alanı kendisi yazar. 4.1.3 ve sonrası bu alanı okur: programdan yeni bir sürüm isteyen paketi kurmaz ("Bu ders
+  KlinikKoç … ya da sonrası ister; önce programı güncelleyin."). 4.1.2 ve öncesi alanı okumaz; paketi kurar ve
+  eksik çizer.
 
 ## Kavramsal şablon: orman grafiği (4.1.3)
 

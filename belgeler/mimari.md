@@ -112,6 +112,19 @@ kaldığını testler denetler (`tools/testler/test_komut_sozlugu.py`). Yeni kom
 yazın. `kutu`, `ekle` ya da `sil` kullanan ders `gereken_surum: "4.1.3"` taşır
 (`python tools/komut_denetle.py --damgala <ders.json>`).
 
+`gereken_surum` okunur (`tools/ders_paketi.py`; karşılaştırma `surum.yeni_mi`): `ders.json` ya da `egitmen.json`'ı bu
+programdan yeni bir sürüm isteyen **paket kurulmaz** (ders paketi sayfası, `ders_kur` aracı, komut satırı). Zaten
+kurulu böyle bir ders açılır ama uyarılır: `egitmen_hazirla` sonucunda `ders.surum_uyarisi`, oynatıcıda bildirim,
+arşivden geri yüklemede uyarı. İki yer denetimin dışındadır: sihirbazın kendi Paketle'si (dersi bu program üretti) ve
+arşivden geri yükleme (öğrencinin kendi dersi ve kayıtları).
+
+JSON dosyalarının tek yazarı `tools/depo_json.py`'dir. Oku–değiştir–yaz işlemleri dosyanın yanındaki `.kilit`
+dosyasıyla sıraya girer. Kilit sahibinin jetonunu taşır; canlı bir yazarın kilidi devralınmaz, yalnız 60 saniyedir
+değişmemiş (çökmüş bir süreçten kalmış) kilit devralınır. Bu yüzden kilit altında yalnız kısa iş yapılır; büyük dosya
+yazma ve dönüştürme kilidin dışında, hedefin yanındaki geçici bir adda yapılıp kilit altında yerine taşınır. Kişisel
+veri (öğrenci kayıtları, oturum durumu, tekrar kartları, değerlendirme taslağı) Mac ve Linux'ta yalnız sahibinin
+okuyabileceği izinle (0600), ders, taslak ve ayar dosyaları olağan izinle yazılır.
+
 **Şablonlar iki kayıtta durur.** Anatomik şablonlar (`js/anatomi*.js`, `AT.anatomi.SABLONLAR`) sabit durumlar çizer;
 dökümleri `tools/sablonlar.json` dosyasındadır (`node tools/sablon_dokum.mjs`). Kavramsal şablonlar (`js/kavram.js`,
 `AT.kavram.SABLONLAR`; 4.1.3) veri alır: `draw{template, veri}`. Her kavramsal şablon saf bir işlevdir (veri →
