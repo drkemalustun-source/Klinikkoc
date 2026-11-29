@@ -593,7 +593,8 @@
       }
       return v;
     };
-    const komutKur = () => ({ type: 'draw', template: c.komut.template, veri: veriKur() });
+    // Komutun öteki alanları (ör. Claude'un önerdiği title) korunur; yalnız veri tablodan yeniden kurulur.
+    const komutKur = () => Object.assign({}, c.komut, { veri: veriKur() });
     // Sihirbazın öteki alanları gibi kendiliğinden kaydedilir (alan değişince), ama kart yeniden kurulmaz: tabloda
     // yazarken imleç yerinde kalır. Sunucunun cevabıyla yalnız durum bölümü (uyarılar, onay) yenilenir.
     const etiket = el('span', {});

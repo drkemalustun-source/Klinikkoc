@@ -235,7 +235,9 @@
       const y = yuvarla(Y.satirUst + satirH * (i + 0.5));
       const sh = [];
       const solTasar = e.T(c.alt) < e.alt - 1e-9, sagTasar = e.T(c.ust) > e.ust + 1e-9;
-      const x1 = yuvarla(solTasar ? e.sol : e.x(c.alt)), x2 = yuvarla(sagTasar ? e.sag : e.x(c.ust));
+      // Uçlar grafiğin içine kırpılır (aralığın tamamı eksenin dışındaysa çizgi kenarda bir ok olarak kalır).
+      const kirp = (deger) => Math.min(e.sag, Math.max(e.sol, e.x(deger)));
+      const x1 = yuvarla(solTasar ? e.sol : kirp(c.alt)), x2 = yuvarla(sagTasar ? e.sag : kirp(c.ust));
       const noktaIcinde = e.T(c.etki) >= e.alt - 1e-9 && e.T(c.etki) <= e.ust + 1e-9;
       sh.push({ kind: 'text', x: Y.adX, y: yuvarla(y + punto * 0.35), text: kisalt(c.ad, enCokHarf), size: yuvarla(punto), anchor: 'start', color: 'chalk' });
       sh.push({ kind: 'line', x1, y1: y, x2, y2: y, color: 'chalk', width: 0.4 });
@@ -246,7 +248,7 @@
       if (noktaIcinde) sh.push({ kind: 'rect', x: yuvarla(xm - k / 2), y: yuvarla(y - k / 2), w: k, h: k, color: 'info', fill: 'info', opacity: 0.9, width: 0.25 });
       sh.push({ kind: 'text', x: Y.sayiX, y: yuvarla(y + punto * 0.35), text: aralikYaz(c), size: yuvarla(punto), anchor: 'end', color: 'chalk' });
       gruplar.push({ ad: 'satir', shapes: sh });
-      satirlar.push({ y, x1, x2, xm: yuvarla(xm), kenar: noktaIcinde ? k : 0, solOk: solTasar, sagOk: sagTasar });
+      satirlar.push({ y, x1, x2, xm: yuvarla(Math.min(e.sag, Math.max(e.sol, xm))), kenar: noktaIcinde ? k : 0, solOk: solTasar, sagOk: sagTasar });
     });
 
     let elmas = null;

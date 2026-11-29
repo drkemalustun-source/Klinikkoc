@@ -435,6 +435,40 @@ class SerbestCizim(Temel):
         sh.taslak_yaz(d, t)
         self.assertTrue(any("Çizim C1" in h and "ornek-2020" in h for h in sh.denetle(d)["hatalar"]))
 
+    def test_onayli_orman_grafiginin_kaynagi_kurulu_derste_canli_tahtada_da_gecerli(self):
+        """Uçtan uca: sihirbazda onaylanan kaynaklı grafik paketlenir; eğitmen komutu kurulu derste tahtaya gönderince
+        tahta aracı aynı makaleyi dersin kendi listesinde (kaynaklar/kaynaklar.json) bulur, kaynak satırı kalır."""
+        import importlib.util
+        import makale_bulucu
+        d = self.taslak()
+        t = sh.taslak_oku(d)
+        t["kaynaklar"] = [{"id": "ornek-2020", "kisa": "Örnek ve ark. 2020", "doi": "10.0000/ornek", "rol": "ana"}]
+        sh.taslak_yaz(d, t)
+        kaynakli = json.loads(json.dumps(ORMAN))
+        kaynakli["veri"]["kaynak"] = {"makale": "ornek-2020", "sayfa": 7}
+        sh.oge_kaydet(d, "cizimler", {"tur": "kavram", "komut": kaynakli})
+        sh.cizim_onayla(d, "C1")
+        sh.paketle(d, cikis=self.cikis)
+        spec = importlib.util.spec_from_file_location("tahta_mcp_orman", os.path.join(KOK, "tools", "tahta-mcp.py"))
+        m = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(m)
+        eski = makale_bulucu.KOK
+        makale_bulucu.KOK = self.kok  # kurulu dersler bu testte geçici klasörde
+        try:
+            self.assertTrue(os.path.isfile(makale_bulucu.kaynaklar_yolu("ozel-" + d)), "paket makale listesini derse kurar")
+            for ders in ("ozel-" + d,):
+                komut = json.loads(json.dumps(self.egitmen_json()["cizimler"][0]["komut"]))
+                komut["veri"]["kaynak"]["ad"] = "Eğitmenin yazdığı başka ad"
+                self.assertEqual(m.kavram_kaynaklarini_bagla([{"komutlar": [komut]}], ders), [])
+                self.assertEqual(komut["veri"]["kaynak"], {"makale": "ornek-2020", "sayfa": 7, "ad": "Örnek ve ark. 2020"})
+            baska = json.loads(json.dumps(kaynakli))
+            baska["veri"]["kaynak"]["makale"] = "uydurma-2021"
+            u = m.kavram_kaynaklarini_bagla([{"komutlar": [baska]}], "ozel-" + d)
+            self.assertIn("dersin makaleleri: ornek-2020", u[0])
+            self.assertNotIn("kaynak", baska["veri"])
+        finally:
+            makale_bulucu.KOK = eski
+
     def test_claude_un_onerdigi_orman_grafigi_onaysiz_gelir(self):
         d = self.taslak()
         o = sh.oneri_yaz(d, {"cizimler": [{"baslik": "Orman grafiği (örnek)", "tur": "kavram", "komut": ORMAN, "onay": {"tarih": "x"}}]})
@@ -1044,6 +1078,37 @@ class SihirbazSayfasi(SunucudaNotOnayi):
         self.assertIn('src="js/kavram.js"', html)
         for parca in ("ormanKarti", "template: 'orman-grafigi'", "Kaydediliyor…", "TASLAK_YAZISI"):
             self.assertIn(parca, js)
+
+    def test_tarayicida_orman_karti_komutun_oteki_alanlarini_korur(self):
+        """Kart yalnız veriyi yeniden kurar: komuttaki title gibi alanlar ve (veri değişmediyse) onay yerinde kalır."""
+        import tarayici
+        if not tarayici.var():
+            self.skipTest("Playwright / Chromium yok")
+        from playwright.sync_api import sync_playwright
+        d = self.taslak()
+        komut = dict(json.loads(json.dumps(ORMAN)), title="Örnek başlık (uydurma)")
+        komut["veri"].update(log_olcek=True, etkisizlik=1, sol_etiket="Deney lehine")
+        sh.oge_kaydet(d, "cizimler", {"tur": "kavram", "baslik": "Eski ad", "komut": komut})
+        sh.cizim_onayla(d, "C1")
+        kok = self.adres.replace("/api/sihirbaz/", "/")
+        with sync_playwright() as p:
+            b = p.chromium.launch()
+            try:
+                s = b.new_page(viewport={"width": 1280, "height": 1000})
+                s.goto(kok + "sihirbaz.html?ders=akut#a5")
+                kart = s.locator("#cizimListe .sh-kavram")
+                kart.wait_for(state="visible")
+                self.assertIn("Örnek başlık (uydurma)", kart.locator(".sh-tahta-kap").inner_text())
+                kart.get_by_placeholder("Çizimin adı").fill("Yeni ad")
+                s.keyboard.press("Tab")
+                s.wait_for_function("() => !document.querySelector('#cizimListe .sh-kavram').innerText.includes('Kaydediliyor')")
+                c = sh.taslak_oku(d)["cizimler"][0]
+                self.assertEqual(c["baslik"], "Yeni ad")
+                self.assertEqual(c["komut"], komut, "ad değişince komut aynen kalır (title, log_olcek, etkisizlik dahil)")
+                self.assertIn("onay", c, "veri değişmedi: onay düşmez")
+                self.assertIn("onaylı", kart.inner_text())
+            finally:
+                b.close()
 
     def test_tarayicida_orman_grafigi_karti(self):
         """Gerçek sayfa, gerçek sunucu: ekle → tabloyu doldur (canlı önizleme; alan değişince kaydedilir) → onayla."""

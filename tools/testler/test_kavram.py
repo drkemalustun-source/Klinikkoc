@@ -370,6 +370,9 @@ ORNEKLER = {
     "genis": {"olcu": "OR", "calismalar": [{"ad": "Örnek", "etki": 15, "alt": 3, "ust": 70}, {"ad": "Örnek 2", "etki": 2, "alt": 0.5, "ust": 8}]},
     "tek": {"olcu": "SMD", "calismalar": [{"ad": "Örnek", "etki": 0.3, "alt": 0.3, "ust": 0.3}]},
     "tasan_ozet": degis(ozet={"etki": 0.82, "alt": 0.01, "ust": 40}),
+    "eksen_disi": {"olcu": "OR", "calismalar": [{"ad": "Örnek", "etki": 300, "alt": 150, "ust": 600},
+                                                {"ad": "Örnek 2", "etki": 0.002, "alt": 0.001, "ust": 0.004},
+                                                {"ad": "Örnek 3", "etki": 2, "alt": 1, "ust": 4}]},
 }
 
 
@@ -379,7 +382,7 @@ class Yerlesim(unittest.TestCase):
     def setUpClass(cls):
         girdi = {"ornekler": ORNEKLER, "bozuklar": [v for _, v, _ in BOZUKLAR]}
         cikti = subprocess.run(["node", "-e", BETIK, os.path.join(KOK, "js", "kavram.js"), json.dumps(girdi)],
-                               capture_output=True, text=True, check=True).stdout
+                               capture_output=True, text=True, encoding="utf-8", check=True).stdout
         cls.d = json.loads(cikti)
         cls.o = cls.d["ornekler"]
 
@@ -438,6 +441,19 @@ class Yerlesim(unittest.TestCase):
         oklar = [s for s in oran["gruplar"][6]["shapes"] if s["kind"] == "path"]
         self.assertEqual(len(oklar), 2, "kesilen her uçta bir ok ucu")
         self.assertEqual([len([s for s in g["shapes"] if s["kind"] == "path"]) for g in oran["gruplar"][1:6]], [0] * 5)
+
+    def test_ekseni_tumuyle_asan_aralik_grafigin_disina_cizilmez(self):
+        """Nokta kestirimi 0,01–100'ün de dışındaysa kare çizilmez; çizgi grafiğin kenarında okla kalır."""
+        k = self.o["eksen_disi"]
+        o = k["olcek"]
+        self.assertEqual(o["cizgiler"], [0.01, 0.1, 1, 10, 100])
+        sag, sol, orta = k["satirlar"]
+        self.assertEqual((sag["x1"], sag["x2"], sag["kenar"], sag["sagOk"]), (o["sag"], o["sag"], 0, True))
+        self.assertEqual((sol["x1"], sol["x2"], sol["kenar"], sol["solOk"]), (o["sol"], o["sol"], 0, True))
+        self.assertGreater(orta["kenar"], 0)
+        for s in k["satirlar"]:
+            self.assertTrue(o["sol"] <= s["x1"] <= s["xm"] <= s["x2"] <= o["sag"], s)
+        self.assertIn("300,00 [150,00; 600,00]", self.yazilar("eksen_disi"), "sayı sütununda gerçek değer yazar")
 
     def test_logaritmik_eksenin_cizgileri(self):
         izinli = self.d["sabitler"]["logCizgileri"]
@@ -580,7 +596,7 @@ window.AT.anatomi = { SABLONLAR: { dis: { ad: 'Diş' } } };
 console.log(JSON.stringify([B('orman-grafigi'), B('dis'), B('yok'), B(''), B(null), B('constructor'), B('toString')].map((x) => x && x.tur)));
 """
         cikti = subprocess.run(["node", "-e", betik, os.path.join(KOK, "js", "kavram.js"), os.path.join(KOK, "js", "board.js")],
-                               capture_output=True, text=True, check=True).stdout
+                               capture_output=True, text=True, encoding="utf-8", check=True).stdout
         self.assertEqual(json.loads(cikti), ["kavram", "anatomik", None, None, None, None, None])
 
 
