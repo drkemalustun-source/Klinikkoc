@@ -810,7 +810,7 @@
     if (d.elle_ders_json) {
       // Kurulu derste elle yazılmış ders.json var: bir kez taslağa alınır; sonra bölümlerin tek kaynağı taslak olur.
       k.append(el('div', { class: 'sh-onay-kutu' },
-        el('p', {}, 'Bu derste elle yazılmış bir oynatıcı dersi (ders.json) var. İsterseniz bir kez taslağa alın: bölümleri 8. adımda görünür, düzeltebilir ve canlı anlatımdan yeni bölüm ekleyebilirsiniz. Ondan sonra ders.json her paketlemede taslaktan üretilir (özgün dosyanın kopyası saklanır). Almazsanız bugünkü gibi olduğu gibi kalır.'),
+        el('p', {}, 'Bu derste elle yazılmış bir oynatıcı dersi (ders.json) var. İsterseniz bir kez taslağa alın: bölümleri 8. adımda görünür, düzeltebilir ve canlı anlatımdan yeni bölüm ekleyebilirsiniz. Ondan sonra ders.json her paketlemede taslaktan üretilir (özgün dosyanın kopyası saklanır). Almazsanız ders.json yalnız bu bilgisayarda kalır, hiçbir pakete girmez.'),
         el('button', { class: 'btn small', type: 'button', onclick: () => {
           if (confirm('ders.json taslağa alınsın mı? Bu işlem bir kez yapılır.')) degistir('taslaga_al', { ders }, '#paketMesaj');
         } }, 'Taslağa al')));
