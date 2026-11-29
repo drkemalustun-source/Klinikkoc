@@ -46,6 +46,7 @@ import sinav as sinav_  # noqa: E402
 import degerlendirme  # noqa: E402
 import karne as karne_  # noqa: E402
 import komut_denetle  # noqa: E402
+import kurallar as kurallar_  # noqa: E402
 import kayit_aktar  # noqa: E402
 import kayit_deposu as kd  # noqa: E402
 import makale_bulucu  # noqa: E402
@@ -943,6 +944,53 @@ def once_anlat_denetle(a):
                     "Önce o bölümü tahta ile anlat (tahta çağrısına hedef: \"%s\" ekle), sonra soruyu yeniden sor. "
                     "Anlattıysan ama tahta çağrısında hedef vermediysen, kısa bir özet adımını hedefiyle gönder."
                     % (", ".join(eksik), eksik[0]))}
+
+
+# ---------- Kural tablosu (4.1.3; düzenek: tools/kurallar.py) ----------
+# Her satır: ad, ne zaman bakılır (hangi araçtan önce / sonra), koşul, etki (aracı durdur | sonuca `hatirlatma` ekle).
+# Her kural ayarlar.json'dan tek tek kapatılır: "kural_<ad>": false (yoksa açık). İlk sürümde yalnız "önce anlat"
+# durdurur; ötekiler yalnız hatırlatır (Fable incelemesi, Ö3 "Risk").
+KURALLAR = kurallar_.Tablo([
+    kurallar_.Kural("once_anlat", kurallar_.ONCE, ("soru_sor",), lambda arac, a, sonuc: once_anlat_denetle(a),
+                    kurallar_.DURDUR, "Önce-anlat kipinde anlatılmamış ve hiç çalışılmamış hedefin sorusu gönderilmez."),
+], ayar_oku=lambda anahtar, varsayilan=None: _ayar(anahtar, varsayilan))
+
+
+def _sonuc_sozlugu(r):
+    """Araç sonucunun (metin() çıktısı) taşıdığı sözlük; sonuç tek bir JSON metin parçası değilse ya da hataysa None."""
+    try:
+        if r.get("isError") or len(r["content"]) != 1 or r["content"][0].get("type") != "text":
+            return None
+        veri = json.loads(r["content"][0]["text"])
+    except Exception:
+        return None
+    return veri if isinstance(veri, dict) else None
+
+
+def kuralli(arac, f):
+    """f aracını kural tablosundan geçirir: önce "once" kuralları (biri durdurursa araç çalışmaz), araç, sonra "sonra"
+    kuralları (cümleleri sonuca `hatirlatma` olarak eklenir). Tabloda bu araç için satır yoksa f olduğu gibi döner."""
+    if not (KURALLAR.bakilir_mi(kurallar_.ONCE, arac) or KURALLAR.bakilir_mi(kurallar_.SONRA, arac)):
+        return f
+
+    def g(a):
+        engel, hatirlatmalar = KURALLAR.once(arac, a)
+        if engel is not None:
+            return metin(engel)
+        r = f(a)
+        if not hatirlatmalar and not KURALLAR.bakilir_mi(kurallar_.SONRA, arac):
+            return r
+        veri = _sonuc_sozlugu(r)
+        if veri is None:
+            return r  # görüntü, düz yazı ya da hata: sonuca dokunulmaz
+        hatirlatmalar = hatirlatmalar + KURALLAR.sonra(arac, a, veri)
+        if not hatirlatmalar:
+            return r
+        veri["hatirlatma"] = kurallar_.birlestir(hatirlatmalar)
+        return metin(veri)
+    g.__name__ = getattr(f, "__name__", arac)
+    g.kuralsiz = f
+    return g
 
 
 def ar_kayit_oku(a):
@@ -2447,9 +2495,7 @@ def ar_tahta(a):
 
 
 def ar_soru_sor(a):
-    engel = once_anlat_denetle(a)
-    if engel:
-        return metin(engel)
+    # "Önce anlat" denetimi kural tablosunun ilk satırıdır (KURALLAR); soru buraya ancak kural durdurmadıysa gelir.
     komut = {"tur": "soru", "soru": a.get("soru"), "secenekler": a.get("secenekler")}
     for k in ("dogru", "aciklama", "anlat", "etiket"):
         if a.get(k) is not None:
@@ -3222,6 +3268,7 @@ ISLEYICILER = {"egitmen_hazirla": ar_egitmen_hazirla, "kayit_oku": ar_kayit_oku,
                "eski_surumler": ar_eski_surumler, "ortak_klasor": ar_ortak_klasor, "eski_surumleri_sil": ar_eski_surumleri_sil,
                "ders_arsivle": ar_ders_arsivle, "ders_paketi_ekle": ar_ders_paketi_ekle,
                "ses_yeniden_baslat": ar_ses_yeniden_baslat, "arsivden_geri_yukle": ar_arsivden_geri_yukle}
+ISLEYICILER = {ad: kuralli(ad, f) for ad, f in ISLEYICILER.items()}  # kural tablosu: araçlar buradan geçer
 
 
 def metin(veri, hata=False):
