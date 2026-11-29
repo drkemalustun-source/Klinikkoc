@@ -57,6 +57,9 @@ Her not, vaka ve soru için bir kademe seçilir:
   bilinmeyen ad kabul edilmez). Verisi komut sözlüğündeki şemayla denetlenir; uyarısı olan çizim onaylanamaz.
   Kaynak gösterilen makale (`veri.kaynak.makale`) taslağın makale listesinde olmalıdır; kısa adını program yazar.
   Kaynağı olmayan grafik onaylanabilir, ama altında "Taslak: veriler kaynaktan doğrulanmadı" notuyla çizilir.
+  5. adımda **＋ Orman grafiği ekle** bir kart açar: etki ölçüsü, çalışma tablosu (çalışma, etki, alt, üst, ağırlık),
+  özet, yön yazıları ve kaynak (taslağın makalelerinden seçilir, sayfa). Grafik yazdıkça soldaki küçük tahtada
+  çizilir; alan değişince kendiliğinden kaydedilir. Sayı 0,85 ya da 0.85 diye yazılabilir. Veri değişirse onay düşer.
 - **Anlatım bölümü.** Canlı tahtada biten anlatımlar bu bilgisayarda bir günlüğe yazılır (veri klasörü,
   `anlatim-gunlugu/`; pakete girmez). Öğretmen Claude'a "bu anlatımı bölüm olarak kaydet" deyince (`anlatimi_kaydet`)
   seçilen anlatımlar bir **bölüm önerisine** çevrilir. Öneri 8. adımda küçük tahtada adım adım önizlenir; okunan

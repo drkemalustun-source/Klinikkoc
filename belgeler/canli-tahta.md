@@ -348,6 +348,51 @@ gerekmez:
   için çizimi baştan kurar. Bunları kullanan ders dosyası `gereken_surum: "4.1.3"` alanını taşır;
   `python tools/komut_denetle.py --damgala <ders.json>` alanı kendisi yazar.
 
+## Kavramsal şablon: orman grafiği (4.1.3)
+
+Anatomik şablonlar sabit durumlar çizer; **kavramsal şablon veri alır** ve çizimi kendisi hesaplar. İlk kavramsal
+şablon orman grafiğidir (`js/kavram.js`). Komut öteki şablonlarla aynıdır, yalnız `variant` yerine `veri` taşır.
+Aşağıdaki sayılar uydurmadır (örnek):
+
+```json
+{"type": "draw", "template": "orman-grafigi", "veri": {
+  "olcu": "RR", "baslik": "Örnek (uydurma veri)",
+  "calismalar": [
+    {"ad": "Örnek A 2001", "etki": 0.72, "alt": 0.51, "ust": 1.02, "agirlik": 40},
+    {"ad": "Örnek B 2004", "etki": 0.90, "alt": 0.70, "ust": 1.16, "agirlik": 60}],
+  "ozet": {"etki": 0.83, "alt": 0.68, "ust": 1.01},
+  "sol_etiket": "Deney lehine", "sag_etiket": "Kontrol lehine"}}
+```
+
+- **Eğitmen koordinat yazmaz.** Eksen aralığı ve çizgileri, karelerin boyutu, özet elması, güven aralığı çizgileri,
+  etkisizlik çizgisi ve sağdaki "etki [alt; üst]" sütunu veriden hesaplanır. Sayılar tahtada Türkçe ondalık virgülle
+  yazılır (0,72); komutta ondalık nokta kullanılır.
+- `olcu`: `RR`, `OR`, `HR` (oran ölçüleri: eksen logaritmik, etkisizlik 1) ya da `MD`, `SMD` (fark ölçüleri: eksen
+  doğrusal, etkisizlik 0). `log_olcek` ve `etkisizlik` ile değiştirilebilir.
+- **Kare** alanı ağırlıkla orantılıdır. Ağırlık bir çalışmada bile yoksa bütün kareler eşit çizilir.
+- **Eksen:** logaritmik eksende çizgiler 0,1 · 0,2 · 0,5 · 1 · 2 · 5 · 10 dizisinin veriye yeten parçasıdır (nokta
+  kestirimi bu aralığın dışındaysa 0,01–100). Ötekilerden çok geniş bir güven aralığı ekseni ezmesin diye kesilir;
+  kesilen uç okla gösterilir, sayı sütununda gerçek değer yazar.
+- **En çok 15 çalışma.** Satır yüksekliği çalışma sayısına göre kendiliğinden küçülür; 15'ten çoğu çizilir ama
+  okunaklı olmaz, Claude'a uyarı döner. Uzun çalışma adı kısaltılarak yazılır.
+- **Kaynak kuralı.** `veri.kaynak: {"makale": "<makale kimliği>", "sayfa": 7}` verilirse grafiğin altına
+  "Kaynak: <makalenin kısa adı>, s. 7" yazılır. Kısa adı program yazar: tahta aracı makaleyi dersin makale listesinde
+  arar (bunun için `tahta` aracına `ders` de verilir). Kaynak yoksa, eksikse ya da makale derste yoksa grafiğin
+  altına **"Taslak: veriler kaynaktan doğrulanmadı"** yazılır. Bu, "kaynakta olmayan ölçü tahtada gösterilmez"
+  kuralının program hâlidir. Makalenin metni ya da şekli komuta girmez; yalnız sayılar, makalenin kimliği ve sayfası.
+- **Canlandırma:** önce eksen, sonra çalışmalar satır satır, en son elmas ve alt yazı belirir (toplam birkaç saniye).
+  Aynı veri yeniden gönderilirse çizim yeniden canlanmaz; başka veri gönderilirse yeni grafik solarak gelir.
+  İşletim sisteminde "hareketi azalt" açıksa hepsi birden görünür.
+- `ekle: true` kuralı öteki şablonlardaki gibidir: şablonla birlikte yazılmaz; sonraki komutta `template` yazmadan
+  gönderilen şekiller grafiğin üstüne eklenir (aynı 160×90 tuval).
+- `variant`, `labels`, `highlight`, `isaretle`, `etiket_surukle` kavramsal şablonda çalışmaz (uyarı döner).
+- Alanların güncel listesi: `sablon_bilgisi(template: "orman-grafigi")`. Şema `schema/tahta-komutlari.json`
+  dosyasında `kavram_sablonlari` altındadır; `tools/komut_denetle.py` aynı şemayla denetler.
+- Ders oynatıcısı (`index.html`) ve sihirbazın önizlemesi aynı şablonu kullanır.
+- **Eski sürümler:** 4.1.2 ve öncesi bu şablonu tanımaz: grafik çizilmez (tahtada yalnız boş çizim alanı kalır) ve
+  Claude'a "'orman-grafigi' şablonu yok; hiçbir şey çizilmedi" uyarısı döner. Şablonu kullanan ders
+  `gereken_surum: "4.1.3"` taşır.
+
 ## Bölüm planı ve bölüm sayacı (4.1.3)
 
 Eğitmen dersin bölümlerini bir kez `plan` komutuyla gönderirse üst çubukta bir sayaç görünür: **2 / 6 · PICO**.

@@ -112,6 +112,15 @@ kaldığını testler denetler (`tools/testler/test_komut_sozlugu.py`). Yeni kom
 yazın. `kutu`, `ekle` ya da `sil` kullanan ders `gereken_surum: "4.1.3"` taşır
 (`python tools/komut_denetle.py --damgala <ders.json>`).
 
+**Şablonlar iki kayıtta durur.** Anatomik şablonlar (`js/anatomi*.js`, `AT.anatomi.SABLONLAR`) sabit durumlar çizer;
+dökümleri `tools/sablonlar.json` dosyasındadır (`node tools/sablon_dokum.mjs`). Kavramsal şablonlar (`js/kavram.js`,
+`AT.kavram.SABLONLAR`; 4.1.3) veri alır: `draw{template, veri}`. Her kavramsal şablon saf bir işlevdir (veri →
+tahtanın bildiği serbest şekiller), sayfaya dokunmaz ve Node ile sınanır; yeni şekil türü eklemez. `js/board.js`
+şablonu tek bir aramayla bulur (`sablonBul`); hangisi olduğuna kayıt karar verir. Kavramsal şablonun veri şeması
+sözlükte `kavram_sablonlari` altındadır; alan adları ve ölçü listesi `js/kavram.js` ile aynı kalmalıdır
+(`tools/testler/test_kavram.py`). Kavramsal şablon kullanan ders de `gereken_surum: "4.1.3"` taşır. Bugün tek
+kavramsal şablon `orman-grafigi`'dir (ayrıntı: [canli-tahta.md](canli-tahta.md), "Kavramsal şablon").
+
 `plan` komutu (4.1.3) tahtaya çizmez; canlı tahtadaki bölüm sayacını kurar (ayrıntı: [canli-tahta.md](canli-tahta.md),
 "Bölüm planı"). Sayaç mantığı `js/bolum-plani.js` dosyasındadır.
 
