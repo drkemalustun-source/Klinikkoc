@@ -111,6 +111,12 @@ Denetim şu alanlara da uygulanır:
 - **Vaka kartının yazıları:** vakanın kendi kademesi vardır (soru gibi); alıntı taşıyan vaka, alıntı yaptığı kaynağın
   gidebildiği pakete girer.
 
+**Vaka kartının gösterdiği yanılgı ve bölüm.** Vaka kartı dersin bir yanılgısını (`yanilgi`) ya da bölümünü
+(`takilirsa.bolum`) kimliğiyle gösterebilir. O yanılgı bir pakete girmiyorsa pakette kimliği ve hedefiyle kalır, metninin
+yerinde "(metin öğretmenin bilgisayarında)" yazar; o bölüm pakete girmiyorsa paketteki kart kopyasından yalnız
+`takilirsa.bolum` çıkarılır. Böylece öğrencinin bilgisayarında vaka denetimi geçer. Öğretmenin kendi kartı ve bu
+bilgisayardaki ders değişmez. Hiçbir vakanın göstermediği, pakete girmeyen yanılgı pakette hiç bulunmaz.
+
 Denetimden geçmeyen alanlar: terimler (tek sözcük ya da kısa söz), video başlığı ve dersin başlığı (kısa adlar; 10
 sözcüklük bir alıntı beklenmez, makalenin başlığı ise künyedir), makalenin künyesi, taslağa alınmış elle yazılmış dersin
 üst bilgisi (yalnız fakülte paketine girer).

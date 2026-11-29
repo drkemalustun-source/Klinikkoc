@@ -215,6 +215,101 @@ class VakaKarti(Temel):
         self.assertEqual(kurulu, sorted("ozel-%s.json" % x for x in ("fakulteli", "fakulteli-fakulte", "gizli", "kapali", "makaleli", "temiz")))
 
 
+class VakaninGosterdigiYanilgiVeBolum(Temel):
+    """Vaka kartı dersin bir yanılgısını (secenek.yanilgi) ya da bölümünü (takilirsa.bolum) kimliğiyle gösterebilir. O
+    yanılgı ya da bölüm bir pakete girmiyorsa (alıntı taşıdığı ya da kademesi kapalı olduğu için) öğrencinin
+    bilgisayarında vaka denetimi başarısız olmamalı: vaka_oku aracı hatalı kartı "kullanılamaz" sayar."""
+
+    def kur(self):
+        d = self.taslak()
+        sh.oge_kaydet(d, "yanilgilar", {"metin": yt.IN_GIZLI_CUMLE, "hedef": "H1"})   # Y1: yalnız bu bilgisayarda
+        sh.oge_kaydet(d, "yanilgilar", {"metin": yt.FAKULTE_CUMLESI, "hedef": "H1"})  # Y2: fakülte paketinde, açıkta yok
+        sh.oge_kaydet(d, "yanilgilar", {"metin": "Her kanama periodontitistir."})     # Y3: her pakette
+        sh.oge_kaydet(d, "yanilgilar", {"metin": "Bu cümle " + yt.IN_GIZLI_CUMLE})    # Y4: yerel; hiçbir vaka göstermez
+        adim = lambda say: [{"id": "a1", "say": say, "board": [{"type": "title", "text": "Başlık"}]}]  # noqa: E731
+        for baslik, say, kademe in (("Açık", "Dişeti cebi derinleşir.", "acik"), ("Fakülte", "Cep ölçülür.", "fakulte"),
+                                    ("Alıntılı", yt.IN_GIZLI_CUMLE + ".", "acik")):
+            x = sh.bolum_onerisi_yaz(d, baslik, adim(say), ["H1"])
+            sh.bolum_kabul(d, x["oneri_id"], {"kademe": kademe})
+        self.assertEqual(self.kisitlar(d)[0], [("bolum", "B3"), ("yanilgilar", "Y1"), ("yanilgilar", "Y4")])
+        sh.paketle(d, cikis=self.cikis)  # ders kurulur: kart kurulu dersin yanılgılarını ve bölümlerini gösterebilir
+        v = vaka_karti("vaka", ders="ozel-akut")
+        v.pop("yanilgilar", None)
+        kararlar = [x for x in v["dugumler"] if x.get("tur") == "karar"]
+        self.assertGreaterEqual(len(kararlar), 2)
+        for i, y in enumerate(("Y1", "Y2", "Y3")):
+            sec = [s for k in kararlar for s in k["secenekler"]]
+            sec[i]["yanilgi"] = y
+        for s_ in [s for k in kararlar for s in k["secenekler"]][3:]:
+            s_.pop("yanilgi", None)
+        takilan = [x for x in v["dugumler"] if x.get("tur") in ("karar", "acik")][:3]
+        for dugum, b in zip(takilan, ("B1", "B2", "B3")):
+            dugum["takilirsa"] = {"bolum": b, "not": "Bölüme dön."}
+        self.bolumlu = [x["id"] for x in takilan]
+        for x in v["dugumler"]:
+            if x["id"] not in self.bolumlu:
+                x.pop("takilirsa", None)
+        r = sh.vaka_ekle(d, json.dumps(v, ensure_ascii=False).encode("utf-8"), "vaka.json", "acik")
+        self.assertEqual(r["hata"], [])
+        return d
+
+    def ogrenciye_kur(self, paket, d="akut"):
+        """Paketi öğrencinin bilgisayarı gibi boş bir program kopyasına kurar; (kurulu ders klasörü, vaka denetimi hataları)."""
+        import ders_paketi
+        import vaka_denetle
+        kok = os.path.join(self.tmp.name, "ogrenci-" + paket)
+        os.makedirs(os.path.join(kok, "lessons"))
+        onceki = (ders_paketi.KOK, vaka_denetle.KOK)
+        ders_paketi.KOK = vaka_denetle.KOK = kok
+        try:
+            r = ders_paketi.yukle(os.path.join(self.cikis, "%s-%s.zip" % (d, paket)), surum_denetimi=False)
+            kartlar = sorted(os.listdir(os.path.join(r["yer"], "vakalar")))
+            kartlar = [k for k in kartlar if k.endswith(".json")]
+            self.assertEqual(len(kartlar), 1)
+            hatalar, _, kart = vaka_denetle.denetle(os.path.join(r["yer"], "vakalar", kartlar[0]))
+        finally:
+            ders_paketi.KOK, vaka_denetle.KOK = onceki
+        return r["yer"], hatalar, kart
+
+    def test_ogrencinin_bilgisayarinda_vaka_denetimi_gecer(self):
+        d = self.kur()
+        ogretmenin_karti = self.oku(os.path.join(sh.dosya_klasoru(d), "vakalar", "vaka", "kart.json"))
+        p = sh.paketle(d, cikis=self.cikis)
+        self.assertEqual([u for u in p["uyarilar"] if u.startswith("Vaka ")], [])
+        beklenen = {"acik": ({"Y1": YER, "Y2": YER, "Y3": "Her kanama periodontitistir."}, ["B1", None, None]),
+                    "fakulte": ({"Y1": YER, "Y2": yt.FAKULTE_CUMLESI, "Y3": "Her kanama periodontitistir."}, ["B1", "B2", None])}
+        for paket, (yanilgilar, bolumler) in beklenen.items():
+            yer, hatalar, kart = self.ogrenciye_kur(paket)
+            self.assertEqual(hatalar, [], paket)
+            eg = self.oku(os.path.join(yer, "egitmen.json"))
+            # Vakanın gösterdiği yanılgı kimliğiyle ve hedefiyle durur; giremeyen metnin yerinde yer tutucu. Hiçbir vakanın
+            # göstermediği, pakete girmeyen yanılgı (Y4) pakette yoktur.
+            self.assertEqual({y["id"]: y["metin"] for y in eg["yanilgilar"]}, yanilgilar, paket)
+            self.assertEqual([y["hedef"] for y in eg["yanilgilar"]][:2], ["H1", "H1"])
+            self.assertEqual([s["id"] for s in self.oku(os.path.join(yer, "ders.json"))["sections"]],
+                             [b for b in bolumler if b], paket)
+            dugumler = {x["id"]: x for x in kart["dugumler"]}
+            self.assertEqual([dugumler[i]["takilirsa"].get("bolum") for i in self.bolumlu], bolumler, paket)
+            self.assertEqual([dugumler[i]["takilirsa"]["not"] for i in self.bolumlu], ["Bölüme dön."] * 3)
+            self.assertEqual(sorted(s["yanilgi"] for x in kart["dugumler"] for s in x.get("secenekler") or [] if s.get("yanilgi")),
+                             ["Y1", "Y2", "Y3"], "kartın yanılgı bağları değişmez")
+            self.pakette_yok(paket, GIZLI_IZI)
+        self.pakette_yok("acik", FAKULTE_IZI)
+        # Öğretmenin kendi kartı ve bu bilgisayardaki ders olduğu gibi durur.
+        self.assertEqual(self.oku(os.path.join(sh.dosya_klasoru(d), "vakalar", "vaka", "kart.json")), ogretmenin_karti)
+        kurulu = self.oku(self.kurulu(d, "vakalar", "ozel-vaka.json"))
+        self.assertEqual([x["takilirsa"]["bolum"] for x in kurulu["dugumler"] if x.get("takilirsa")], ["B1", "B2", "B3"])
+        self.assertEqual([y["metin"] for y in self.oku(self.kurulu(d, "egitmen.json"))["yanilgilar"]][:2],
+                         [yt.IN_GIZLI_CUMLE, yt.FAKULTE_CUMLESI])
+
+    def test_vaka_yoksa_giremeyen_yanilgi_pakette_olmaz(self):
+        d = self.taslak()
+        sh.oge_kaydet(d, "yanilgilar", {"metin": yt.IN_GIZLI_CUMLE, "hedef": "H1"})
+        sh.paketle(d, cikis=self.cikis)
+        for paket in ("acik", "fakulte"):
+            self.assertEqual(self.egitmen(paket)["yanilgilar"], [])
+
+
 class SihirbazdaBildirim(yt.SunucudaNotOnayi):
     def test_tarayicida_hedef_sekil_ve_aciklama_bildirimi(self):
         """Bildirim (mevcut uyarı görünümü) hedefin ve makale şeklinin altında, açıklama kutusunun altında görünür."""

@@ -1956,19 +1956,48 @@ def _ders_klasoru_yaz(t, hedef, kademeler, ders_adi):
         if h.get("ogretmenKontrolu"):
             x["ogretmenKontrolu"] = h["ogretmenKontrolu"]
         hedefler.append(x)
+    # Bu pakete giren vaka kartları (aşağıda yazılır). Kart, dersin bir yanılgısını ya da bölümünü kimliğiyle gösterebilir;
+    # o yanılgı ya da bölüm bu pakete girmiyorsa öğrencinin bilgisayarında vaka denetimi (vaka_denetle: "yanılgı tanımlı
+    # değil", "takilirsa.bolum derste yok") kartı kullanılamaz sayardı. Bu yüzden: kartın gösterdiği, pakete girmeyen
+    # yanılgı YER_TUTUCU metniyle pakette kalır (kimliği ve hedefi durur; metni girmez); pakete girmeyen bölümü gösteren
+    # "takilirsa.bolum" paketteki kart kopyasından çıkarılır. Öğretmenin kendi kartına ve bu bilgisayardaki derse dokunulmaz.
+    vaka_kartlari = []
+    for v in t.get("vakalar", []):
+        if v["kademe"] not in kademeler or not (yerel_mi or kisit_girer(vaka_kisiti(t, v), kademeler)):
+            continue  # alıntı taşıyan vaka, alıntı yaptığı kaynağın gidebildiği pakete girer (bkz. vaka_kisiti)
+        kart = _json_oku(os.path.join(dosya_klasoru(ders), "vakalar", v["id"], "kart.json"), {}) or {}
+        vaka_kartlari.append((v, kart))
+    vakanin_gosterdigi = set()
+    if not yerel_mi:
+        girmeyen_bolumler = {b.get("id") for b in t.get("bolumler", [])
+                             if not (bolum_onayli(b) and paket_kademesi(t, b) in kademeler)}
+        for _, kart in vaka_kartlari:
+            kendi = {y.get("id") for y in kart.get("yanilgilar") or [] if isinstance(y, dict)}
+            for dugum in kart.get("dugumler") or []:
+                if not isinstance(dugum, dict):
+                    continue
+                vakanin_gosterdigi |= {x.get("yanilgi") for x in dugum.get("secenekler") or []
+                                       if isinstance(x, dict) and x.get("yanilgi")} - kendi
+                tk = dugum.get("takilirsa")
+                if isinstance(tk, dict) and tk.get("bolum") in girmeyen_bolumler:
+                    del tk["bolum"]
     sorular = []
     for s in t.get("sorular", []):
         if s.get("kademe", "fakulte") not in kademeler or not girer("sorular", s):
             continue
         sorular.append({k: v for k, v in s.items() if k not in ("kademe", "kim")})
+    yanilgilar = []
+    for y in t.get("yanilgilar", []):
+        tam = girer("yanilgilar", y)
+        if tam or y["id"] in vakanin_gosterdigi:  # pakete girmeyen ama bir vakanın gösterdiği yanılgı: yer tutucuyla
+            yanilgilar.append({"id": y["id"], "hedef": y.get("hedef"), "metin": y.get("metin") if tam else YER_TUTUCU})
     eg = {
         "surum": 1, "baslik": t.get("baslik"), "duzey": t.get("duzey"),
         "dagitim": "acik" if acik_mi else "fakulte",
         "egitmen": t.get("egitmen"), "izinliEgitmenler": [t.get("egitmen")],
         "sure_dk": t.get("sure_dk"), "kaynak": kaynak, "hedefler": hedefler,
         "ogretmenNotlari": [{"id": d["id"], "kural": d.get("metin")} for d in t.get("dikkat", []) if d.get("metin") and girer("dikkat", d)],
-        "yanilgilar": [{"id": y["id"], "hedef": y.get("hedef"), "metin": y.get("metin")} for y in t.get("yanilgilar", [])
-                       if girer("yanilgilar", y)],
+        "yanilgilar": yanilgilar,
         "soruBankasi": sorular,
         "hazirlayan": "KlinikKoç ders hazırlama sihirbazı", "hazirlama": time.strftime("%Y-%m-%d"),
     }
@@ -2035,11 +2064,8 @@ def _ders_klasoru_yaz(t, hedef, kademeler, ders_adi):
     _json_yaz(os.path.join(hedef, "kaynaklar", "kaynaklar.json"), {"kaynaklar": kaynaklar})
     if t.get("terimler"):
         _json_yaz(os.path.join(hedef, "terimler.json"), {"terimler": [x["terim"] for x in t["terimler"]]})
-    for v in t.get("vakalar", []):
-        if v["kademe"] not in kademeler or not (yerel_mi or kisit_girer(vaka_kisiti(t, v), kademeler)):
-            continue  # alıntı taşıyan vaka, alıntı yaptığı kaynağın gidebildiği pakete girer (bkz. vaka_kisiti)
+    for v, kart in vaka_kartlari:
         kaynak_klasor = os.path.join(dosya_klasoru(ders), "vakalar", v["id"])
-        kart = _json_oku(os.path.join(kaynak_klasor, "kart.json"), {}) or {}
         vid = v["id"] if acik_mi or v["id"].startswith(ortak.OZEL_ONEKI) else ortak.ozel_kimlik(v["id"])
         kart["id"] = vid
         kart["ders"] = ders_adi
