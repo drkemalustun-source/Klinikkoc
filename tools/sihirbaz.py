@@ -1801,7 +1801,10 @@ def bolum_kisiti(t, b):
     if kademe == "paylasilmaz":
         return None
     ad = "Bölüm %s (%s)" % (b.get("id") or "önerisi", b.get("baslik"))
-    bulunan = icerik_sorunlari(t, anlatim_kaydi.denetim_metinleri(b.get("adimlar"), b.get("baslik")), kademe, ad)
+    m = anlatim_kaydi.denetim_metinleri(b.get("adimlar"), b.get("baslik"))
+    # Bölümün kimliği ve hedef listesi de ders.json'a aynen girer (taslağa alınan dersten gelebilir): tek tek aranır.
+    m["yapi"] += [str(x) for x in [b.get("id")] + list(b.get("hedefler") or []) if isinstance(x, str) and x.strip()]
+    bulunan = icerik_sorunlari(t, m, kademe, ad)
     uzun = anlatim_kaydi.uzun_kaynak_etiketi(b.get("adimlar"))
     girmeyen = _pakete_girmeyen_tanimlar(t)
     bekleyen = [g for g in anlatim_kaydi.gorsel_kimlikleri(b.get("adimlar")) if g in girmeyen] if girmeyen else []

@@ -132,6 +132,8 @@ Alıntı denetimi (kopya denetimi) şöyle çalışır:
 - Öğrenciye görünen ya da okunan her yazıya bakılır: okunan metin, tahta yazıları, şekil ve kutu yazıları, maddeler,
   tablo hücreleri, başlıklar, grafik etiketleri, anatomik şablonun etiket yazıları (`labels[].text`) ve **kaynak etiketi** (📄 düğmesinin yazısı). Yazılar okuma sırasıyla
   birleştirilir; şekillere ya da maddelere bölünmüş bir cümle birleşince yine bulunur.
+- Bölüm adımlarının öteki alanları (kimlik, `basis`, ...) ve bölümün hedef listesi de `ders.json`'a aynen girer;
+  her yazısı tek başına aranır (ör. taslağa alınan elle yazılmış dersin `basis` alanında not cümlesi).
 - Karşılaştırmadan önce iki taraf da aynı biçime indirilir: Unicode NFKC (ayrışık harfler birleşir, ﬁ/ﬂ gibi bağlı
   harfler açılır), yumuşak tire ve sıfır genişlikli karakterler silinir, Türkçe I/İ/ı/i tek harfe iner ve büyük-küçük
   harf farkı kalkar; noktalama ve boşluk sayılmaz. Tümü büyük harfle (Türkçe kuralıyla ya da değil) yazılmış alıntı da

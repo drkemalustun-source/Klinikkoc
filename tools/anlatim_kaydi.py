@@ -227,8 +227,11 @@ def yapi_yazilari(x):
     return yapi
 
 
+_OZET_ALANLARI = ("say", "board", "question", "sourceRef")
+
+
 def _adim_ozeti(a):
-    return {k: a.get(k) for k in ("say", "board", "question", "sourceRef")}
+    return {k: a.get(k) for k in _OZET_ALANLARI}
 
 
 def bolum_metni(adimlar, kaynaksiz=True):
@@ -247,8 +250,11 @@ def denetim_metinleri(adimlar, *ekler):
     adimlar = [a for a in adimlar or [] if isinstance(a, dict)]
     ek = [str(e) for e in ekler if str(e or "").strip()]
     adim_metinleri = [" \n".join(okunan_yazilar(_adim_ozeti(a))) for a in adimlar]
+    # Adımın öteki alanları (kimlik, basis, pauseAfter...) pakete aynen girer: her yazısı tek başına aranır (son denetim
+    # S10: elle yazılmış dersin "basis" alanında not cümlesi).
+    oteki = [s for a in adimlar for k, v in a.items() if k not in _OZET_ALANLARI for s in _yazilar(v)]
     return {"izsiz": " \n".join(ek + [bolum_metni(adimlar)]), "tam": " \n".join(ek + adim_metinleri),
-            "adimlar": ek + adim_metinleri, "yapi": [s for a in adimlar for s in yapi_yazilari(_adim_ozeti(a))]}
+            "adimlar": ek + adim_metinleri, "yapi": [s for a in adimlar for s in yapi_yazilari(_adim_ozeti(a))] + oteki}
 
 
 def kaynak_etiketleri(adimlar):

@@ -232,6 +232,30 @@ class TaslagaAlinanGorseller(Temel):
         self.assertEqual(kurulu["goals"][0]["subgoals"][0]["text"], yt.IN_GIZLI_CUMLE)
         self.assertNotEqual(ders_, None)
 
+    def test_bolumun_oteki_alanlari_da_denetlenir(self):
+        # Son denetim S10: elle yazılmış dersin adımındaki "basis" alanında "Hiç paylaşılmaz" notun cümlesi (20 sözcük);
+        # bölümün hedef listesinde makale cümlesi. ders.json'a aynen girerler: bölüm yalnız bu bilgisayarda kalır.
+        d = self.taslak()
+        ders_ = self.elle_ders_koy(d, say="Kendi cümlem.")
+        ders_["sections"].append({"id": "s3", "title": "Etiket", "steps": [
+            {"id": "x3", "say": "Bak.", "basis": " ".join(yt.IN_GIZLI_CUMLE.split()[:20])}]})
+        ders_["sections"].append({"id": "s4", "title": "Hedefli", "goals": [" ".join(yt.IN_MAKALE_CUMLESI.split()[:12])],
+                                  "steps": [{"id": "x4", "say": "Kendi cümlem yine."}]})
+        with open(self.kurulu(d, "ders.json"), "w", encoding="utf-8") as f:
+            yt.json.dump(ders_, f, ensure_ascii=False)
+        sh.ders_json_ice_al(d)
+        sh.gorsel_onayla(d, "fig2")
+        den = sh.denetle(d)
+        self.assertEqual(den["hatalar"], [])
+        self.assertEqual(sorted(x["id"] for x in den["yerel_kalanlar"] if x["tur"] == "bolum"), ["s3", "s4"])
+        sh.paketle(d, cikis=self.cikis)
+        for paket, baytlar in self.tum_baytlar().items():
+            self.assertFalse(GIZLI_IZI.encode() in baytlar, paket)
+            self.assertFalse(b"critical contour" in baytlar.lower() and b"Hedefli" in baytlar, paket)
+        dj = yt.json.loads(self.paket_dosyalari()["fakulte"]["ozel-akut/ders.json"])
+        self.assertEqual([x["id"] for x in dj["sections"]], ["s1"])
+        self.assertTrue(self.yerelde_var(d, GIZLI_IZI), "öğretmenin dersinde durur")
+
     def test_ust_bilgiye_bolunmus_alinti(self):
         d = self.taslak()
         self.ice_al(d, say="Kendi cümlem.")
