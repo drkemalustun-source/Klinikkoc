@@ -1260,6 +1260,37 @@ class SihirbazSayfasi(SunucudaNotOnayi):
         for parca in ("ormanKarti", "template: 'orman-grafigi'", "Kaydediliyor…", "TASLAK_YAZISI"):
             self.assertIn(parca, js)
 
+    def test_tarayicida_alinti_tasiyan_onemli_nokta_bildirimi(self):
+        """Kopya denetimi (k5): alıntı taşıyan önemli noktanın altında bölümlerdeki bildirimin aynısı görünür; metin
+        kendi sözleriyle yazılınca kalkar. Alıntı taşımayan ögede bildirim yoktur."""
+        import tarayici
+        if not tarayici.var():
+            self.skipTest("Playwright / Chromium yok")
+        from playwright.sync_api import sync_playwright
+        d = self.taslak()
+        sh.not_ekle(d, ("# Gizli\n\n" + IN_GIZLI_CUMLE + ". " + "Ek açıklama cümlesi burada yer alır. " * 10).encode("utf-8"),
+                    "gizli.md", "paylasilmaz")
+        sh.oge_kaydet(d, "onemli", {"metin": "Nekroz, ağrı ve kanama birlikte görülür."})
+        sh.oge_kaydet(d, "onemli", {"metin": IN_GIZLI_CUMLE})
+        kok = self.adres.replace("/api/sihirbaz/", "/")
+        with sync_playwright() as p:
+            b = p.chromium.launch()
+            try:
+                s = b.new_page(viewport={"width": 1280, "height": 1000})
+                s.goto(kok + "sihirbaz.html?ders=akut#a4")
+                bildirim = s.locator("#onemliListe li[data-yerel='onemli:N2'] .sh-yerel-oge")
+                bildirim.wait_for(state="visible")
+                self.assertIn("Yalnız bu bilgisayarda: Bu önemli noktada paylaşılmayan nottan alıntı var; yalnız sizin "
+                              "bilgisayarınızda kullanılır, paketlere girmez.", bildirim.inner_text())
+                self.assertEqual(s.locator("#onemliListe li[data-yerel='onemli:N1'] .sh-yerel-oge").count(), 0)
+                self.assertEqual(s.locator(".sh-yerel-oge").count(), 1)
+                kutu = s.locator("#onemliListe li[data-yerel='onemli:N2'] input")
+                kutu.fill("Kendi sözlerimle yazılmış kısa bir önemli nokta.")
+                s.keyboard.press("Tab")
+                s.wait_for_function("() => !document.querySelector('.sh-yerel-oge')")
+            finally:
+                b.close()
+
     def test_tarayicida_orman_karti_komutun_oteki_alanlarini_korur(self):
         """Kart yalnız veriyi yeniden kurar: komuttaki title gibi alanlar ve (veri değişmediyse) onay yerinde kalır."""
         import tarayici
@@ -1711,3 +1742,158 @@ class ParcaliAlinti(KopyaDenetimiTemeli):
         self.assertEqual(sh.denetle(d)["hatalar"], [])
         self.assertEqual(yerel_uyarilari(d), [])
         self.assertNotIn("yerel", sh.taslak_oku(d)["bolumler"][0])
+
+
+class ListeOgelerindeKopyaDenetimi(KopyaDenetimiTemeli):
+    """İnceleme k5 (Kemal, 29 Kasım: "Aynı kural uygulansın"): önemli noktalar, dikkat edilecekler, yanılgılar, sorular
+    (metin, seçenekler, örnek cevap, rubrik, gerekçe) ve şablon çiziminin başlığı ile tarifi de kopya denetiminden geçer.
+    Alıntı taşıyan öge öğretmenin bilgisayarındaki derste kalır, hiçbir pakete (açık, fakülte) girmez; ötekiler eskisi
+    gibi paketlenir."""
+    TEMIZ = "Kendi sözlerimle yazdığım kısa ve temiz bir madde"
+    GIZLI, MAKALE = "hocanın kendi gizli notunda", "critical contour showed a strong association"
+
+    def egitmen(self, paket, d="akut"):
+        ad = ("%s/egitmen.json" % d) if paket == "acik" else ("ozel-%s/egitmen.json" % d)
+        return json.loads(self.paket_dosyalari(d)[paket][ad].decode("utf-8"))
+
+    def dene(self, liste, alintili, temiz, alan, ad, yer, kaynak="paylaşılmayan nottan", iz=GIZLI):
+        """alintili öge yalnız kurulu derste; temiz öge her yerde. Döner: (taslak adı, Paketle sonucu)."""
+        d = self.taslak()
+        sh.oge_kaydet(d, liste, temiz)
+        sh.oge_kaydet(d, liste, alintili)
+        kimlik = sh.taslak_oku(d)[liste][-1]["id"]
+        uyarilar = yerel_uyarilari(d)
+        self.assertEqual(len(uyarilar), 1, uyarilar)
+        bildirim = "Bu %s %s alıntı var; yalnız sizin bilgisayarınızda kullanılır, paketlere girmez." % (yer, kaynak)
+        self.assertTrue(uyarilar[0].startswith("%s %s (" % (ad, kimlik)), uyarilar[0])
+        self.assertIn(bildirim, uyarilar[0])
+        y = sh.denetle(d)["yerel_kalanlar"]
+        self.assertEqual([(x["tur"], x["id"], x["not"]) for x in y], [(liste, kimlik, bildirim)])
+        r = sh.paketle(d, cikis=self.cikis)
+        self.assertEqual(len(r["yerel_kalanlar"]), 1)
+        self.assertTrue(r["yerel_kalanlar"][0].startswith("%s %s (" % (ad, kimlik)) and r["yerel_kalanlar"][0].endswith(bildirim),
+                        r["yerel_kalanlar"])
+        self.hicbir_yerde_yok_pakette(iz)
+        self.assertTrue(self.yerelde_var(d, iz), "alıntı taşıyan öge öğretmenin kendi dersinde durur")
+        for paket in ("acik", "fakulte"):
+            kimlikler = [x.get("id") for x in self.egitmen(paket).get(alan) or []]
+            self.assertNotIn(kimlik, kimlikler, paket)
+        kurulu = [x.get("id") for x in self.oku(self.kurulu(d, "egitmen.json"))[alan]]
+        self.assertIn(kimlik, kurulu)
+        return d, r
+
+    def test_onemli_nokta(self):
+        self.dene("onemli", {"metin": IN_GIZLI_CUMLE}, {"metin": self.TEMIZ}, "onemliNoktalar", "Önemli nokta", "önemli noktada")
+        for paket in ("acik", "fakulte"):
+            self.assertEqual(self.egitmen(paket)["onemliNoktalar"], [{"id": "N1", "metin": self.TEMIZ}])
+
+    def test_onemli_noktada_makale_metni(self):
+        self.dene("onemli", {"metin": IN_MAKALE_CUMLESI}, {"metin": self.TEMIZ}, "onemliNoktalar", "Önemli nokta",
+                  "önemli noktada", kaynak="makaleden", iz=self.MAKALE)
+
+    def test_dikkat_edilecek(self):
+        self.dene("dikkat", {"metin": IN_GIZLI_CUMLE}, {"metin": self.TEMIZ}, "ogretmenNotlari", "Dikkat edilecek",
+                  "dikkat edilecek notta")
+        for paket in ("acik", "fakulte"):
+            self.assertEqual(self.egitmen(paket)["ogretmenNotlari"], [{"id": "D1", "kural": self.TEMIZ}])
+
+    def test_yanilgi(self):
+        self.dene("yanilgilar", {"metin": IN_MAKALE_CUMLESI, "hedef": "H1"}, {"metin": self.TEMIZ}, "yanilgilar", "Yanılgı",
+                  "yanılgıda", kaynak="makaleden", iz=self.MAKALE)
+        for paket in ("acik", "fakulte"):
+            self.assertEqual(self.egitmen(paket)["yanilgilar"], [{"id": "Y1", "hedef": None, "metin": self.TEMIZ}])
+
+    def test_sorunun_metni(self):
+        temiz = {"metin": "NG'nin üç bulgusu nedir?", "tur": "acik", "kademe": "acik", "ornek_cevap": "Nekroz, ağrı, kanama."}
+        self.dene("sorular", {"metin": IN_GIZLI_CUMLE + " Neden?", "tur": "acik", "kademe": "acik"}, temiz, "soruBankasi",
+                  "Soru", "soruda")
+        for paket in ("acik", "fakulte"):
+            self.assertEqual(self.egitmen(paket)["soruBankasi"], [dict({k: v for k, v in temiz.items() if k != "kademe"}, id="S1")])
+
+    def test_acik_uclu_sorunun_ornek_cevabi(self):
+        self.dene("sorular", {"metin": "Makalenin ana bulgusu nedir?", "tur": "acik", "kademe": "fakulte",
+                              "ornek_cevap": IN_MAKALE_CUMLESI},
+                  {"metin": "NG'nin üç bulgusu nedir?", "tur": "acik", "kademe": "fakulte"}, "soruBankasi", "Soru", "soruda",
+                  kaynak="makaleden", iz=self.MAKALE)
+
+    def test_sorunun_rubrigi_secenekleri_ve_gerekcesi(self):
+        # Soru bankasına sorunun bütün alanları gider: hangisinde alıntı olursa olsun soru yerelde kalır.
+        k = IN_GIZLI_CUMLE.split()
+        for i, ek in enumerate(({"rubrik": [{"olcut": IN_GIZLI_CUMLE, "zorunlu": True}]},
+                                {"tur": "secmeli", "secenekler": [IN_GIZLI_CUMLE, "Kısa seçenek"], "dogru": 1},
+                                {"gerekce": IN_GIZLI_CUMLE},
+                                # alanlara bölünmüş alıntı: metin + örnek cevap birlikte okunur
+                                {"metin": " ".join(k[:9]), "ornek_cevap": " ".join(k[9:])},
+                                {"ipucu_yeni_alan": IN_GIZLI_CUMLE})):
+            with self.subTest(ek=list(ek)):
+                d = "soru%d" % i
+                self.taslak(d)
+                sh.oge_kaydet(d, "sorular", dict({"metin": "Soru metni?", "tur": "acik", "kademe": "acik"}, **ek))
+                self.assertEqual(len(yerel_uyarilari(d)), 1)
+                r = sh.paketle(d, cikis=self.cikis)
+                self.assertEqual(len(r["yerel_kalanlar"]), 1)
+                for paket in ("acik", "fakulte"):
+                    self.assertEqual(self.egitmen(paket, d)["soruBankasi"], [])
+                    for ad, v in self.paket_dosyalari(d)[paket].items():
+                        self.assertNotIn("gizli notunda".encode("utf-8"), v, ad)
+                self.assertEqual(len(self.oku(self.kurulu(d, "egitmen.json"))["soruBankasi"]), 1)
+
+    def test_sablon_ciziminin_tarifi(self):
+        self.dene("cizimler", {"sablon": "dis", "varyant": "saglikli", "baslik": "Kontur", "tarif": IN_MAKALE_CUMLESI},
+                  {"sablon": "dis", "varyant": "saglikli", "baslik": "Sağlıklı diş", "tarif": "Dişetini göster."}, "cizimler",
+                  "Çizim", "çizimde", kaynak="makaleden", iz=self.MAKALE)
+
+    def test_sorunun_kademesi_notunkiyle_ayniysa_pakete_girer(self):
+        # "Yalnız fakülte" nottan alınan soru: "Yalnız fakülte" ise fakülte paketine girer (not da orada); "Herkese açık"
+        # ise yerelde kalır. Kademesiz ögeler (önemli nokta...) her pakete girdiği için "Herkese açık" gibi denetlenir.
+        d = self.taslak()
+        cumle = "Mekanik temizlik ve ağız gargarası ilk basamaktır. " + " ".join(UZUN.split()[:12])
+        sh.oge_kaydet(d, "sorular", {"metin": cumle, "tur": "acik", "kademe": "fakulte"})
+        self.assertEqual(yerel_uyarilari(d), [])
+        r = sh.paketle(d, cikis=self.cikis)
+        self.assertNotIn("yerel_kalanlar", r)
+        self.assertEqual(len(self.egitmen("fakulte")["soruBankasi"]), 1)
+        self.assertEqual(self.egitmen("acik")["soruBankasi"], [])
+        sh.oge_kaydet(d, "sorular", {"id": "S1", "kademe": "acik"})
+        self.assertEqual(len(yerel_uyarilari(d)), 1)
+        sh.oge_kaydet(d, "sorular", {"id": "S1", "kademe": "paylasilmaz"})  # zaten hiçbir pakete girmez: bildirim yok
+        self.assertEqual(yerel_uyarilari(d), [])
+        sh.oge_kaydet(d, "onemli", {"metin": cumle})
+        u = yerel_uyarilari(d)
+        self.assertEqual(len(u), 1)
+        self.assertIn("'Yalnız fakülte' kademesindeki \"not.md\" notundan", u[0])
+
+    def test_alinti_tasimayan_ogeler_eskisi_gibi_paketlenir(self):
+        # Kısa künye, 10 sözcükten kısa ortak parça ve olağan cümleler: bildirim yok; egitmen.json alan alan eskisiyle aynı.
+        d = self.taslak()
+        sh.oge_kaydet(d, "onemli", {"metin": "Su 2010: " + " ".join(IN_MAKALE_CUMLESI.split()[:8]), "hedef": "H1"})
+        sh.oge_kaydet(d, "onemli", {"metin": ""})
+        sh.oge_kaydet(d, "dikkat", {"metin": "Kritik konturu " + " ".join(IN_GIZLI_CUMLE.split()[:7]) + " diye anlatma."})
+        sh.oge_kaydet(d, "dikkat", {"metin": ""})
+        sh.oge_kaydet(d, "yanilgilar", {"metin": "Kanama her zaman periodontitis demektir.", "hedef": "H1"})
+        sh.oge_kaydet(d, "yanilgilar", {"metin": ""})
+        sh.oge_kaydet(d, "sorular", {"metin": "Kritik kontur neyi etkiler?", "tur": "acik", "kademe": "acik", "hedef": "H1",
+                                     "bloom": "anla", "ornek_cevap": "Mukoza çekilmesini.", "kim": "claude",
+                                     "rubrik": [{"olcut": "Çekilmeyi söyler", "zorunlu": True}]})
+        sh.oge_kaydet(d, "sorular", {"metin": "Hangisi doğru?", "tur": "secmeli", "kademe": "fakulte",
+                                     "secenekler": ["Birinci", "İkinci"], "dogru": 0})
+        sh.oge_kaydet(d, "cizimler", {"sablon": "dis", "varyant": "saglikli", "baslik": "Sağlıklı", "tarif": "Dişetini göster."})
+        self.assertEqual(yerel_uyarilari(d), [])
+        r = sh.paketle(d, cikis=self.cikis)
+        self.assertNotIn("yerel_kalanlar", r)
+        s1 = {"metin": "Kritik kontur neyi etkiler?", "tur": "acik", "hedef": "H1", "bloom": "anla",
+              "ornek_cevap": "Mukoza çekilmesini.", "rubrik": [{"olcut": "Çekilmeyi söyler", "zorunlu": True}], "id": "S1"}
+        s2 = {"metin": "Hangisi doğru?", "tur": "secmeli", "secenekler": ["Birinci", "İkinci"], "dogru": 0, "id": "S2"}
+        for paket, sorular in (("acik", [s1]), ("fakulte", [s1, s2])):
+            eg = self.egitmen(paket)
+            self.assertEqual(eg["onemliNoktalar"], [{"id": "N1", "metin": "Su 2010: " + " ".join(IN_MAKALE_CUMLESI.split()[:8]),
+                                                     "hedef": "H1"}])
+            self.assertEqual(eg["ogretmenNotlari"], [{"id": "D1", "kural": "Kritik konturu " + " ".join(IN_GIZLI_CUMLE.split()[:7])
+                                                      + " diye anlatma."}])
+            self.assertEqual(eg["yanilgilar"], [{"id": "Y1", "hedef": "H1", "metin": "Kanama her zaman periodontitis demektir."},
+                                                {"id": "Y2", "hedef": None, "metin": ""}])
+            self.assertEqual(eg["soruBankasi"], sorular)
+            self.assertEqual(eg["cizimler"], [{"id": "C1", "baslik": "Sağlıklı", "sablon": "dis", "varyant": "saglikli",
+                                               "tarif": "Dişetini göster."}])
+            self.assertEqual(list(eg)[:12], ["surum", "baslik", "duzey", "dagitim", "egitmen", "izinliEgitmenler", "sure_dk",
+                                             "kaynak", "hedefler", "ogretmenNotlari", "yanilgilar", "soruBankasi"])

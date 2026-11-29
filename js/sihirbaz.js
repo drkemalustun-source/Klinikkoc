@@ -271,7 +271,17 @@
         satir.append(h);
       }
       satir.append(el('button', { class: 'btn small ghost', onclick: () => sil(liste, x.id) }, 'Sil'));
-      ol.append(el('li', {}, satir));
+      ol.append(el('li', { 'data-yerel': liste + ':' + x.id }, satir));
+    }
+  }
+  // Alıntı taşıyan önemli nokta, dikkat edilecek, yanılgı ve soru: ögenin altında bölümlerdeki bildirimin aynısı.
+  // Bilgi denetimden gelir (yerel_kalanlar); giriş kutuları yeniden çizilmez, yalnız bildirim eklenir ya da kalkar.
+  function yerelleriIsaretle(yerel) {
+    document.querySelectorAll('.sh-yerel-oge').forEach((e) => e.remove());
+    for (const y of yerel || []) {
+      const li = [...document.querySelectorAll('li[data-yerel]')].find((e) => e.dataset.yerel === y.tur + ':' + y.id);
+      if (li) li.append(el('p', { class: 'sh-uyari sh-yerel-oge' }, el('strong', {}, 'Yalnız bu bilgisayarda: '), y.not,
+        el('details', { class: 'sh-bolumler' }, el('summary', {}, 'Neden?'), el('ol', {}, (y.nedenler || []).map((u) => el('li', {}, u))))));
     }
   }
   function sorulariCiz() {
@@ -283,7 +293,7 @@
       bl.addEventListener('change', () => degistir('oge', { ders, liste: 'sorular', oge: { id: s.id, bloom: bl.value } }));
       const hd = hedefSecimi(s.hedef);
       hd.addEventListener('change', () => degistir('oge', { ders, liste: 'sorular', oge: { id: s.id, hedef: hd.value } }));
-      const li = el('li', {}, el('div', { class: 'sh-satir' }, metin), el('div', { class: 'sh-satir' }, bl, hd, kademeSecimi('sorular', s),
+      const li = el('li', { 'data-yerel': 'sorular:' + s.id }, el('div', { class: 'sh-satir' }, metin), el('div', { class: 'sh-satir' }, bl, hd, kademeSecimi('sorular', s),
         el('button', { class: 'btn small ghost', onclick: () => sil('sorular', s.id) }, 'Sil')));
       // Seçenekler: her satıra bir; doğrunun başına * konur. Açık uçlu soruda öğrenci takılınca gösterilir.
       const secMetin = el('textarea', { rows: 3, class: 'sh-secenek', placeholder: s.tur === 'secmeli'
@@ -781,6 +791,7 @@
   async function denetle() {
     const d = await api('denetle?ders=' + encodeURIComponent(ders)).catch(() => null);
     const k = $('#denetim'); k.innerHTML = '';
+    yerelleriIsaretle(d && d.yerel_kalanlar);
     if (!d) return;
     if (!d.hatalar.length) k.append(el('p', { class: 'sh-tamam' }, 'Paketlemeye hazır.'));
     for (const h of d.hatalar) k.append(el('p', { class: 'sh-hata' }, '✗ ' + h));

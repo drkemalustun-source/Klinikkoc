@@ -1585,13 +1585,55 @@ def cizim_yereli(t, c):
     return {"not": _yerel_notu("çizimde", {x for x, _ in bulunan}), "nedenler": [x for _, x in bulunan]} if bulunan else None
 
 
+# Öğretmenin yazdığı (ya da Claude'un önerip öğretmenin kabul ettiği) liste ögeleri de aynı denetimden geçer (inceleme
+# k5; Kemal, 29 Kasım: "Aynı kural uygulansın"). liste adı -> (adı, bildirimdeki yeri). Önemli nokta, dikkat edilecek ve
+# yanılgının kademesi yoktur: her pakete girdikleri için "Herkese açık" gibi denetlenirler (çizimler gibi). Sorunun
+# kendi kademesi vardır.
+OGE_LISTELERI = {"onemli": ("Önemli nokta", "önemli noktada"), "dikkat": ("Dikkat edilecek", "dikkat edilecek notta"),
+                 "yanilgilar": ("Yanılgı", "yanılgıda"), "sorular": ("Soru", "soruda"), "cizimler": ("Çizim", "çizimde")}
+_OGE_YAPI = ("id", "oneri_id", "kademe", "kim", "hedef", "bloom", "tur", "sablon", "varyant", "bitis", "onay", "uyarilar")
+
+
+def _oge_metinleri(liste, x):
+    """Ögenin pakete giren yazıları (denetim_metinleri biçiminde). Soruda pakete giden her alan okunur: metin,
+    seçenekler, örnek cevap, rubrik, gerekçe ve ileride eklenecek her alan (yalnız kimlik ve seçim alanları dışarıda)."""
+    if liste == "cizimler":
+        x = {k: x.get(k) for k in ("baslik", "tarif")}
+    elif liste != "sorular":
+        x = {"metin": x.get("metin")}
+    okunan = {k: v for k, v in x.items() if k not in _OGE_YAPI}
+    tam = " \n".join(s for s in anlatim_kaydi.okunan_yazilar(okunan) if s.strip())
+    # Kimlik ve seçim alanları okunan metne katılmaz ama dosyada durur: her biri tek başına aranır.
+    yapi = anlatim_kaydi.yapi_yazilari(okunan) + [s for k in _OGE_YAPI if k in x for s in anlatim_kaydi.okunan_yazilar({"x": x[k]})]
+    return {"izsiz": tam, "tam": tam, "adimlar": [tam], "yapi": yapi}
+
+
+def oge_yereli(t, liste, x):
+    """Önemli nokta, dikkat edilecek, yanılgı, soru ya da şablon çizimi (başlığı ve tarifi) yalnız bu bilgisayarda mı
+    kalacak? (bkz. bolum_yereli; aynı denetim, aynı kural: alıntı taşıyan öge bu bilgisayardaki derste durur, hiçbir
+    pakete girmez.)"""
+    if liste not in OGE_LISTELERI or not isinstance(x, dict):
+        return None
+    ad, yer = OGE_LISTELERI[liste]
+    kademe = x.get("kademe", "fakulte") if liste == "sorular" else "acik"
+    bulunan = icerik_sorunlari(t, _oge_metinleri(liste, x), kademe, "%s %s" % (ad, x.get("id") or ""))
+    return {"not": _yerel_notu(yer, {a for a, _ in bulunan}), "nedenler": [c for _, c in bulunan]} if bulunan else None
+
+
+def _oge_ozeti(liste, x):
+    metin = " ".join(str(x.get("baslik" if liste == "cizimler" else "metin") or "").split())
+    return metin if len(metin) <= 60 else metin[:59].rstrip() + "…"
+
+
 def paket_kademesi(t, b):
     """Bölümün pakete girerken geçerli kademesi: alıntı taşıyan bölüm "Hiç paylaşılmaz" gibi davranır."""
     return "paylasilmaz" if bolum_yereli(t, b) else b.get("kademe", "fakulte")
 
 
 def yerel_kalanlar(t):
-    """Onaylı olup yalnız bu bilgisayarda kalan bölüm ve çizimler: [{"tur", "id", "ad", "not", "nedenler"}]."""
+    """Onaylı olup yalnız bu bilgisayarda kalan bölüm ve çizimler, ardından alıntı taşıyan liste ögeleri (önemli nokta,
+    dikkat edilecek, yanılgı, soru, şablon çizimi): [{"tur", "id", "ad", "not", "nedenler"}]. Liste ögelerinde tur,
+    listenin adıdır (onemli, dikkat, yanilgilar, sorular, cizimler)."""
     out = []
     for b in t.get("bolumler", []):
         y = bolum_yereli(t, b) if bolum_onayli(b) else None
@@ -1602,6 +1644,14 @@ def yerel_kalanlar(t):
             y = cizim_yereli(t, c)
             if y:
                 out.append(dict(y, tur="cizim", id=c.get("id"), ad="Çizim %s (%s)" % (c.get("id"), c.get("baslik") or "")))
+    for liste in ("onemli", "dikkat", "yanilgilar", "sorular", "cizimler"):
+        for x in t.get(liste, []):
+            if liste == "cizimler" and ((x.get("tur") or "sablon") != "sablon" or not x.get("sablon")):
+                continue  # serbest ve kavramsal çizim yukarıda; şablonu seçilmemiş çizim zaten pakete girmez
+            y = oge_yereli(t, liste, x)
+            if y:
+                out.append(dict(y, tur=liste, id=x.get("id"),
+                                ad="%s %s (%s)" % (OGE_LISTELERI[liste][0], x.get("id"), _oge_ozeti(liste, x))))
     return out
 
 
@@ -1738,6 +1788,9 @@ def _ders_klasoru_yaz(t, hedef, kademeler, ders_adi):
             girmeyen_sayfalar.append(sayfa)
     acik_mi = kademeler == ("acik",)
     yerel_mi = "paylasilmaz" in kademeler  # bu bilgisayara kurulan ders (bütün kademeler)
+
+    def girer(liste, x):  # alıntı taşıyan öge yalnız bu bilgisayardaki derse girer (bkz. oge_yereli)
+        return yerel_mi or not oge_yereli(t, liste, x)
     notlar = [n for n in t.get("notlar", []) if not_girer(n, kademeler)]
     ana = next((k for k in t["kaynaklar"] if k.get("rol") == "ana"), None)
     kaynak = {"baslik": ", ".join(n["ad"] for n in notlar) or (ana or {}).get("atif") or t.get("baslik"),
@@ -1759,7 +1812,7 @@ def _ders_klasoru_yaz(t, hedef, kademeler, ders_adi):
         hedefler.append(x)
     sorular = []
     for s in t.get("sorular", []):
-        if s.get("kademe", "fakulte") not in kademeler:
+        if s.get("kademe", "fakulte") not in kademeler or not girer("sorular", s):
             continue
         sorular.append({k: v for k, v in s.items() if k not in ("kademe", "kim")})
     eg = {
@@ -1767,8 +1820,9 @@ def _ders_klasoru_yaz(t, hedef, kademeler, ders_adi):
         "dagitim": "acik" if acik_mi else "fakulte",
         "egitmen": t.get("egitmen"), "izinliEgitmenler": [t.get("egitmen")],
         "sure_dk": t.get("sure_dk"), "kaynak": kaynak, "hedefler": hedefler,
-        "ogretmenNotlari": [{"id": d["id"], "kural": d.get("metin")} for d in t.get("dikkat", []) if d.get("metin")],
-        "yanilgilar": [{"id": y["id"], "hedef": y.get("hedef"), "metin": y.get("metin")} for y in t.get("yanilgilar", [])],
+        "ogretmenNotlari": [{"id": d["id"], "kural": d.get("metin")} for d in t.get("dikkat", []) if d.get("metin") and girer("dikkat", d)],
+        "yanilgilar": [{"id": y["id"], "hedef": y.get("hedef"), "metin": y.get("metin")} for y in t.get("yanilgilar", [])
+                       if girer("yanilgilar", y)],
         "soruBankasi": sorular,
         "hazirlayan": "KlinikKoç ders hazırlama sihirbazı", "hazirlama": time.strftime("%Y-%m-%d"),
     }
@@ -1787,13 +1841,13 @@ def _ders_klasoru_yaz(t, hedef, kademeler, ders_adi):
     if gorseller:
         eg["gorseller"] = gorseller
     onemli = [{k: v for k, v in (("id", n.get("id")), ("metin", n.get("metin")), ("hedef", n.get("hedef"))) if v}
-              for n in t.get("onemli", []) if n.get("metin")]
+              for n in t.get("onemli", []) if n.get("metin") and girer("onemli", n)]
     if onemli:
         eg["onemliNoktalar"] = onemli
     cizimler = []
     for c in t.get("cizimler", []):
         if (c.get("tur") or "sablon") == "sablon":
-            if c.get("sablon"):
+            if c.get("sablon") and girer("cizimler", c):
                 cizimler.append({k: c[k] for k in ("id", "baslik", "sablon", "varyant", "bitis", "sure_sn", "tarif", "hedef")
                                  if c.get(k)})
         elif cizim_onayli(c) and (yerel_mi or not cizim_yereli(t, c)):
@@ -1970,7 +2024,7 @@ def paketle(ders, cikis=None, kur=True):
     gecici = tempfile.mkdtemp()
     sonuc = {"uyarilar": d["uyarilar"], "paketler": {}}
     if d.get("yerel_kalanlar"):
-        # Paketlere GİRMEYEN, yalnız bu bilgisayardaki derse kurulan bölüm ve çizimler (alıntı taşıyanlar).
+        # Paketlere GİRMEYEN, yalnız bu bilgisayardaki derse kurulan bölüm, çizim ve liste ögeleri (alıntı taşıyanlar).
         sonuc["yerel_kalanlar"] = ["%s: %s" % (y["ad"], y["not"]) for y in d["yerel_kalanlar"]]
     elle = _elle_eklenenler(ders, t)
     if elle:

@@ -85,6 +85,16 @@ bir nottan (onay bekleyen not dahil) alıntı taşıyorsa:
 
 Pakete girmesi için metni kendi sözlerinizle yazın (ya da alıntı bir nottansa bölümün kademesini notunkiyle aynı yapın).
 
+Aynı kural öğretmenin yazdığı (ya da Claude'un önerip öğretmenin kabul ettiği) liste ögelerine de uygulanır: **önemli
+noktalar, dikkat edilecekler, yanılgılar, sorular** (metin, seçenekler, örnek cevap, rubrik, gerekçe) ve **şablon
+çiziminin başlığı ile tarifi**. Alıntı taşıyan öge bu bilgisayardaki derste kalır, hiçbir pakete girmez; dersin geri
+kalanı olağan biçimde paketlenir. Bildirim ögenin altında ("Yalnız bu bilgisayarda: Bu önemli noktada … alıntı var …" ve
+"Neden?"), 9. adımda ve Paketle sonucunda görünür. Önemli nokta, dikkat edilecek ve yanılgının kademesi yoktur; her
+pakete girdikleri için "Herkese açık" gibi denetlenirler: "Yalnız fakülte" bir nottan aynen alınan önemli nokta fakülte
+paketine de girmez. Sorunun kademesi notunkiyle aynıysa soru pakete girer. Denetimden geçmeyen alanlar: hedef
+başlıkları, terimler, makale şeklinin başlığı ve açıklaması, video başlığı, dersin başlığı ve öğrenciye açıklaması, vaka
+kartları.
+
 Alıntı denetimi (kopya denetimi) şöyle çalışır:
 
 - Öğrenciye görünen ya da okunan her yazıya bakılır: okunan metin, tahta yazıları, şekil ve kutu yazıları, maddeler,
