@@ -69,6 +69,8 @@ görünüyorsa ya da cümle anlamsızsa öğrenciye ne demek istediğini kısaca
   yazarsa tahta_durumu'nu (no'suz) çağır: bekleyen sözü döndürür.
 - tahta, soru_sor ve tahta_durumu sonuçlarında 'kullanici_konustu' alanı varsa kullanıcı o sırada
   konuşmuştur; önce ona cevap ver.
+- Bir araç sonucunda 'hatirlatma' alanı varsa program eğitmen kurallarından birini hatırlatıyordur; ona uy,
+  öğrenciye okuma.
 - Claude Code'da kanal açıksa (tahta-mcp.py --kanal) sen dinlemezken söylenenler sohbete <channel
   source="klinik-koc"> iletisi olarak düşer; ona da tahtada cevap ver.
 - Öğrenci "dur", "bekle", "ara verelim" derse beklemeyi de bırak.
