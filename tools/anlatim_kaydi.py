@@ -28,6 +28,7 @@ OMUR_SN = 30 * 24 * 3600    # bundan eski çağrılar günlükten düşer
 DERSSIZ = "_derssiz"
 KOPYA_SOZCUK = 10           # bu kadar sözcük art arda aynıysa "aynen alınmış" sayılır
 EN_UZUN_YAZI = 6000         # tek bir yazı alanı bundan uzunsa (gömülü veri olabilir) bölüm kabul edilmez
+EN_UZUN_KAYNAK = 120        # kaynak etiketi (📄 düğmesinin yazısı) kısa bir künyedir; bundan uzunu kabul edilmez
 
 
 # ---------- 1. Anlatım günlüğü ----------
@@ -161,6 +162,14 @@ def bolum_metni(adimlar, kaynaksiz=True):
                       for s in _yazilar({k: a.get(k) for k in ("say", "board", "question", "sourceRef")}, kaynaksiz))
 
 
+def kaynak_etiketleri(adimlar):
+    """Bölümdeki 'kaynak' komutlarının yazıları (📄 düğmesinin öğrenciye görünen etiketi ve komutun öteki yazı
+    alanları), sırasıyla. Etiket künyedir ama öğrenciye göründüğü için kopya denetimine ayrıca girer."""
+    return [s for a in adimlar or [] if isinstance(a, dict) for c in a.get("board") or []
+            if isinstance(c, dict) and c.get("type") == "kaynak"
+            for k, v in c.items() if k != "type" for s in _yazilar(v)]
+
+
 def gorsel_kimlikleri(adimlar):
     """Bölümün gösterdiği görsellerin kimlikleri (image, compare sütunları), ilk geçiş sırasıyla."""
     out = []
@@ -194,6 +203,11 @@ def bolum_denetle(adimlar, gorseller=None, sablon_uyarilari=None):
             if isinstance(c, dict) and c.get("type") == "video" and c.get("src") and not re.match(r"https?://", str(c["src"])):
                 hatalar.append("Adım %s: video bu bilgisayardaki bir dosya yolunu taşıyor; ders videosunu kimliğiyle "
                                "(video) ya da YouTube bağlantısıyla gösterin." % a.get("id"))
+        uzun = [s for s in kaynak_etiketleri([a]) if len(s) > EN_UZUN_KAYNAK]
+        if uzun:
+            hatalar.append("Adım %s: kaynak etiketi çok uzun (%d karakter; en çok %d). Etikete yalnız kısa künye yazılır "
+                           "(ör. 'Su ve ark. 2010, s. 8'); makalenin ya da notun cümlesi etikete yazılmaz."
+                           % (a.get("id"), max(len(s) for s in uzun), EN_UZUN_KAYNAK))
         for s in _yazilar({k: a.get(k) for k in ("say", "board")}):
             if s.lstrip().lower().startswith("data:") or len(s) > EN_UZUN_YAZI:
                 hatalar.append("Adım %s: gömülü veri ya da çok uzun bir yazı var; bölümde görselin kendisi değil, yalnız "
@@ -220,12 +234,14 @@ def dizi_kumesi(metin, n=KOPYA_SOZCUK):
     return {tuple(s[i:i + n]) for i in range(len(s) - n + 1)}
 
 
-def ortak_parca(metin, kaynak_dizileri, n=KOPYA_SOZCUK):
-    """metin, kaynağın n sözcüklük bir dizisini aynen içeriyorsa o parça (yazı); içermiyorsa None."""
+def ortak_parca(metin, kaynak_dizileri, n=KOPYA_SOZCUK, haric=None):
+    """metin, kaynağın n sözcüklük bir dizisini aynen içeriyorsa o parça (yazı); içermiyorsa None.
+    haric: sayılmayacak diziler (ör. makalenin künyesi: başlığı pakette zaten vardır)."""
     if not kaynak_dizileri:
         return None
     s = _sozcukler(metin)
     for i in range(len(s) - n + 1):
-        if tuple(s[i:i + n]) in kaynak_dizileri:
-            return " ".join(s[i:i + n])
+        d = tuple(s[i:i + n])
+        if d in kaynak_dizileri and not (haric and d in haric):
+            return " ".join(d)
     return None

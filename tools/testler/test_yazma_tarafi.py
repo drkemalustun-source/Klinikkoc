@@ -1251,3 +1251,130 @@ class SihirbazSayfasi(SunucudaNotOnayi):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+IN_MAKALE_CUMLESI = ("Peri-implant soft tissue contour was evaluated in forty patients over a period of twelve months and the "
+                  "critical contour showed a strong association with mucosal recession in the anterior maxilla region overall")
+IN_GIZLI_CUMLE = ("Bu cümle yalnız hocanın kendi gizli notunda geçer ve hiçbir paylaşılan pakete kesinlikle girmemesi gereken "
+               "çok özel bir klinik deneyim cümlesidir")
+IN_MAKALE_BASLIGI = "The pink esthetic score and the critical contour of peri-implant soft tissue in the anterior maxilla"
+
+
+class KopyaDenetimiTemeli(Temel):
+    """Bağımsız incelemenin denemesi (gizlilik.py): açık notlu taslak, "Hiç paylaşılmaz" bir not, makalenin bu
+    bilgisayardaki metni (kurulu dersin makale-metin klasörü)."""
+    bolum, kurulu, oku = PaketteBolumler.bolum, PaketteBolumler.kurulu, PaketteBolumler.oku
+
+    def taslak(self, ders="akut", notlu=True):
+        d = Temel.taslak(self, ders, notlu)
+        sh.oge_kaydet(d, "kaynaklar", {"id": "K1", "kisa": "Su 2010", "doi": "10.1000/k1", "baslik": "Kontur", "rol": "ana"})
+        sh.oge_kaydet(d, "gorseller", {"id": "sekil1", "baslik": "Şekil 1", "aciklama": "Kritik kontur",
+                                       "makaleden": {"kaynak": "K1", "sayfa": 3, "bolge": [0.1, 0.1, 0.9, 0.5]}})
+        sh.not_ekle(d, ("# Gizli\n\n" + IN_GIZLI_CUMLE + ". " + "Ek açıklama cümlesi burada yer alır. " * 10).encode("utf-8"),
+                    "gizli.md", "paylasilmaz")
+        t = sh.taslak_oku(d)
+        t["kaynaklar"][0].update(baslik=IN_MAKALE_BASLIGI, atif="Su H. " + IN_MAKALE_BASLIGI + ". Dergi 2010;30:335.")
+        sh.taslak_yaz(d, t)
+        sh.paketle(d, cikis=self.cikis)  # ders bu bilgisayara kurulur
+        os.makedirs(self.kurulu(d, "makale-metin", "K1"))
+        with open(self.kurulu(d, "makale-metin", "K1", "sayfa-01.txt"), "w", encoding="utf-8") as f:
+            f.write(IN_MAKALE_BASLIGI + "\n\n" + IN_MAKALE_CUMLESI + ".")
+        return d
+
+    def taslaga_bolum_koy(self, d, board, kademe="acik", say="Makalenin bulgusuna bakalım."):
+        """Onay kapısından geçmeden taslağa onaylı bölüm yazar (eski bir taslak ya da elle düzenlenmiş dosya gibi)."""
+        t = sh.taslak_oku(d)
+        t["bolumler"] = [{"id": "B1", "baslik": "Bulgu", "kademe": kademe, "hedefler": ["H1"], "kaynak": "canli",
+                          "onay": {"tarih": "2026-11-29 10:00"},
+                          "adimlar": [{"id": "B1-a1", "say": say, "board": board}]}]
+        sh.taslak_yaz(d, t)
+
+    def hicbir_yerde_yok(self, d, *metinler):
+        for metin in metinler:
+            b = metin.encode("utf-8")
+            for paket, dosyalar in self.paket_dosyalari().items():
+                self.assertEqual([n for n, v in dosyalar.items() if b in v], [], paket)
+            # Kurulu derste (arşive de bu klasör girer) notun ve makalenin metni yalnız kendi klasörlerinde durur
+            # (kaynak/, makale-metin/); oynatıcı dersine ve eğitmen dosyasına geçmemiş olmalıdır.
+            for ad in ("ders.json", "ders.js", "egitmen.json"):
+                if os.path.exists(self.kurulu(d, ad)):
+                    with open(self.kurulu(d, ad), "rb") as f:
+                        self.assertNotIn(b, f.read(), ad)
+
+
+class KaynakEtiketi(KopyaDenetimiTemeli):
+    """İnceleme K1: kaynak etiketinin (📄 düğmesi) yazısı kopya denetiminden muaf değildir ve kısa bir künyedir."""
+
+    def test_incelemenin_denemesi_uzun_etiket_onaylanamaz_ve_hicbir_yere_girmez(self):
+        d = self.taslak()
+        board = [{"type": "image", "asset": "sekil1"},
+                 {"type": "kaynak", "makale": "K1", "sayfa": 1, "text": "Su 2010, s. 1: " + IN_MAKALE_CUMLESI},
+                 {"type": "kaynak", "text": IN_GIZLI_CUMLE}]
+        with self.assertRaises(ValueError) as h:  # Claude'un önerisi taslağa hiç yazılmaz
+            sh.bolum_onerisi_yaz(d, "Bulgu", [{"id": "a1", "say": "Makalenin bulgusuna bakalım.", "board": board}], ["H1"])
+        self.assertIn("kaynak etiketi çok uzun", str(h.exception))
+        self.assertIn("en çok 120", str(h.exception))
+        self.assertEqual(sh.taslak_oku(d)["oneriler"].get("bolumler") or [], [])
+        # Bölüm taslağa başka yoldan girmişse de (eski taslak): denetim durdurur, Paketle hiçbir şey üretmez.
+        self.taslaga_bolum_koy(d, board)
+        hatalar = sh.denetle(d)["hatalar"]
+        self.assertTrue(any("kaynak etiketi çok uzun" in x for x in hatalar), hatalar)
+        self.assertTrue(any("gizli.md" in x and "aynen içeriyor" in x for x in hatalar), hatalar)
+        self.assertTrue(any("makalenin metninden" in x for x in hatalar), hatalar)
+        with self.assertRaises(ValueError):
+            sh.paketle(d, cikis=self.cikis)
+        self.hicbir_yerde_yok(d, "critical contour showed a strong association", "hocanın kendi gizli notunda")
+        self.assertFalse(os.path.exists(self.kurulu(d, "ders.json")))
+
+    def test_ogretmen_de_uzun_etiketli_bolumu_onaylayamaz(self):
+        d = self.taslak()
+        x = sh.bolum_onerisi_yaz(d, "Bulgu", [{"id": "a1", "say": "Bakalım.", "board": [{"type": "kaynak", "text": "Su 2010"}]}], ["H1"])
+        t = sh.taslak_oku(d)
+        t["oneriler"]["bolumler"][0]["adimlar"][0]["board"][0]["text"] = "k" * 121
+        sh.taslak_yaz(d, t)
+        with self.assertRaises(ValueError) as h:
+            sh.bolum_kabul(d, x["oneri_id"], {"kademe": "acik"})
+        self.assertIn("kaynak etiketi çok uzun (121 karakter; en çok 120)", str(h.exception))
+        self.assertEqual(sh.taslak_oku(d).get("bolumler") or [], [])
+
+    def test_kisa_etiketteki_alinti_da_yakalanir(self):
+        # 120 karakterin altında kalan etiket de aynen alıntı taşıyabilir: not ve makale metniyle karşılaştırılır.
+        d = self.taslak()
+        makaleden = "Su 2010: " + " ".join(IN_MAKALE_CUMLESI.split()[14:27])
+        nottan = " ".join(IN_GIZLI_CUMLE.split()[2:14])
+        for etiket in (makaleden, nottan):
+            self.assertLessEqual(len(etiket), 120)
+        self.taslaga_bolum_koy(d, [{"type": "kaynak", "makale": "K1", "sayfa": 1, "text": makaleden}])
+        hatalar = sh.denetle(d)["hatalar"]
+        self.assertEqual(len(hatalar), 1, hatalar)
+        self.assertIn("makalenin metninden (K1) uzun bir parçayı aynen içeriyor", hatalar[0])
+        for kademe in ("acik", "fakulte"):
+            self.taslaga_bolum_koy(d, [{"type": "kaynak", "text": nottan}], kademe)
+            hatalar = sh.denetle(d)["hatalar"]
+            self.assertEqual(len(hatalar), 1, hatalar)
+            self.assertIn("'Hiç paylaşılmaz' kademesindeki \"gizli.md\" notundan uzun bir parçayı aynen içeriyor", hatalar[0])
+            with self.assertRaises(ValueError):
+                sh.paketle(d, cikis=self.cikis)
+        self.taslaga_bolum_koy(d, [{"type": "kaynak", "text": nottan}], "paylasilmaz")
+        self.assertEqual(sh.denetle(d)["hatalar"], [], "'Hiç paylaşılmaz' bölüm bu bilgisayardan çıkmaz")
+
+    def test_onay_bekleyen_claude_notundan_etiket(self):
+        d = self.taslak()
+        cumle = "Claude'un eklediği notta geçen ve öğretmenin henüz görüp onaylamadığı uzunca bir cümle burada durur"
+        sh.not_ekle(d, ("# Claude\n\n" + cumle + ". " + "Dolgu cümlesi burada yer alır. " * 12).encode("utf-8"),
+                    "claude.md", "acik", ekleyen="claude")
+        self.taslaga_bolum_koy(d, [{"type": "kaynak", "text": cumle}])
+        hatalar = sh.denetle(d)["hatalar"]
+        self.assertEqual(len(hatalar), 1, hatalar)
+        self.assertIn("onayınızı bekleyen \"claude.md\" notundan", hatalar[0])
+
+    def test_kunye_etiketi_yanlis_alarm_vermez(self):
+        # Makalenin başlığı 1. sayfada da geçer; etikette künye, DOI ve yayınevi adı olağandır.
+        d = self.taslak()
+        self.bolum(d, kademe="acik", adimlar=[
+            {"id": "a1", "say": "Bugünkü makalemiz: " + IN_MAKALE_BASLIGI + ".",
+             "board": [{"type": "kaynak", "makale": "K1", "sayfa": 1, "text": "Su 2010. " + IN_MAKALE_BASLIGI},
+                       {"type": "kaynak", "text": "Su 2010, doi 10.1000/k1, Quintessence, s. 3"}]}])
+        self.assertEqual(sh.denetle(d)["hatalar"], [])
+        sh.paketle(d, cikis=self.cikis)
+        self.assertIn(IN_MAKALE_BASLIGI.encode("utf-8"), self.paket_dosyalari()["acik"]["akut/ders.json"])

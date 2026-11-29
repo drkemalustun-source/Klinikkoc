@@ -1432,16 +1432,31 @@ def _metin_dosyasi(yol):
         return f.read()
 
 
-def icerik_sorunlari(t, metin, kademe, ne):
+def _kunye_dizileri(t):
+    """Taslaktaki makalelerin künyesinin (kısa ad, başlık, atıf) sözcük dizileri. Künye pakette zaten vardır
+    (kaynaklar.json); makalenin 1. sayfasında da geçtiği için makale metniyle karşılaştırmada sayılmaz."""
+    out = set()
+    for k in t.get("kaynaklar", []):
+        for a in ("kisa", "baslik", "atif"):
+            out |= anlatim_kaydi.dizi_kumesi(k.get(a))
+    return out
+
+
+def icerik_sorunlari(t, metin, kademe, ne, etiketler=()):
     """Öğretmenin onayladığı üretilmiş içerik (ne: "Bölüm B1" gibi adı) pakete girmeden önce: paketlemeyi DURDURAN
     sorunlar. (1) Metin yayımlanmış bir makaleye benziyor mu (not eklerkenki yayın izi denetimi)? (2) Kendisinden daha
-    kapalı bir nottan (ör. "Hiç paylaşılmaz") uzun bir parçayı aynen içeriyor mu? (3) Bu bilgisayardaki makale
-    metinlerinden uzun bir parçayı aynen içeriyor mu? "Hiç paylaşılmaz" içerik bu bilgisayardan çıkmadığı için
-    denetlenmez."""
+    kapalı bir nottan (ör. "Hiç paylaşılmaz" ya da onay bekleyen) uzun bir parçayı aynen içeriyor mu? (3) Bu
+    bilgisayardaki makale metinlerinden uzun bir parçayı aynen içeriyor mu? "Hiç paylaşılmaz" içerik bu bilgisayardan
+    çıkmadığı için denetlenmez.
+    etiketler: bölümdeki kaynak etiketlerinin (📄 düğmesi) yazıları. Öğrenciye göründükleri için (2) ve (3)'e girerler;
+    künye, DOI ve yayınevi adı taşımaları olağan olduğu için (1)'e girmezler. Makalenin künyesi (başlığı) aynen
+    geçebilir: (3)'te künyedeki diziler sayılmaz."""
     erisim = _ERISIM.get(kademe, _ERISIM["acik"])
-    if erisim == {"yerel"} or not (metin or "").strip():
+    etiketler = [str(e) for e in etiketler or () if str(e or "").strip()]
+    if erisim == {"yerel"} or not ((metin or "").strip() or etiketler):
         return []
     out = []
+    parcalar = [metin or ""] + etiketler  # her biri ayrı aranır: etiket ile metnin sözcükleri birbirine eklenmez
     izler = yayin_izi([{"baslik": "", "metin": metin}], ilk=10 ** 9)
     if len(izler) >= 2:
         out.append("%s yayımlanmış bir makalenin metnine benziyor (%s). Makalenin metni pakete giremez: metni kendi "
@@ -1450,17 +1465,20 @@ def icerik_sorunlari(t, metin, kademe, ne):
         if erisim <= _not_erisimi(n):
             continue  # not, bu içeriğin gittiği her yere zaten gidiyor
         yol = os.path.join(dosya_klasoru(t["ders"]), "notlar", n["id"], "bolumler.json")
-        parca = anlatim_kaydi.ortak_parca(metin, _dosya_dizileri(yol, lambda y: " \n".join(
-            "%s\n%s" % (b.get("baslik", ""), b.get("metin", "")) for b in (_json_oku(y, []) or []))))
+        diziler = _dosya_dizileri(yol, lambda y: " \n".join(
+            "%s\n%s" % (b.get("baslik", ""), b.get("metin", "")) for b in (_json_oku(y, []) or [])))
+        parca = next((p for p in (anlatim_kaydi.ortak_parca(m, diziler) for m in parcalar) if p), None)
         if parca:
             neden = "onayınızı bekleyen" if n.get("onay_bekliyor") else "'%s' kademesindeki" % KADEME_ADI.get(n.get("kademe"), "?")
             out.append("%s, %s \"%s\" notundan uzun bir parçayı aynen içeriyor (\"%s…\"). O not bu pakete girmediği "
                        "için metni de giremez: metni düzeltin ya da paylaşım kademesini notunkiyle aynı yapın."
                        % (ne, neden, n.get("ad"), parca))
     import ders_paketi
+    kunye = _kunye_dizileri(t)
     for yol in sorted(glob.glob(os.path.join(glob.escape(os.path.join(ders_paketi.KOK, "lessons", ortak.ozel_kimlik(t["ders"]),
                                                                       "makale-metin")), "*", "sayfa-*.txt"))):
-        parca = anlatim_kaydi.ortak_parca(metin, _dosya_dizileri(yol, _metin_dosyasi))
+        diziler = _dosya_dizileri(yol, _metin_dosyasi)
+        parca = next((p for p in (anlatim_kaydi.ortak_parca(m, diziler, haric=kunye) for m in parcalar) if p), None)
         if parca:
             out.append("%s, makalenin metninden (%s) uzun bir parçayı aynen içeriyor (\"%s…\"). Makale metni pakete "
                        "giremez: metni kendi sözlerinizle düzeltin." % (ne, os.path.basename(os.path.dirname(yol)), parca))
@@ -1531,7 +1549,7 @@ def denetle(ders):
         ad = "Bölüm %s (%s)" % (b.get("id"), b.get("baslik"))
         hatalar += ["%s: %s" % (ad, h) for h in _bolumu_denetle(t, copy.deepcopy(b))]
         hatalar += icerik_sorunlari(t, "%s \n%s" % (b.get("baslik") or "", anlatim_kaydi.bolum_metni(b.get("adimlar"))),
-                                    b.get("kademe", "fakulte"), ad)
+                                    b.get("kademe", "fakulte"), ad, anlatim_kaydi.kaynak_etiketleri(b.get("adimlar")))
         # Bölümün gösterdiği her görsel, üretilecek ders.json'ın görsel listesinde olmalı (yoksa tanımsız görselli ders çıkar).
         gosterilen = anlatim_kaydi.gorsel_kimlikleri(b.get("adimlar"))
         tanimsiz = [g for g in gosterilen if g not in ders_gorselleri(t, KADEMELER)]
