@@ -438,7 +438,8 @@ ARACLAR = [
             "ders": {"type": "string"}, "ad": {"type": "string", "description": "görsel adı, ör. sekil1"},
             "kaynak": {"type": "string"}, "sayfa": {"type": "integer"},
             "bolge": {"type": "array", "items": {"type": "number"}, "description": "[sol, üst, sağ, alt] 0–1"},
-            "baslik": {"type": "string", "description": "ör. Şekil 1"}, "aciklama": {"type": "string"}},
+            "baslik": {"type": "string", "description": "ör. Şekil 1"}, "aciklama": {"type": "string"},
+            "hedef": {"type": "string", "description": "şeklin bağlı olduğu hedef kimliği (isteğe bağlı), ör. H2"}},
             "required": ["ders", "ad", "kaynak", "sayfa"]},
     },
     {

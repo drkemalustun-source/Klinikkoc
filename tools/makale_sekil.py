@@ -4,7 +4,8 @@ Abonelikli bir makalenin şekilleri ders paketine konamaz. Paket bunun yerine g�
 
     ders.json  "assets":   {"sekil1": {"src": "assets/sekil1.png", "caption": "...",
                                        "makaleden": {"kaynak": "su2010", "sayfa": 3, "bolge": [0.08, 0.12, 0.92, 0.55]}}}
-    egitmen.json "gorseller": {"sekil1": {"src": "gorseller/sekil1.png", "baslik": "...", "makaleden": {...}}}
+    egitmen.json "gorseller": {"sekil1": {"src": "gorseller/sekil1.png", "baslik": "...", "makaleden": {...},
+                                          "hedef": "H2"}}     (hedef isteğe bağlı: şeklin bağlı olduğu öğrenme hedefi)
 
 kaynak: kaynaklar.json'daki makale kimliği · sayfa: 1'den başlar · bolge: sayfanın kesilecek kısmı, sol-üst ve
 sağ-alt köşe, sayfa genişliği/yüksekliğine oranla (0–1); yoksa bütün sayfa.
@@ -172,9 +173,10 @@ def gorsel_tanimi(ad, kaynak, sayfa, bolge=None, baslik=None, aciklama=None):
     return m
 
 
-def tanimla(ders, ad, kaynak, sayfa, bolge=None, baslik=None, aciklama=None):
+def tanimla(ders, ad, kaynak, sayfa, bolge=None, baslik=None, aciklama=None, hedef=None):
     """Kurulu bir derse makaleden alınacak bir görsel ekler (ya da tanımını günceller) ve hemen çizer.
-    egitmen.json'a (canlı tahta) ve ders.json varsa ona (oynatıcı) yazılır."""
+    egitmen.json'a (canlı tahta) ve ders.json varsa ona (oynatıcı) yazılır. hedef (4.1.3): şeklin bağlı olduğu
+    öğrenme hedefi; yalnız egitmen.json'a yazılır (eğitmen o hedefi anlatırken şekli göstermesi hatırlatılır)."""
     klasor = os.path.join(mb.KOK, "lessons", mb.ders_gecerli(ders))
     if not os.path.isdir(klasor):
         raise ValueError("Ders kurulu değil: %s" % ders)
@@ -189,6 +191,8 @@ def tanimla(ders, ad, kaynak, sayfa, bolge=None, baslik=None, aciklama=None):
             g["baslik"] = baslik
         if aciklama:
             g["aciklama"] = aciklama
+        if hedef:
+            g["hedef"] = str(hedef)
         eg["gorseller"][ad] = g
         _json_yaz(eg_yol, eg)
     d_yol = os.path.join(klasor, "ders.json")

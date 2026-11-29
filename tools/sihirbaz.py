@@ -200,6 +200,9 @@ LISTELER = {"dikkat", "yanilgilar", "sorular", "hedefler", "terimler", "kaynakla
 #           ders.json'dan bir kez içe alınan). {id, baslik, hedefler [hedef id], kademe, adimlar [{id, say?, board?, ...}],
 #           canli {adım id: [yalnız canlı tahtada çalışan özellikler]}, uyarilar, kaynak, onay}. Bu listeye yalnız
 #           bolum_kabul ve ders_json_ice_al ekler; oge_kaydet eklemez. Paketle bunlardan ders.json'ı üretir.
+# gorseller: makaleden şekiller                {id, baslik?, aciklama?, makaleden {kaynak, sayfa, bolge?}, hedef?}
+#           hedef (4.1.3): şeklin bağlı olduğu öğrenme hedefi (çizimlerdeki hedef seçiminin aynısı). Yalnız
+#           egitmen.json'a yazılır; şeklin dosyası hiçbir pakete girmez (öğrenci kendi PDF'inden çizer).
 # onemli:   dersin önemli noktaları            {id, metin, hedef?}
 # cizimler: tahtada kullanılacak hazır çizimler {id, baslik, sablon, varyant, bitis?, sure_sn?, tarif?, hedef?}
 #           "bitis" doluysa canlandırmadır: çizim "varyant" durumundan "bitis" durumuna akar (animasyon tarifi = tarif).
@@ -1610,7 +1613,8 @@ def _ders_klasoru_yaz(t, hedef, kademeler, ders_adi):
         m = g.get("makaleden") or {}
         if g.get("id") and m.get("kaynak") in kids:  # yalnız yeri: öğrenci kendi PDF'inden çizer
             gorseller[g["id"]] = {k: v for k, v in (("src", "gorseller/%s.png" % g["id"]), ("baslik", g.get("baslik")),
-                                                   ("aciklama", g.get("aciklama")), ("makaleden", m)) if v}
+                                                   ("aciklama", g.get("aciklama")), ("makaleden", m),
+                                                   ("hedef", g.get("hedef"))) if v}
     if gorseller:
         eg["gorseller"] = gorseller
     onemli = [{k: v for k, v in (("id", n.get("id")), ("metin", n.get("metin")), ("hedef", n.get("hedef"))) if v}

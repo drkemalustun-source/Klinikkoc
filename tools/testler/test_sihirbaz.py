@@ -570,6 +570,55 @@ class MakaleSekliAraci(unittest.TestCase):
             self.assertFalse(r.get("isError"), r["content"][-1].get("text"))
             self.assertNotIn("sihirbaz_taslagi", json.loads(r["content"][-1]["text"]))
 
+    # ---- 4.1.3, Aşama 6: şeklin isteğe bağlı hedef alanı ----
+    def egitmen(self, d):
+        with open(os.path.join(self.kok, "lessons", "ozel-" + d, "egitmen.json"), encoding="utf-8") as f:
+            return json.load(f)
+
+    def test_sekil_sihirbazda_hedefe_baglanir(self):
+        d = self.kurulu_ders()
+        self.sekil_ekle("ozel-" + d)
+        self.assertNotIn("hedef", self.egitmen(d)["gorseller"]["sekil1"], "hedef seçilmediyse alan yazılmaz")
+        # Sihirbazdaki hedef seçimi (çizimlerdekiyle aynı yol): oge_kaydet yalnız verilen alanı günceller.
+        t = sh.oge_kaydet(d, "gorseller", {"id": "sekil1", "hedef": "H1"})
+        g = t["gorseller"][0]
+        self.assertEqual((g["hedef"], g["baslik"], g["makaleden"]["sayfa"]), ("H1", "Şekil 1", 3))
+        p = sh.paketle(d, cikis=self.cikis)
+        self.assertEqual(self.egitmen(d)["gorseller"]["sekil1"]["hedef"], "H1")
+        # Şeklin dosyası ve hedefi: dosya hiçbir pakete girmez; hedef yalnız egitmen.json'da durur.
+        for ad in ("acik", "fakulte"):
+            with zipfile.ZipFile(p["paketler"][ad]["dosya"]) as z:
+                self.assertEqual([a for a in z.namelist() if a.endswith(".png")], [])
+                eg = json.loads(z.read([a for a in z.namelist() if a.endswith("egitmen.json")][0]).decode("utf-8"))
+                self.assertEqual(eg["gorseller"]["sekil1"]["hedef"], "H1")
+                self.assertEqual([a for a in z.namelist() if a.endswith("ders.json")], [], "bölümsüz derste ders.json yok")
+        # Seçim kaldırılınca alan egitmen.json'dan da çıkar.
+        sh.oge_kaydet(d, "gorseller", {"id": "sekil1", "hedef": ""})
+        sh.paketle(d, cikis=self.cikis)
+        self.assertNotIn("hedef", self.egitmen(d)["gorseller"]["sekil1"])
+
+    def test_makale_sekli_ekle_hedef_alir_ve_secimi_silmez(self):
+        d = self.kurulu_ders()
+        self.m.KOK = self.kok   # araç, hedefin derste olup olmadığına kurulu dersten bakar
+        ekle = lambda **a: self.m.ISLEYICILER["makale_sekli_ekle"](dict(  # noqa: E731
+            {"ders": "ozel-" + d, "ad": "sekil1", "kaynak": "K1", "sayfa": 3, "baslik": "Şekil 1"}, **a))
+        r = ekle(hedef="H1")
+        self.assertFalse(r.get("isError"), r["content"][-1].get("text"))
+        self.assertEqual(self.egitmen(d)["gorseller"]["sekil1"]["hedef"], "H1")
+        self.assertEqual(sh.taslak_oku(d)["gorseller"][0]["hedef"], "H1")
+        ekle(bolge=[0.2, 0.2, 0.8, 0.6])   # bölge düzeltildi, hedef verilmedi: önceki seçim kalır
+        self.assertEqual(self.egitmen(d)["gorseller"]["sekil1"]["hedef"], "H1")
+        self.assertEqual(sh.taslak_oku(d)["gorseller"][0]["hedef"], "H1")
+        self.assertEqual(sh.taslak_oku(d)["gorseller"][0]["makaleden"]["bolge"], [0.2, 0.2, 0.8, 0.6])
+        with self.assertRaises(ValueError) as e:
+            ekle(hedef="H9")
+        self.assertIn("böyle bir hedef yok", str(e.exception))
+
+    def test_uretilen_ders_json_gorselinde_hedef_yok(self):
+        # Oynatıcı dersinin (ders.json) şeması görselde hedef alanı tanımaz; alan yalnız egitmen.json'a yazılır.
+        g = {"id": "sekil1", "baslik": "Şekil 1", "aciklama": "x", "hedef": "H1", "makaleden": {"kaynak": "K1", "sayfa": 3}}
+        self.assertNotIn("hedef", sh._gorsel_tanimi(g))
+
 
 if __name__ == "__main__":
     unittest.main()

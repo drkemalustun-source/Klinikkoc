@@ -16,7 +16,8 @@ dosyaya yazmaz:
   d.bolum_kimlikleri(), d.yanilgi_kimlikleri()
   d.hazir_bolumler()                     ders.json bölümleri: [{id, baslik, hedefler, adim}]
   d.bolum_plani()                        tahtadaki "2 / 6" sayacının planı: {kaynak, bolumler: [{id, baslik}]} ya da None
-  d.gorseller()                          {kimlik: {src, baslik, aciklama, altyazi, makaleden, nereden}}
+  d.gorseller()                          {kimlik: {src, baslik, aciklama, altyazi, makaleden, hedef, nereden}}
+  d.hedef_gorselleri()                   {hedef: [görsel]}: makale şekli → şablon → serbest çizim sırasıyla (4.1.3)
   d.kaynaklar()                          kaynaklar.json'daki makale kayıtları
   d.oynatici_gorunumu()                  ders.json; yoksa egitmen.json'dan kurulan özet ders (eski ders_json köprüsü)
 
@@ -165,18 +166,48 @@ class Ders:
 
     # ---- görseller ve kaynaklar ----
     def gorseller(self):
-        """{kimlik: {src, baslik, aciklama, altyazi, makaleden, nereden}}: egitmen.json 'gorseller' ve ders.json
+        """{kimlik: {src, baslik, aciklama, altyazi, makaleden, hedef, nereden}}: egitmen.json 'gorseller' ve ders.json
         'assets' tek sözlükte (aynı kimlik ikisinde de varsa egitmen.json'daki geçerlidir). Kaynak sayfa görüntüleri
-        (sayfa-NN) buraya girmez."""
+        (sayfa-NN) buraya girmez. hedef (4.1.3): görselin bağlı olduğu öğrenme hedefi (yalnız egitmen.json'da)."""
         out = {}
         for k, v in ((self.ders_json or {}).get("assets") or {}).items():
             if isinstance(v, dict) and not str(k).startswith("sayfa-"):
                 out[k] = {"src": v.get("src"), "baslik": None, "aciklama": v.get("alt"), "altyazi": v.get("caption"),
-                          "makaleden": v.get("makaleden"), "nereden": "ders.json"}
+                          "makaleden": v.get("makaleden"), "hedef": None, "nereden": "ders.json"}
         for k, g in ((self.egitmen_json or {}).get("gorseller") or {}).items():
             if isinstance(g, dict):
                 out[k] = {"src": g.get("src"), "baslik": g.get("baslik"), "aciklama": g.get("aciklama"),
-                          "altyazi": None, "makaleden": g.get("makaleden"), "nereden": "egitmen.json"}
+                          "altyazi": None, "makaleden": g.get("makaleden"), "hedef": g.get("hedef") or None,
+                          "nereden": "egitmen.json"}
+        return out
+
+    def hedef_gorselleri(self):
+        """{hedef kimliği: [görsel]}: her hedef için eldeki görseller ÖNCELİK sırasıyla (4.1.3): önce makalenin kendi
+        şekilleri, sonra öğretmenin seçtiği şablon çizimleri, sonra onaylı serbest çizimler. Yalnız bir hedefe
+        bağlanmış olanlar; görseli olmayan hedef sözlükte yer almaz.
+          makale şekli   {tur: "makale_sekli", gorsel, baslik?, kaynak, sayfa?}   (image komutunda asset = gorsel)
+          şablon çizimi  {tur: "sablon", cizim, baslik?, sablon, varyant?, bitis?}
+          serbest çizim  {tur: "serbest_cizim", cizim, baslik?}                    (komutu egitmen.json 'cizimler'de)"""
+        sekiller, sablonlar, serbestler = [], [], []
+        for k, g in self.gorseller().items():
+            m = g.get("makaleden")
+            if g.get("hedef") and isinstance(m, dict) and m.get("kaynak"):
+                sekiller.append((g["hedef"], {a: v for a, v in (("tur", "makale_sekli"), ("gorsel", k), ("baslik", g.get("baslik")),
+                                                               ("kaynak", m.get("kaynak")), ("sayfa", m.get("sayfa"))) if v}))
+        for c in _liste((self.egitmen_json or {}).get("cizimler")):
+            if not isinstance(c, dict) or not c.get("hedef"):
+                continue
+            if (c.get("tur") or "sablon") == "sablon":
+                if c.get("sablon"):
+                    sablonlar.append((c["hedef"], {a: v for a, v in (("tur", "sablon"), ("cizim", c.get("id")), ("baslik", c.get("baslik")),
+                                                                    ("sablon", c.get("sablon")), ("varyant", c.get("varyant")),
+                                                                    ("bitis", c.get("bitis"))) if v}))
+            elif c.get("komut"):
+                serbestler.append((c["hedef"], {a: v for a, v in (("tur", "serbest_cizim"), ("cizim", c.get("id")),
+                                                                  ("baslik", c.get("baslik"))) if v}))
+        out = {}
+        for hedef, g in sekiller + sablonlar + serbestler:
+            out.setdefault(str(hedef), []).append(g)
         return out
 
     def kaynaklar(self):

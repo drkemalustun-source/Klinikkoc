@@ -697,6 +697,10 @@ BOLUM_PLANI_NOTU = ("Bu dersin bölümleri. Tahtada bölüm sayacı (ör. '2 / 6
                     "anlattığın bölümü bolum ile ver.")
 
 
+HEDEF_GORSELLERI_NOTU = ("Her hedef için eldeki görseller, öncelik sırasıyla: önce makalenin şekli (image komutunda asset), "
+                         "sonra öğretmenin seçtiği şablon, sonra onaylı serbest çizim (ikisi de hazir_cizimler'de).")
+
+
 def ar_egitmen_hazirla(a):
     ders = a.get("ders")
     OTURUM.vaka_dersleri.discard(ders)  # yeni ders hazırlığı: vaka muafiyeti biter
@@ -735,6 +739,10 @@ def ar_egitmen_hazirla(a):
     if plan:
         # Dersin bölüm planı (4.1.3). Tahtaya kendiliğinden gönderilmez; eğitmen plan komutuyla gönderirse sayaç görünür.
         out["ders"]["bolum_plani"] = {"bolumler": plan["bolumler"], "not": BOLUM_PLANI_NOTU}
+    hedef_gorselleri = dersin_modeli(ders).hedef_gorselleri()
+    if hedef_gorselleri:
+        # Her hedef için eldeki görseller öncelik sırasıyla (4.1.3): makale şekli → öğretmenin şablonu → onaylı serbest çizim.
+        out["ders"]["hedef_gorselleri"] = {"hedefler": hedef_gorselleri, "not": HEDEF_GORSELLERI_NOTU}
     ilgili = dersle_ilgili_sablonlar(ders, eg, d)
     if ilgili:
         out["sablonlar"] = {"bu_dersle_ilgili": [sablon_ozeti(x) for x in ilgili],
@@ -3232,8 +3240,11 @@ def ar_makale_sayfasi_bak(a):
 def ar_makale_sekli_ekle(a):
     ders = a.get("ders")
     _makale_pdf(ders, a.get("kaynak"))
+    hedef = str(a.get("hedef") or "").strip() or None
+    if hedef and hedef not in dersin_modeli(ders).hedef_kimlikleri():
+        raise ValueError("Bu derste böyle bir hedef yok: %s. Hedef kimliklerini egitmen_hazirla ya da ders_oku verir." % hedef)
     r = makale_sekil.tanimla(ders, a.get("ad"), a.get("kaynak"), a.get("sayfa"), a.get("bolge"),
-                             a.get("baslik"), a.get("aciklama"))
+                             a.get("baslik"), a.get("aciklama"), hedef=hedef)
     icerik = []
     if r.get("dosya") and os.path.exists(r["dosya"]):
         icerik.append({"type": "image", "data": base64.b64encode(_ikili_oku(r["dosya"])).decode("ascii"),
@@ -3241,8 +3252,9 @@ def ar_makale_sekli_ekle(a):
     # Ders sihirbazla hazırlandıysa taslağa da yaz: yeniden paketlenince şekil tanımı kaybolmasın.
     taslak_ders = sihirbaz.kurulu_dersin_taslagi(ders) if sihirbaz else None
     if taslak_ders:
-        sihirbaz.oge_kaydet(taslak_ders, "gorseller", {"id": a.get("ad"), "baslik": a.get("baslik"),
-                                                       "aciklama": a.get("aciklama"), "makaleden": r["makaleden"]})
+        sihirbaz.oge_kaydet(taslak_ders, "gorseller", dict(
+            {"id": a.get("ad"), "baslik": a.get("baslik"), "aciklama": a.get("aciklama"), "makaleden": r["makaleden"]},
+            **({"hedef": hedef} if hedef else {})))  # hedef verilmediyse taslaktaki seçim korunur
         r["sihirbaz_taslagi"] = taslak_ders
     r["not"] = ("Kesilen şekle bak: eksik ya da fazla kenar varsa bolge'yi düzeltip yeniden çağır. Şekil dosyası pakete "
                 "girmez; öğrenci makaleyi ekleyince kendi bilgisayarında çizilir.")
