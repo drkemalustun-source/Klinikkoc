@@ -23,20 +23,55 @@ import tempfile
 import zipfile
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import ortak  # noqa: E402
 
 KOK = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 EN_BUYUK = 500 * 1024 * 1024     # açılmış toplam boyut sınırı
 EN_COK_DOSYA = 5000
 # Pakete hiç girmemesi gereken, öğrencinin bilgisayarında üretilen klasörler: gelirse atlanır.
 ATLA = ("makale-metin/", "audio/")
+# Sihirbazın Paketle'si kurulu derse bıraktığı liste: o dersin dosyalarından hangilerini Paketle üretti (sihirbaz.py).
+# Yeniden paketlemede yalnız bunlar yenilenir ya da silinir; öğretmenin elle eklediği dosyalar yerinde kalır.
+URETILEN_DOSYASI = ".paketle-uretilen.json"
 
 
-def _json_oku(yol):
-    try:
-        with open(yol, encoding="utf-8") as f:
-            return json.load(f)
-    except (OSError, ValueError):
-        return None
+from depo_json import oku as _json_oku  # noqa: E402  (tek okuyucu: dosya yoksa ya da bozuksa varsayılan)
+
+# Ders dosyası (ders.json, egitmen.json) yeni şekil ya da komut kullanıyorsa gereken_surum taşır (komut_denetle.py).
+# Program o sürümden eskiyse dersin bazı çizimleri eksik görünür: paket kurulmaz, kurulu ders için uyarı verilir.
+SURUM_ILETISI = "Bu ders KlinikKoç %s ya da sonrası ister; önce programı güncelleyin."
+
+
+def gereken_surum(*ders_dosyalari):
+    """Ders dosyalarının (ders.json, egitmen.json içerikleri) istediği en yeni program sürümü; istemiyorlarsa None."""
+    import surum
+    bulunan = [d["gereken_surum"].strip() for d in ders_dosyalari
+               if isinstance(d, dict) and isinstance(d.get("gereken_surum"), str) and d["gereken_surum"].strip()]
+    return max(bulunan, key=surum._sayilar) if bulunan else None
+
+
+def surum_uyarisi(gereken):
+    """Ders bu programdan yeni bir sürüm istiyorsa öğrenciye gösterilecek ileti; istemiyorsa None.
+    Karşılaştırma güncelleme denetimindekiyle aynıdır (surum.yeni_mi)."""
+    import surum
+    return SURUM_ILETISI % gereken if gereken and surum.yeni_mi(gereken) else None
+
+
+def kurulu_dersin_surum_uyarisi(ders):
+    """Bu bilgisayarda kurulu ders (lessons/<ders>) bu programdan yeni bir sürüm istiyorsa ileti; istemiyorsa None."""
+    klasor = os.path.join(KOK, "lessons", ders)
+    return surum_uyarisi(gereken_surum(_json_oku(os.path.join(klasor, "ders.json")), _json_oku(os.path.join(klasor, "egitmen.json"))))
+
+
+def _paketin_gereken_surumu(z, alinacak):
+    dosyalar = []
+    for i, ic in alinacak:
+        if ic in ("ders.json", "egitmen.json"):
+            try:
+                dosyalar.append(json.loads(z.read(i).decode("utf-8")))
+            except (ValueError, UnicodeDecodeError):
+                pass  # bozuk dosya: sürüm bilinmiyor (kurulum eskisi gibi sürer)
+    return gereken_surum(*dosyalar)
 
 
 def paketi_incele(z):
@@ -68,7 +103,7 @@ def paketi_incele(z):
     if len(kokler) != 1:
         raise ValueError("Paketin içinde tek bir ders klasörü olmalı; bulunan: %s" % ", ".join(sorted(kokler)))
     ders = kokler.pop()
-    if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_-]{0,80}", ders) or ders in ("tanitim",):
+    if not ortak.ders_kimligi_mi(ders) or ders in ortak.AYRILMIS_KIMLIKLER:
         raise ValueError("Ders kimliği uygun değil: %s" % ders)
     if not any(ic in ("ders.json", "egitmen.json") for _, ic in alinacak):
         raise ValueError("Bu bir KlinikKoç ders paketi değil (ders.json ya da egitmen.json yok).")
@@ -113,10 +148,31 @@ def katalog_kaldir(ders):
     return True
 
 
-def yukle(zip_yolu, uzerine=False):
-    """Paketi lessons/<ders>/ klasörüne kurar. Önce geçici klasöre açılır; yarıda kalırsa eski ders bozulmaz."""
+def _korunanlari_tasi(eski, hedef, koru):
+    """Eski kurulumdan, koru(göreli yol) doğru dönen ve yeni kurulumda olmayan dosyaları yeni kuruluma taşır."""
+    for kok, _, dosyalar in os.walk(eski):
+        for ad in dosyalar:
+            kaynak = os.path.join(kok, ad)
+            ic = os.path.relpath(kaynak, eski).replace(os.sep, "/")
+            yeni = os.path.join(hedef, *ic.split("/"))
+            if os.path.lexists(yeni) or not koru(ic):
+                continue
+            os.makedirs(os.path.dirname(yeni), exist_ok=True)
+            shutil.move(kaynak, yeni)
+
+
+def yukle(zip_yolu, uzerine=False, koru=None, surum_denetimi=True):
+    """Paketi lessons/<ders>/ klasörüne kurar. Önce geçici klasöre açılır; yarıda kalırsa eski ders bozulmaz.
+    koru (yalnız sihirbazın Paketle'si verir): eski kurulumdaki bir dosyanın göreli yolu için doğru dönerse ve dosya
+    yeni pakette yoksa o dosya yeni kuruluma taşınır. Verilmezse (öğrencinin paket güncellemesi) davranış aynıdır.
+    surum_denetimi: paket bu programdan yeni bir sürüm istiyorsa (gereken_surum) kurulmaz, ValueError verilir; hiçbir
+    dosyaya dokunulmaz. Yalnız iki yer kapatır: sihirbazın kendi Paketle'si (dersi bu program üretti) ve arşivden geri
+    yükleme (öğrencinin kendi dersi ve kayıtları; orada uyarı verilir)."""
     with zipfile.ZipFile(zip_yolu) as z:
         ders, alinacak = paketi_incele(z)
+        uyari = surum_uyarisi(_paketin_gereken_surumu(z, alinacak)) if surum_denetimi else None
+        if uyari:
+            raise ValueError(uyari)
         hedef = os.path.join(KOK, "lessons", ders)
         if os.path.exists(hedef) and not uzerine:
             raise FileExistsError("'%s' dersi zaten kurulu. Güncellemek için üzerine yazmayı seçin." % ders)
@@ -130,7 +186,8 @@ def yukle(zip_yolu, uzerine=False):
             eski = None
             if os.path.exists(hedef):
                 # Öğrencinin bilgisayarında üretilen makale metinleri ve sesler korunur.
-                for ic in ("makale-metin", "audio", "videolar"):
+                # (koru verildiyse bu klasörler de dosya dosya, aşağıda taşınır: Paketle'nin kendi eski videosu kalmasın.)
+                for ic in ("makale-metin", "audio", "videolar") if not koru else ():
                     if os.path.isdir(os.path.join(hedef, ic)) and not os.path.exists(os.path.join(gecici, ic)):
                         shutil.move(os.path.join(hedef, ic), os.path.join(gecici, ic))
                 eski = hedef + ".eski"
@@ -138,6 +195,8 @@ def yukle(zip_yolu, uzerine=False):
                 os.replace(hedef, eski)
             os.replace(gecici, hedef)
             if eski:
+                if koru:  # taşıma yarıda kalırsa hata verilir ve kalan dosyalar <ders>.eski klasöründe durur
+                    _korunanlari_tasi(eski, hedef, koru)
                 shutil.rmtree(eski, ignore_errors=True)
         except BaseException:
             shutil.rmtree(gecici, ignore_errors=True)
@@ -181,7 +240,8 @@ def paket_olustur(klasor, cikis=None):
             for ad in sorted(dosyalar):
                 yol = os.path.join(kok, ad)
                 ic = os.path.relpath(yol, klasor).replace(os.sep, "/")
-                if any(ic.startswith(a) for a in atla) or "/ozel-" in "/" + ic or ad in (".DS_Store", "Thumbs.db"):
+                if any(ic.startswith(a) for a in atla) or "/ozel-" in "/" + ic \
+                        or ad in (".DS_Store", "Thumbs.db", URETILEN_DOSYASI):
                     continue
                 if ic in makaleden:
                     continue

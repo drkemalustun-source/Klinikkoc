@@ -96,12 +96,78 @@ Bir bölüm içindeki komutlar birikir; yeni bölüm tahtayı temizler. Bölüm 
 | `table` | `headers[]`, `rows[][]`, `title?`, `caption?` | görsel |
 | `flow` | `nodes[]`, `direction?`: `row` · `column`, `title?` | görsel |
 | `compare` | `columns[]` = `{title, items?[], asset?, caption?, color?}`, `title?`; `asset` verilen sütunda fotoğraf gösterilir (yan yana karşılaştırma) | görsel |
-| `draw` | `shapes[]`, `viewBox?` (vars. `0 0 160 90`), `title?` | görsel |
+| `draw` | `shapes[]`, `viewBox?` (vars. `0 0 160 90`), `title?`, `ekle?`, `sil?[]` (artımlı çizim, 4.1.3) | görsel |
 | `clear` | | hepsi |
 
 `draw` şekilleri: `line`/`arrow` (`x1,y1,x2,y2`), `rect` (`x,y,w,h,r?`), `ellipse` (`cx,cy,rx,ry`),
-`path` (`d`), `text` (`x,y,text,size?,anchor?`). Ortak: `color` (`chalk` · `accent` · `ok` · `warn` · `info` · `muted`),
-`dashed`, `fill`. Çizgiler sırayla "elle çiziliyormuş" gibi belirir.
+`path` (`d`), `text` (`x,y,text,size?,anchor?`), `kutu` (`x,y,w,text,h?,size?,pad?,align?,r?`: yazıyı genişliğe
+sığdıran yazılı kutu, 4.1.3). Ortak: `color` (`chalk` · `accent` · `ok` · `warn` · `info` · `muted`),
+`dashed`, `fill`. Çizgiler sırayla "elle çiziliyormuş" gibi belirir. `ekle: true` tahtadaki çizimi yerinde bırakıp
+yalnız gönderilen şekilleri ekler ya da günceller, `sil` verilen `id`'leri kaldırır
+(ayrıntı: [canli-tahta.md](canli-tahta.md), "Serbest çizim").
+
+Komutların, şekillerin, alanların ve varsayılanların tek kaynağı `schema/tahta-komutlari.json` dosyasıdır (komut
+sözlüğü). `tools/komut_denetle.py` bu dosyayla denetler; ders şemasındaki komut tanımı ve `js/board.js` ile aynı
+kaldığını testler denetler (`tools/testler/test_komut_sozlugu.py`). Yeni komut ya da alan eklerken önce sözlüğe
+yazın. `kutu`, `ekle` ya da `sil` kullanan ders `gereken_surum: "4.1.3"` taşır
+(`python tools/komut_denetle.py --damgala <ders.json>`).
+
+`gereken_surum` okunur (`tools/ders_paketi.py`; karşılaştırma `surum.yeni_mi`): `ders.json` ya da `egitmen.json`'ı bu
+programdan yeni bir sürüm isteyen **paket kurulmaz** (ders paketi sayfası, `ders_paketi_ekle` aracı, komut satırı). Zaten
+kurulu böyle bir ders açılır ama uyarılır: `egitmen_hazirla` sonucunda `ders.surum_uyarisi`, oynatıcıda bildirim,
+arşivden geri yüklemede uyarı. İki yer denetimin dışındadır: sihirbazın kendi Paketle'si (dersi bu program üretti) ve
+arşivden geri yükleme (öğrencinin kendi dersi ve kayıtları).
+
+JSON dosyalarının tek yazarı `tools/depo_json.py`'dir. Oku–değiştir–yaz işlemleri dosyanın yanındaki `.kilit`
+dosyasıyla sıraya girer. Kilit sahibinin jetonunu taşır; canlı bir yazarın kilidi devralınmaz, yalnız 60 saniyedir
+değişmemiş (çökmüş bir süreçten kalmış) kilit devralınır. Bu yüzden kilit altında yalnız kısa iş yapılır; büyük dosya
+yazma ve dönüştürme kilidin dışında, hedefin yanındaki geçici bir adda yapılıp kilit altında yerine taşınır. Kişisel
+veri (öğrenci kayıtları, oturum durumu, tekrar kartları, değerlendirme taslağı) Mac ve Linux'ta yalnız sahibinin
+okuyabileceği izinle (0600), ders, taslak ve ayar dosyaları olağan izinle yazılır.
+
+**Şablonlar iki kayıtta durur.** Anatomik şablonlar (`js/anatomi*.js`, `AT.anatomi.SABLONLAR`) sabit durumlar çizer;
+dökümleri `tools/sablonlar.json` dosyasındadır (`node tools/sablon_dokum.mjs`). Kavramsal şablonlar (`js/kavram.js`,
+`AT.kavram.SABLONLAR`; 4.1.3) veri alır: `draw{template, veri}`. Her kavramsal şablon saf bir işlevdir (veri →
+tahtanın bildiği serbest şekiller), sayfaya dokunmaz ve Node ile sınanır; yeni şekil türü eklemez. `js/board.js`
+şablonu tek bir aramayla bulur (`sablonBul`); hangisi olduğuna kayıt karar verir. Kavramsal şablonun veri şeması
+sözlükte `kavram_sablonlari` altındadır; alan adları ve ölçü listesi `js/kavram.js` ile aynı kalmalıdır
+(`tools/testler/test_kavram.py`). Kavramsal şablon kullanan ders de `gereken_surum: "4.1.3"` taşır. Bugün tek
+kavramsal şablon `orman-grafigi`'dir (ayrıntı: [canli-tahta.md](canli-tahta.md), "Kavramsal şablon").
+
+`plan` komutu (4.1.3) tahtaya çizmez; canlı tahtadaki bölüm sayacını kurar (ayrıntı: [canli-tahta.md](canli-tahta.md),
+"Bölüm planı"). Sayaç mantığı `js/bolum-plani.js` dosyasındadır.
+
+Dersin yazma tarafı sihirbazın taslağıdır (4.1.3): onaylı bölümler taslağın `bolumler` listesinde durur ve
+`ders.json`'ı her paketlemede `tools/sihirbaz.py` üretir (`ders_json_uret`). Canlı anlatımın günlüğü, bölüme çevrilmesi
+ve denetimi `tools/anlatim_kaydi.py` dosyasındadır (yalnız öğretmen sürümü).
+
+Kurulu dersi okuyan tek yer `tools/ders_modeli.py` dosyasıdır (4.1.3): `egitmen.json`, `ders.json` ve
+`kaynaklar/kaynaklar.json` tek nesnede sunulur (kart, hedefler, bölümler, bölüm planı, görseller). Karne, vaka
+denetimi, eğitmen araçları ve ana ekran dersi buradan okur; dosya biçimleri değişmemiştir. Derse yeni bir alan
+eklerken önce modele ekleyin.
+
+Eğitmen kurallarından programın kendisinin uyguladıkları ya da hatırlattıkları **kural tablosundadır** (4.1.3):
+düzenek `tools/kurallar.py`, satırlar `tools/tahta-mcp.py` içindeki `KURALLAR` listesi. Her satır üç şey söyler:
+ne zaman bakılır (hangi araçtan önce ya da sonra), koşul, etki (aracı durdur ya da sonuca tek satırlık `hatirlatma`
+ekle). Bugünkü satırlar:
+
+| Kural (ayar anahtarı) | Ne zaman | Etki |
+| --- | --- | --- |
+| `kural_once_anlat` | `soru_sor`'dan önce | durdurur: önce-anlat kipinde anlatılmamış hedefin sorusu gönderilmez |
+| `kural_makale_sekli` | `ders_oku` (makale sayfası) ve `tahta` (hedef) sonucunda | hatırlatır: o sayfada / hedefte makalenin şekli var |
+| `kural_kayit` | `soru_sor`, `bekle`, `tahta_durumu` sonucunda | hatırlatır: cevaplanan üç soru kayda işlenmedi |
+| `kural_bitis_onerisi` | `tahta`, `bekle` sonucunda | hatırlatır: etkin süre yaklaşık 20 dakikayı geçti (oturumda bir kez) |
+
+Her kural veri klasöründeki `ayarlar.json` dosyasından tek tek kapatılır (`"kural_bitis_onerisi": false`); anahtar
+yoksa kural açıktır. Hatırlatma cümleleri eğitmen metnidir, onaysız değiştirilmez (`egitmenler/DEGISIKLIKLER.md`).
+Sınav ve ölçme testi sürerken hatırlatma yapılmaz. Kuralların durumu (etkin süre, yapılan hatırlatmalar, gösterilen
+görseller) oturum dosyasında durur (`tools/oturum.py`). **Etkin süre**, tahta sayfasının bağlı olduğu ve mola
+verilmediği süredir: araç süreci her araç çağrısının başında ve sonunda sunucuya tahtanın durumunu sorar; art arda
+iki örneğin ikisinde de tahta bağlı ve molasızsa aradaki süre (en çok 5 dakika) sayılır.
+
+Makale şekilleri bir hedefe bağlanabilir (`egitmen.json` `gorseller.<ad>.hedef`). Şekli gösteren `image` komutu
+tahtada bitince oturuma, oradan öğrencinin kaydına işlenir (`gosterilen_gorseller`); tamamlama raporu gösterilmeyen
+şekilleri listeler. Şeklin dosyası hiçbir pakete girmez.
 
 Metinlerde `**kalın**` ve `_italik_` kullanılabilir. HTML yorumlanmaz.
 

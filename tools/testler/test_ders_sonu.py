@@ -1,10 +1,12 @@
 """Ders sonu testleri: tamamlama raporu, tekrar kartları, depolama sınırı, arşivle → geri yükle.
 Çalıştırma:  python -m unittest discover -s tools/testler -v   (internete çıkmaz)
 """
-import importlib.util
-import json
 import os
 import sys
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))  # tek dosya çalıştırılırken de yalitim bulunsun
+import yalitim  # noqa: E402,F401  (ilk içe aktarma: test yalıtımı)
+import importlib.util
+import json
 import tempfile
 import unittest
 os.environ.setdefault("KLINIK_KOC_ANLAM_KURMA", "1")  # testler anlam aramasını arka planda kurmaya kalkmasın
@@ -303,6 +305,25 @@ class DersSonuTest(unittest.TestCase):
                               "oturumlar": []})
         self.assertEqual(ds.tamamlama_raporu(kimlik, DERS)["kart_sayisi"], 10)
 
+    def test_yeni_surum_isteyen_ders_arsivden_yine_geri_yuklenir(self):
+        # İnceleme Ö4: paket kurarken reddedilen ders, öğrencinin kendi arşivinden geri yüklenirken reddedilmez
+        # (kayıtları da onunla gelir); yalnız uyarı verilir.
+        kimlik = self.kayit_ac()
+        yol = os.path.join(self.kok, "lessons", DERS, "egitmen.json")
+        with open(yol, encoding="utf-8") as f:
+            eg = json.load(f)
+        eg["gereken_surum"] = "99.0.0"
+        with open(yol, "w", encoding="utf-8") as f:
+            json.dump(eg, f, ensure_ascii=False)
+        r = ds.arsivle(DERS, cikis=self.arsiv)
+        os.remove(ds.depo().kayit_yolu(kimlik, DERS))
+        g = ds.geri_yukle(r["dosya"], makale_ara=False)
+        self.assertEqual(g["kayit_geri"], [kimlik])
+        self.assertTrue(os.path.exists(yol))
+        self.assertEqual([u for u in g["uyarilar"] if "ya da sonrası ister" in u],
+                         ["Bu ders KlinikKoç 99.0.0 ya da sonrası ister; önce programı güncelleyin. Güncellenene kadar "
+                          "dersteki bazı çizimler eksik görünebilir."])
+
     def test_arsivle_ve_geri_yukle(self):
         kimlik = self.kayit_ac()
         once = ds.depolama()
@@ -351,6 +372,64 @@ class DersSonuTest(unittest.TestCase):
         if PYPDF:
             self.assertEqual(mb.ozet(DERS)["makaleler"][0]["durum"], "hazir")
             self.assertGreater(ds.dizin_payi(DERS), 0)
+
+    def sekilli_ders(self):
+        """Derse makaleden kesilen bir şekil (tanımı + çizilmiş PNG) ve öğretmenin kendi görseli eklenir."""
+        klasor = os.path.join(self.kok, "lessons", DERS)
+        with open(os.path.join(klasor, "egitmen.json"), encoding="utf-8") as f:
+            eg = json.load(f)
+        eg["gorseller"] = {"sekil1": {"src": "gorseller/sekil1.png", "baslik": "Şekil 1",
+                                      "makaleden": {"kaynak": "herrera", "sayfa": 1, "bolge": [0.1, 0.1, 0.9, 0.5]}},
+                           "cizim": {"src": "gorseller/cizim.png", "baslik": "Öğretmenin çizimi"}}
+        with open(os.path.join(klasor, "egitmen.json"), "w", encoding="utf-8") as f:
+            json.dump(eg, f, ensure_ascii=False)
+        for ad in ("sekil1", "cizim"):
+            makale_sekil.png_yaz(os.path.join(klasor, "gorseller", ad + ".png"), 2, 1, [b"\xff\x00\x00\x00\xff\x00"])
+        return klasor
+
+    def test_arsive_makaleden_sekil_girmez(self):
+        """B5 (Fable incelemesi): ders paketi makaleden kesilen şekli dışarıda bırakıyor, arşiv ise içine alıyordu."""
+        klasor = self.sekilli_ders()
+        sekil = os.path.join(klasor, "gorseller", "sekil1.png")
+        r = ds.arsivle(DERS, cikis=self.arsiv)
+        with zipfile.ZipFile(r["dosya"]) as z:
+            adlar = set(z.namelist())
+            self.assertIn("makaleden", z.read("ders/%s/egitmen.json" % DERS).decode("utf-8"), "şeklin tanımı arşivde kalır")
+            self.assertIn("telif nedeniyle bu arşivde yoktur", z.read("BENIOKU.txt").decode("utf-8"),
+                          "BENİOKU şekillerin neden olmadığını söyler (Kemal, 29 Kasım)")
+        self.assertNotIn("ders/%s/gorseller/sekil1.png" % DERS, adlar, "makaleden kesilen şekil arşive girmez")
+        self.assertIn("ders/%s/gorseller/cizim.png" % DERS, adlar, "öğretmenin kendi görseli arşive girer")
+        self.assertFalse(os.path.exists(klasor), "ders arşive kaldırıldı")
+        # Geri yükleme: şekil öğrencinin makale klasöründeki PDF'ten yeniden çizilir (çizim taklit edilir).
+        eski = (makale_sekil.cizici_var, makale_sekil.sayfa_ciz)
+        makale_sekil.cizici_var = lambda: True
+        makale_sekil.sayfa_ciz = lambda pdf, sayfa, bolge=None, olcek=None: (2, 1, [b"\x00\xff\x00\x00\x00\xff"])
+        try:
+            ds.geri_yukle(r["dosya"], makale_ara=False)
+            self.assertTrue(os.path.exists(os.path.join(klasor, "gorseller", "cizim.png")))
+            if PYPDF:  # makale ancak PDF okunabiliyorsa "hazır" olur
+                self.assertTrue(os.path.exists(sekil), "şekil PDF'ten yeniden çizilmeli")
+                self.assertEqual(mb.durum_oku(DERS)["sekiller"], {"sekil1": "hazir"})
+            # PDF artık yoksa: şekil eksik kalır ("şekil makalede" notu), ders yine açılır.
+            r2 = ds.arsivle(DERS, cikis=self.arsiv)
+            os.remove(self.pdf)
+            ds.geri_yukle(r2["dosya"], makale_ara=False)
+            self.assertFalse(os.path.exists(sekil))
+            self.assertEqual(makale_sekil.cikar(DERS), {"sekil1": "makale-yok"})
+            self.assertTrue(os.path.exists(os.path.join(klasor, "egitmen.json")))
+        finally:
+            makale_sekil.cizici_var, makale_sekil.sayfa_ciz = eski
+
+    def test_eski_arsiv_makaleden_sekille_de_acilir(self):
+        # 4.1.2 ve öncesinin arşivinde makaleden kesilen şekil de vardır: aynen açılır.
+        klasor = self.sekilli_ders()
+        r = ds.arsivle(DERS, cikis=self.arsiv)
+        with zipfile.ZipFile(r["dosya"], "a") as z:
+            z.writestr("ders/%s/gorseller/sekil1.png" % DERS, b"eski arsivdeki sekil")
+        os.remove(self.pdf)
+        ds.geri_yukle(r["dosya"], makale_ara=False)
+        with open(os.path.join(klasor, "gorseller", "sekil1.png"), "rb") as f:
+            self.assertEqual(f.read(), b"eski arsivdeki sekil")
 
     def test_geri_yuklemede_yeni_kayit_korunur(self):
         kimlik = self.kayit_ac()

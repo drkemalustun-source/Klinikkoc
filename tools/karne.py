@@ -8,21 +8,17 @@ yalnız öğrencinin bilgisayarında durur. Hesaplanan ölçüler:
     Tek öğrencinin verisidir; sınıf düzeyindeki madde analizi (isteğe bağlı, anonim) sonraki aşamadadır.
   - rubrikte en sık eksik kalan ölçütler, vaka sonuçları, tehlikeli seçimler
 """
-import json
 import os
 
-
-def _json_oku(yol):
-    with open(yol, encoding="utf-8") as f:
-        return json.load(f)
+import ders_modeli
+import ortak
 
 
-BLOOM = ["hatirla", "anla", "uygula", "cozumle", "degerlendir", "olustur"]
+BLOOM = list(ortak.BLOOM)
 BLOOM_AD = dict(zip(BLOOM, ["Hatırla", "Anla", "Uygula", "Çözümle", "Değerlendir", "Oluştur"]))
 TUR_AD = {"secmeli": "seçmeli", "acik": "açık uçlu", "vaka_karar": "vaka kararı", "vaka_acik": "vaka, açık uçlu",
           "vaka_veri": "vaka, veri toplama", "isaretleme": "şablonda işaretleme"}
-DURUM_AD = {"ele_alinmadi": "ele alınmadı", "destekle_yapti": "destekle yaptı", "bagimsiz_yapti": "bağımsız yaptı",
-            "tekrar_gerekli": "tekrar gerekli", "devam_ediyor": "devam ediyor"}
+DURUM_AD = ortak.DURUM_AD
 SONUC_AD = {"iyi": "iyi sonuç", "kabul": "kabul edilebilir", "kotu": "kötü sonuç", "yarim": "yarım kaldı"}
 
 
@@ -57,18 +53,8 @@ def gucluk(p):
 
 
 def ders_hedefleri(ders_klasoru):
-    """[{id, baslik, bloom}] — önce egitmen.json, yoksa ders.json alt hedefleri."""
-    eg = os.path.join(ders_klasoru, "egitmen.json")
-    if os.path.exists(eg):
-        h = _json_oku(eg).get("hedefler") or []
-        if h:
-            return [{"id": x["id"], "baslik": x.get("baslik"), "bloom": x.get("bloom")} for x in h]
-    d = os.path.join(ders_klasoru, "ders.json")
-    if os.path.exists(d):
-        dj = _json_oku(d)
-        return [{"id": s["id"], "baslik": s.get("text"), "bloom": s.get("bloom")}
-                for g in dj.get("goals") or [] for s in g.get("subgoals") or []]
-    return []
+    """[{id, baslik, bloom}] — önce egitmen.json, yoksa ders.json alt hedefleri (tek okuyucu: tools/ders_modeli.py)."""
+    return ders_modeli.oku(ders_klasoru).hedefler()
 
 
 def hesapla(kayit, hedefler, bugun=None):

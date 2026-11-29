@@ -522,8 +522,17 @@ def makale_parca_sayilari(ders, yol=DIZIN):
     return out
 
 
-def _filtre(ders, tur):
+def _filtre(ders, tur, makaleler=None):
+    """makaleler: makale kısa adları. Verilirse yalnız bu makalelerin sayfa parçaları aranır (parçanın kaynak alanı
+    "<kısa ad>, s. N" biçimindedir); boş liste hiçbir parçayı seçmez."""
     kosul, arg = [], []
+    if makaleler is not None:
+        adlar = [str(m) for m in makaleler if m]
+        if adlar:
+            kosul.append("(" + " OR ".join(["p.kaynak LIKE ? ESCAPE '\\'"] * len(adlar)) + ")")
+            arg += [m.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_") + ", s. %" for m in adlar]
+        else:
+            kosul.append("0")
     if ders:
         kosul.append("p.ders = ?")
         arg.append(ders)
@@ -618,12 +627,13 @@ def ara(sorgu, ders=None, tur=None, k=6, model=None, yol=DIZIN):
     return ara_ve_dayanak(sorgu, ders, tur, k, model, yol)[0]
 
 
-def ara_ve_dayanak(sorgu, ders=None, tur=None, k=6, model=None, yol=DIZIN):
-    """ara() ile aynı sonuçlar ve bütün adaylardan hesaplanan dayanak özeti: (sonuclar, ozet)."""
+def ara_ve_dayanak(sorgu, ders=None, tur=None, k=6, model=None, yol=DIZIN, makaleler=None):
+    """ara() ile aynı sonuçlar ve bütün adaylardan hesaplanan dayanak özeti: (sonuclar, ozet).
+    makaleler (kısa adlar) verilirse arama ve dayanak yalnız o makalelerin sayfalarından hesaplanır."""
     if not os.path.exists(yol):
         dizinle(model=model, yol=yol, sessiz=True)
     db = baglan(yol)
-    ek, arg = _filtre(ders, tur)
+    ek, arg = _filtre(ders, tur, makaleler)
     sira = {}
     yontem = {}
     benzer = {}

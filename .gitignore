@@ -41,3 +41,6 @@ lessons/*/videolar/
 lessons/*/makale-metin/
 lessons/.kur-*/
 lessons/*.eski/
+
+# depo_json kısa süreli kilit dosyaları (çöken süreçten kalabilir)
+*.kilit

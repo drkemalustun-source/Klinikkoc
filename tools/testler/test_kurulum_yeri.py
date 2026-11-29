@@ -4,6 +4,8 @@ hedefte KlinikKoç varsa oradaki kullanılır, hedefte başka bir şey varsa dok
 """
 import os
 import sys
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))  # tek dosya çalıştırılırken de yalitim bulunsun
+import yalitim  # noqa: E402,F401  (ilk içe aktarma: test yalıtımı)
 import tempfile
 import unittest
 

@@ -1,0 +1,315 @@
+{
+  "baslik": "KlinikKoç tahta komut sözlüğü",
+  "aciklama": "Tahtanın (js/board.js) tanıdığı her komut ve her serbest çizim şekli: alanlar, türler, zorunlular, varsayılanlar. Tek kaynak budur: tools/komut_denetle.py bu dosyayla denetler; schema/ders.schema.json içindeki komut tanımı ve js/board.js bu dosyayla aynı kalmalıdır (tools/testler/test_komut_sozlugu.py). Anatomik şablonların adları ve parçaları burada değil, tools/sablonlar.json dosyasındadır; kavramsal (veriyle beslenen) şablonların veri şeması buradadır (kavram_sablonlari). tur: metin | sayi | mantik | dizi | nesne | herhangi (ya da bunların listesi). surum: bu ögeyi tanıyan en eski program sürümü (yazılmamışsa her sürüm tanır).",
+  "sozluk_surumu": 1,
+  "ders_semasi": {
+    "description": "Tahta komutu. 'cue' verilmezse adım başında çalışır.",
+    "ortak": {
+      "cue": {
+        "type": "integer",
+        "minimum": 1
+      },
+      "gecis": {
+        "type": "number",
+        "minimum": 0,
+        "maximum": 10,
+        "description": "Yalnız anatomik şablonlu draw: tahtada aynı şablon varsa çizim eski durumdan bu komutun variant'ına bu kadar saniyede akarak geçer (canlandırma)."
+      }
+    }
+  },
+  "ortak_alanlar": {
+    "cue": {
+      "tur": "sayi",
+      "aciklama": "Anlatımdaki {n} işaretiyle eşleşir; verilmezse adım başında çalışır."
+    }
+  },
+  "komutlar": {
+    "clear": {
+      "bolge": "hepsi",
+      "alanlar": {}
+    },
+    "title": {
+      "bolge": "başlık",
+      "alanlar": {
+        "text": { "tur": "metin", "zorunlu": true },
+        "subtitle": { "tur": "metin" }
+      }
+    },
+    "bullets": {
+      "bolge": "notlar",
+      "alanlar": {
+        "items": { "tur": "dizi", "zorunlu": true },
+        "title": { "tur": "metin" }
+      }
+    },
+    "point": {
+      "bolge": "notlar",
+      "alanlar": {
+        "text": { "tur": "metin", "zorunlu": true }
+      }
+    },
+    "text": {
+      "bolge": "notlar",
+      "alanlar": {
+        "text": { "tur": "metin", "zorunlu": true },
+        "style": { "tur": "metin", "secenekler": [ "note", "key", "warn" ], "varsayilan": "note" }
+      }
+    },
+    "term": {
+      "bolge": "notlar",
+      "alanlar": {
+        "term": { "tur": "metin", "zorunlu": true },
+        "definition": { "tur": "metin", "zorunlu": true }
+      }
+    },
+    "image": {
+      "bolge": "görsel",
+      "alanlar": {
+        "asset": { "tur": "metin", "zorunlu": true },
+        "caption": { "tur": "metin" }
+      }
+    },
+    "highlight": {
+      "bolge": "görsel üstü",
+      "alanlar": {
+        "region": { "tur": "dizi", "zorunlu": true },
+        "label": { "tur": "metin" },
+        "color": { "tur": "metin", "varsayilan": "accent" },
+        "shape": { "tur": "metin", "secenekler": [ "rect", "ellipse" ], "varsayilan": "rect" },
+        "id": { "tur": [ "metin", "sayi" ] }
+      }
+    },
+    "unhighlight": {
+      "bolge": "görsel üstü",
+      "alanlar": {
+        "id": { "tur": [ "metin", "sayi" ] }
+      }
+    },
+    "zoom": {
+      "bolge": "görsel",
+      "alanlar": {
+        "region": { "tur": "dizi", "zorunlu": true }
+      }
+    },
+    "unzoom": {
+      "bolge": "görsel",
+      "alanlar": {}
+    },
+    "table": {
+      "bolge": "görsel",
+      "alanlar": {
+        "headers": { "tur": "dizi", "zorunlu": true },
+        "rows": { "tur": "dizi", "zorunlu": true },
+        "title": { "tur": "metin" },
+        "caption": { "tur": "metin" },
+        "secenekler": { "tur": "nesne" },
+        "sutun_secenekleri": { "tur": "nesne" },
+        "dogru": { "tur": "nesne" }
+      }
+    },
+    "flow": {
+      "bolge": "görsel",
+      "alanlar": {
+        "nodes": { "tur": "dizi", "zorunlu": true },
+        "direction": { "tur": "metin", "secenekler": [ "row", "column" ], "varsayilan": "row" },
+        "title": { "tur": "metin" }
+      }
+    },
+    "draw": {
+      "bolge": "görsel",
+      "zorunlu_biri": ["shapes", "template", "sil"],
+      "alanlar": {
+        "shapes": { "tur": "dizi", "aciklama": "Serbest şekiller (bkz. sekiller)." },
+        "title": { "tur": "metin" },
+        "viewBox": { "tur": "metin", "varsayilan": "0 0 160 90" },
+        "gecis": { "tur": "sayi", "en_az": 0, "en_cok": 10, "aciklama": "Saniye. Aynı şablonda variant değişimi ya da aynı id'li serbest şekil akarak değişir." },
+        "ekle": { "tur": "mantik", "surum": "4.1.3", "aciklama": "true: tahtadaki çizim kalır; gönderilen şekiller eklenir, aynı id'li şekil yerinde güncellenir. Yalnız serbest şekillere uygulanır." },
+        "sil": { "tur": "dizi", "surum": "4.1.3", "aciklama": "ekle:true ile: bu id'li şekiller solarak kalkar." },
+        "template": { "tur": "metin", "aciklama": "Şablon adı: anatomik şablon (tools/sablonlar.json) ya da kavramsal şablon (aşağıda kavram_sablonlari)." },
+        "veri": { "tur": "nesne", "surum": "4.1.3", "aciklama": "Yalnız kavramsal şablonda: şablonun çizdiği veri (alanları kavram_sablonlari altında). Koordinat yazılmaz; yerleşimi şablon hesaplar." },
+        "variant": { "tur": "metin" },
+        "labels": { "tur": [ "dizi", "metin" ] },
+        "highlight": { "tur": [ "dizi", "metin" ] },
+        "probe": { "tur": "mantik" },
+        "olcu": { "tur": "mantik", "varsayilan": true },
+        "isaretle": { "tur": "nesne" },
+        "etiket_surukle": { "tur": "nesne" }
+      }
+    },
+    "compare": {
+      "bolge": "görsel",
+      "alanlar": {
+        "columns": { "tur": "dizi", "zorunlu": true },
+        "title": { "tur": "metin" }
+      }
+    },
+    "tree": {
+      "bolge": "görsel",
+      "alanlar": {
+        "nodes": { "tur": "dizi", "zorunlu": true },
+        "title": { "tur": "metin" },
+        "path": { "tur": "dizi" },
+        "caption": { "tur": "metin" }
+      }
+    },
+    "video": {
+      "bolge": "görsel",
+      "alanlar": {
+        "video": { "tur": "metin" },
+        "src": { "tur": "metin" },
+        "youtube": { "tur": "metin" },
+        "baslangic": { "tur": "sayi" },
+        "bitis": { "tur": "sayi" },
+        "oynat": { "tur": "mantik", "varsayilan": true },
+        "sessiz": { "tur": "mantik", "varsayilan": false },
+        "bekle": { "tur": "mantik", "varsayilan": true, "aciklama": "Canlı tahta: anlatım video bitince başlar; false ise videonun üstüne anlatılır (js/canli.js)." },
+        "caption": { "tur": "metin" },
+        "credit": { "tur": "metin" }
+      }
+    },
+    "video_kontrol": {
+      "bolge": "görsel",
+      "alanlar": {
+        "eylem": { "tur": "metin", "secenekler": [ "oynat", "duraklat", "git" ], "varsayilan": "oynat" },
+        "saniye": { "tur": "sayi" },
+        "oynat": { "tur": "mantik", "varsayilan": true }
+      }
+    },
+    "kaynak": {
+      "bolge": "notlar",
+      "alanlar": {
+        "text": { "tur": "metin" },
+        "makale": { "tur": [ "metin", "sayi" ] },
+        "sayfa": { "tur": "sayi" }
+      }
+    },
+    "plan": {
+      "bolge": "sayaç",
+      "surum": "4.1.3",
+      "aciklama": "Dersin bölüm planı. Tahtaya bir şey çizmez: canlı tahtada üst çubuktaki bölüm sayacını (2 / 6 · başlık) ve Ders akışı panelindeki bölüm listesini kurar. Oynatıcı bu komutu yok sayar. Boş bolumler planı kaldırır.",
+      "alanlar": {
+        "bolumler": { "tur": "dizi", "zorunlu": true, "aciklama": "Sırayla bölümler: [{id?, baslik}]." },
+        "aktif": { "tur": [ "sayi", "metin" ], "aciklama": "Etkin bölüm: tam sayı 1'den başlayan sıra, yazı bölümün id'si. Verilmezse henüz bölüm seçilmemiştir (aynı plan yeniden gönderildiyse etkin bölüm korunur)." }
+      }
+    }
+  },
+  "kavram_sablonlari": {
+    "orman-grafigi": {
+      "ad": "Orman grafiği",
+      "surum": "4.1.3",
+      "aciklama": "Meta-analiz orman grafiği (forest plot). Eksen aralığı ve çizgileri, kare boyutu (alanı ağırlıkla orantılı), özet elması, güven aralığı çizgileri, etkisizlik çizgisi ve sağdaki 'etki [alt; üst]' sütunu şablon tarafından hesaplanır (js/kavram.js). veri.kaynak yoksa grafiğin altına taslak notu yazılır.",
+      "oran_olculeri": [ "RR", "OR", "HR" ],
+      "fark_olculeri": [ "MD", "SMD" ],
+      "en_cok_calisma": 15,
+      "veri": {
+        "olcu": { "tur": "metin", "zorunlu": true, "secenekler": [ "RR", "OR", "HR", "MD", "SMD" ], "aciklama": "Etki ölçüsü." },
+        "log_olcek": { "tur": "mantik", "aciklama": "Logaritmik eksen. Varsayılan: oran ölçülerinde (RR, OR, HR) true, fark ölçülerinde (MD, SMD) false." },
+        "calismalar": {
+          "tur": "dizi", "zorunlu": true, "aciklama": "Çalışmalar, grafikteki sırasıyla (en çok 15).",
+          "oge": {
+            "ad": { "tur": "metin", "zorunlu": true, "aciklama": "Çalışmanın kısa adı (ör. yazar ve yıl); uzun ad kısaltılarak yazılır." },
+            "etki": { "tur": "sayi", "zorunlu": true, "aciklama": "Nokta kestirimi." },
+            "alt": { "tur": "sayi", "zorunlu": true, "aciklama": "Güven aralığının alt sınırı." },
+            "ust": { "tur": "sayi", "zorunlu": true, "aciklama": "Güven aralığının üst sınırı." },
+            "agirlik": { "tur": "sayi", "aciklama": "Ağırlık (ör. yüzde). Karenin alanı ağırlıkla orantılıdır; bir çalışmada bile yoksa bütün kareler eşit çizilir." }
+          }
+        },
+        "ozet": {
+          "tur": "nesne", "aciklama": "Özet (birleşik) etki; elmas olarak en altta çizilir.",
+          "alanlar": {
+            "etki": { "tur": "sayi", "zorunlu": true },
+            "alt": { "tur": "sayi", "zorunlu": true },
+            "ust": { "tur": "sayi", "zorunlu": true },
+            "etiket": { "tur": "metin", "varsayilan": "Özet" }
+          }
+        },
+        "etkisizlik": { "tur": "sayi", "aciklama": "Etkisizlik çizgisinin değeri. Varsayılan: oran ölçülerinde 1, fark ölçülerinde 0." },
+        "sol_etiket": { "tur": "metin", "aciklama": "Etkisizlik çizgisinin solundaki yön yazısı (ör. Deney lehine)." },
+        "sag_etiket": { "tur": "metin", "aciklama": "Etkisizlik çizgisinin sağındaki yön yazısı (ör. Kontrol lehine)." },
+        "baslik": { "tur": "metin", "aciklama": "Grafiğin üstündeki başlık." },
+        "kaynak": {
+          "tur": "nesne", "aciklama": "Verinin alındığı yer. Yoksa ya da eksikse grafiğin altına taslak notu yazılır.",
+          "alanlar": {
+            "makale": { "tur": [ "metin", "sayi" ], "zorunlu": true, "aciklama": "Dersin makale listesindeki kimlik." },
+            "sayfa": { "tur": "sayi", "zorunlu": true, "aciklama": "Makalenin sayfası (1 ya da büyük tam sayı)." },
+            "ad": { "tur": "metin", "aciklama": "Makalenin kısa adı. Program doldurur (dersin makale listesinden); elle yazılan değer dersin listesindeki adla değiştirilir." }
+          }
+        }
+      }
+    }
+  },
+  "sekil_ortak": {
+    "kind": { "tur": "metin", "zorunlu": true },
+    "id": { "tur": [ "metin", "sayi" ] },
+    "color": { "tur": "metin", "varsayilan": "chalk" },
+    "fill": { "tur": [ "mantik", "metin" ] },
+    "opacity": { "tur": "sayi" },
+    "stroke": { "tur": [ "metin", "mantik" ] },
+    "width": { "tur": "sayi" },
+    "dashed": { "tur": "mantik" }
+  },
+  "sekiller": {
+    "line": {
+      "alanlar": {
+        "x1": { "tur": "sayi", "zorunlu": true },
+        "y1": { "tur": "sayi", "zorunlu": true },
+        "x2": { "tur": "sayi", "zorunlu": true },
+        "y2": { "tur": "sayi", "zorunlu": true }
+      }
+    },
+    "arrow": {
+      "alanlar": {
+        "x1": { "tur": "sayi", "zorunlu": true },
+        "y1": { "tur": "sayi", "zorunlu": true },
+        "x2": { "tur": "sayi", "zorunlu": true },
+        "y2": { "tur": "sayi", "zorunlu": true }
+      }
+    },
+    "rect": {
+      "alanlar": {
+        "x": { "tur": "sayi", "zorunlu": true },
+        "y": { "tur": "sayi", "zorunlu": true },
+        "w": { "tur": "sayi", "zorunlu": true },
+        "h": { "tur": "sayi", "zorunlu": true },
+        "r": { "tur": "sayi", "varsayilan": 0 }
+      }
+    },
+    "ellipse": {
+      "alanlar": {
+        "cx": { "tur": "sayi", "zorunlu": true },
+        "cy": { "tur": "sayi", "zorunlu": true },
+        "rx": { "tur": "sayi", "zorunlu": true },
+        "ry": { "tur": "sayi", "aciklama": "Verilmezse rx." }
+      }
+    },
+    "path": {
+      "alanlar": {
+        "d": { "tur": "metin", "zorunlu": true }
+      }
+    },
+    "text": {
+      "alanlar": {
+        "x": { "tur": "sayi", "zorunlu": true },
+        "y": { "tur": "sayi", "zorunlu": true },
+        "text": { "tur": [ "metin", "sayi" ], "zorunlu": true },
+        "size": { "tur": "sayi", "varsayilan": 5 },
+        "anchor": { "tur": "metin", "secenekler": [ "start", "middle", "end" ], "varsayilan": "middle" }
+      }
+    },
+    "kutu": {
+      "surum": "4.1.3",
+      "aciklama": "Yazılı kutu: yazı w genişliğine sözcük sözcük satırlara bölünür; yükseklik yazıya göre büyür.",
+      "alanlar": {
+        "x": { "tur": "sayi", "zorunlu": true },
+        "y": { "tur": "sayi", "zorunlu": true },
+        "w": { "tur": "sayi", "zorunlu": true },
+        "text": { "tur": [ "metin", "sayi" ], "zorunlu": true },
+        "h": { "tur": "sayi", "aciklama": "En az yükseklik; yazı sığmazsa kutu büyür." },
+        "size": { "tur": "sayi", "varsayilan": 4 },
+        "pad": { "tur": "sayi", "aciklama": "İç boşluk; varsayılan size × 0,7." },
+        "align": { "tur": "metin", "secenekler": [ "center", "left" ], "varsayilan": "center" },
+        "r": { "tur": "sayi", "varsayilan": 1.5 }
+      }
+    }
+  }
+}

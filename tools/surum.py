@@ -39,6 +39,7 @@ EN_BUYUK_ZIP = 300 * 1024 * 1024
 OGRETMEN_DOSYALARI = (
     "sihirbaz.html", "js/sihirbaz.js", "css/sihirbaz.css", "tools/sihirbaz.py",
     "sablonlar/ders-taslagi-bos.json", "belgeler/sihirbaz.md", "belgeler/ogretmen-kilavuzu.md",
+    "tools/anlatim_kaydi.py",
 )
 # Güncellemenin hiç dokunmadığı yerler (kullanıcının kendi verisi ya da bilgisayarda üretilenler).
 KORUNAN = ("lessons/", "ozel/", "kayitlar/", ".git/", ".dizin/", ".modeller/", ".ses-ortami/", ".python/", "tools/.sesler/",

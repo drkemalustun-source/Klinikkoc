@@ -19,6 +19,7 @@
         <div class="lesson-name" id="dersAdi">Canlı tahta · Claude</div><span class="canli-surum" id="surumEtiket" title="KlinikKoç sürümü"></span><span class="canli-sinav-rozet" id="sinavRozet" role="status" hidden></span>
         <div class="section-name" id="durum">Bağlanıyor…</div>
       </div>
+      <span class="canli-bolum-sayac" id="bolumSayac" role="status" hidden><span class="bolum-cubuk" id="bolumSayacCubuk" aria-hidden="true"></span><b id="bolumSayacNo"></b><span class="canli-bolum-ad" id="bolumSayacAd"></span></span>
       <span class="canli-ses" id="sesMotor" role="status" hidden></span>
       <span class="claude-isik" id="claudeIsik" role="status" title="Claude şu an dinlemiyor."><i></i><span>Claude dinlemiyor</span></span>
       <a class="ctrl-btn speed canli-ana" id="anaEkran" href="ana.html" title="Ana ekrana döner: ders seçme, paket ve PDF ekleme">⌂ Ana ekran</a>
@@ -59,6 +60,10 @@
     </div>
 
     <div class="board" id="board" data-layout="notes">
+      <div class="hazirlaniyor" id="hazirlaniyor" role="status" aria-live="polite" hidden>
+        <svg viewBox="0 0 48 48" aria-hidden="true"><path pathLength="1" d="M12 9C12 5 18 4 24 6C30 4 36 5 36 9C37 15 35 21 34 25L32 43C31.5 47 28 47 27.5 43L25.5 31L22.5 31L20.5 43C20 47 16.5 47 16 43L14 25C13 21 11 15 12 9Z"/></svg>
+        <div><b>Sıradaki bölüm hazırlanıyor…</b><small id="hazirlaniyorAlt" hidden></small></div>
+      </div>
       <div class="board-title"></div>
       <div class="board-body">
         <div class="board-visual"></div>
@@ -193,9 +198,11 @@
   <script src="js/anatomi.js"></script>
   <script src="js/anatomi-bolge.js"></script>
   <script src="js/anatomi-kontur.js"></script>
+  <script src="js/kavram.js"></script>
   <script src="js/board.js"></script>
   <script src="js/board-etkilesim.js"></script>
   <script src="js/tahta-goruntu.js"></script>
+  <script src="js/bolum-plani.js"></script>
   <script src="js/canli.js"></script>
 </body>
 </html>

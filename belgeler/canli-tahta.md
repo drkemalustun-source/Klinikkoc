@@ -88,7 +88,11 @@ kalıcı veri klasöründeki `ayarlar.json`'a `"profil": "ogretmen"` (ya da `"og
 | `ses_yeniden_baslat` | Pocket sesi açılamadıysa ya da durduysa beklemeden yeniden başlatır (kendiliğinden de bir dakikada bir dener) |
 
 Tahta komutları: başlık, madde, terim, not, tablo, akış, karşılaştırma, ders görseli,
-görselde işaretleme ve yakınlaştırma, serbest çizim (çizgi, ok, kutu, elips, yazı).
+görselde işaretleme ve yakınlaştırma, serbest çizim (çizgi, ok, dikdörtgen, elips, eğri, yazı, yazılı kutu).
+Komutların ve şekillerin tam listesi tek dosyadadır: `schema/tahta-komutlari.json` (komut sözlüğü). Claude'un
+gönderdiği her komut bu sözlüğe göre denetlenir (`tools/komut_denetle.py`). Denetim hiçbir komutu durdurmaz ya da
+değiştirmez; yalnız uyarır: çizimle ilgili uyarılar sonuçta `cizim_uyarilari`, öteki komutlarınki (bilinmeyen komut,
+eksik zorunlu alan, yanlış türde alan) `komut_uyarilari` olarak Claude'a döner.
 
 ## Eğitmenler: İnci ve Mercan
 
@@ -124,7 +128,12 @@ kaydındaki hedef düzeylerini değiştirmez. Metni `egitmenler/nilgun.md` dosya
 - **Sonuç:** puan ve öğrencinin tahminiyle farkı, emin ama yanlış cevaplar, her soruda beklenen cevap ve ölçütler,
   güçlü ve zayıf hedefler, kendi önceki sınavıyla karşılaştırma, çalışma tavsiyesi. Kaçırılan sorular tekrar kartına
   yazılır. Rapor ve sınav dosyası kayıt klasöründeki `sinavlar` alt klasöründedir.
-- Sınav şimdilik yalnız ders paketlerinden yapılır; öğrencinin kendi PDF'lerinden sınav sonraki aşamadır.
+- **Kendi makalelerinden sınav (4.1.3):** ana ekranda yalnız kendi PDF'leriniz işaretliyken **Sözlü sınav ol**'a basın. Bu sınavda
+  hedefleri öğretmen değil, Nilgün belirler; rapor bunu ilk satırında söyler. Program, hedeflerin sayfalarının o makalede
+  olduğunu denetler ve dayanağı yalnız seçtiğiniz makalelerde arar. Dayanağı zayıf soru bu sınavda sorulabilir ve raporda
+  "program doğrulayamadı" diye işaretlenir; dayanağı olmayan soru hiçbir sınavda sorulmaz. Ders ve PDF birlikte
+  işaretliyse sınav yalnız derslerden yapılır. Bu sınav önceki sınavla karşılaştırılmaz ve ders kaydına yazılmaz;
+  programın doğrulayamadığı sorular tekrar kartına girmez.
 
 Program derssiz gelir; önce öğretmenin verdiği ders paketini ekleyin (Claude'a **"İndirilenler'deki ders paketini kur"**
 deyin ya da paketi **Ders paketleri ve makaleler** sayfasına bırakın). Sonra Claude'a yazın:
@@ -275,6 +284,152 @@ sonda cep tabanını izleyerek derine iner, kemik geriler. Ders dosyasında da a
 - Geçişin ilk yarısında eski etiketler dokuyla birlikte kayar; sonda yeni durumun etiketleri belirir.
 - Claude bütün animasyonu tek `tahta` çağrısıyla gönderir; ek bekleme ya da araç çağrısı gerekmez.
 - Şablonu olmayan yapılar (flep, alet hareketi, greft) için henüz canlandırma yoktur.
+
+## Serbest çizim: yazılı kutu ve artımlı çizim (4.1.3)
+
+**Yazılı kutu (`kutu`).** Akış şeması ya da kavram haritası çizerken dikdörtgen ile yazıyı ayrı ayrı göndermek
+yerine tek şekil kullanılır. Yazı verilen genişliğe sözcük sözcük satırlara bölünür; kutunun yüksekliği yazıya
+göre kendiliğinden büyür, yazı kutunun dışına taşmaz.
+
+```json
+{"type": "draw", "shapes": [
+  {"id": "k1", "kind": "kutu", "x": 4, "y": 26, "w": 27, "h": 28, "size": 3.6, "text": "Soru sor (PICO)"},
+  {"id": "k2", "kind": "kutu", "x": 35, "y": 26, "w": 27, "h": 28, "size": 3.6, "text": "En iyi kanıtı ara",
+   "color": "accent", "fill": true},
+  {"kind": "arrow", "x1": 31.5, "y1": 40, "x2": 34.5, "y2": 40}
+]}
+```
+
+| Alan | Anlamı | Varsayılan |
+|---|---|---|
+| `x`, `y`, `w` | Sol üst köşe ve genişlik (zorunlu) | |
+| `text` | Yazı (zorunlu); satır sonu `\n` ile zorlanabilir | |
+| `h` | En az yükseklik; yazı sığmazsa kutu büyür | yazıya göre |
+| `size` | Punto | 4 |
+| `pad` | İç boşluk | punto × 0,7 |
+| `align` | `center` (ortalı) ya da `left` (sola yaslı) | `center` |
+| `r` | Köşe yuvarlaklığı | 1,5 |
+
+Renk kuralları öteki şekillerle aynıdır (`color`, `fill`, `opacity`, `stroke`, `width`, `dashed`): `color` hem
+çerçeveyi hem yazıyı boyar. Satır aralığı punto × 1,25'tir; yazı dikeyde ortalanır. Tek başına sığmayan çok uzun
+bir sözcük harf harf bölünür. Aynı `id`'li kutu `gecis` ile yeniden gönderilirse eskisi solar, yenisi belirir.
+
+**Artımlı çizim (`ekle`, `sil`).** Adım adım büyüyen bir çizimde her seferinde bütün şekilleri yeniden göndermek
+gerekmez:
+
+```json
+{"adimlar": [
+  {"komutlar": [{"type": "draw", "shapes": [
+     {"id": "a", "kind": "kutu", "x": 10, "y": 30, "w": 36, "text": "Soru sor"},
+     {"id": "b", "kind": "kutu", "x": 62, "y": 30, "w": 36, "text": "Kanıtı ara"}]}],
+   "anlat": "Önce soruyu kurarız, sonra kanıtı ararız."},
+  {"komutlar": [{"type": "draw", "ekle": true, "shapes": [
+     {"id": "c", "kind": "kutu", "x": 114, "y": 30, "w": 36, "text": "Değerlendir"},
+     {"kind": "arrow", "x1": 99, "y1": 35, "x2": 113, "y2": 35}]}],
+   "anlat": "Bulduğumuz kanıtı eleştirel olarak değerlendiririz."},
+  {"komutlar": [{"type": "draw", "ekle": true, "sil": ["a"]}], "anlat": "İlk adımı kaldıralım."}
+]}
+```
+
+- `ekle: true`: tahtadaki çizim yerinde kalır. Gönderilen şekiller eklenir; tahtada aynı `id`'li şekil varsa
+  yerinde güncellenir (sırası değişmez), birebir aynıysa hiç dokunulmaz. Yalnız yeni ya da değişen şekil canlanır.
+  `gecis` de verilirse değişen şekil yeni hâline akarak geçer.
+- `sil: ["id", …]`: bu `id`'li şekiller solarak kalkar. Yalnız `ekle: true` ile çalışır; yalnız silmek için
+  `shapes` yazmak gerekmez. Silinebilmesi ya da güncellenebilmesi için şeklin `id`'si olmalıdır.
+- `ekle` verilmezse davranış eskisiyle aynıdır: çizim baştan kurulur, gönderilmeyen şekiller kalkar.
+- Kural, **`ekle` yalnız serbest şekillere uygulanır**: tahtada bir şablon (ör. `template: "dis"`) varsa şablon,
+  etiketleri ve süren öğrenci etkileşimi olduğu gibi kalır, şekiller üstüne eklenir. `ekle` komutunda `template`
+  yazılmaz; yazılırsa `ekle` yok sayılır, çizim baştan kurulur ve Claude'a uyarı döner.
+- Tahtadaki çizimin `viewBox`'ı korunur (komuttaki `viewBox` yok sayılır); `title` verilirse başlık değişir.
+- Tahtada çizim yokken (boş tahta ya da tablo, görsel gibi başka bir içerik) `ekle` düz çizim gibi çalışır.
+- Ders dosyasında da kullanılabilir. Oynatıcı geri sarınca bölümün komutlarını baştan sırayla çalıştırdığı için
+  sonuç aynıdır; `ekle`'nin dayandığı çizim aynı bölümde olmalıdır (yeni bölüm tahtayı temizler).
+- **Eski sürümler:** `kutu`, `ekle` ve `sil` 4.1.3 ile geldi. 4.1.2 ve öncesi `kutu`'yu çizmez; `ekle`'yi bilmediği
+  için çizimi yalnız son gönderilen şekillerle baştan kurar: **önceki şekillerin hepsi tahtadan kaybolur**. Bunları
+  kullanan ders dosyası `gereken_surum: "4.1.3"` alanını taşır; `python tools/komut_denetle.py --damgala <ders.json>`
+  alanı kendisi yazar. 4.1.3 ve sonrası bu alanı okur: programdan yeni bir sürüm isteyen paketi kurmaz ("Bu ders
+  KlinikKoç … ya da sonrası ister; önce programı güncelleyin."). 4.1.2 ve öncesi alanı okumaz; paketi kurar ve
+  eksik çizer.
+
+## Kavramsal şablon: orman grafiği (4.1.3)
+
+Anatomik şablonlar sabit durumlar çizer; **kavramsal şablon veri alır** ve çizimi kendisi hesaplar. İlk kavramsal
+şablon orman grafiğidir (`js/kavram.js`). Komut öteki şablonlarla aynıdır, yalnız `variant` yerine `veri` taşır.
+Aşağıdaki sayılar uydurmadır (örnek):
+
+```json
+{"type": "draw", "template": "orman-grafigi", "veri": {
+  "olcu": "RR", "baslik": "Örnek (uydurma veri)",
+  "calismalar": [
+    {"ad": "Örnek A 2001", "etki": 0.72, "alt": 0.51, "ust": 1.02, "agirlik": 40},
+    {"ad": "Örnek B 2004", "etki": 0.90, "alt": 0.70, "ust": 1.16, "agirlik": 60}],
+  "ozet": {"etki": 0.83, "alt": 0.68, "ust": 1.01},
+  "sol_etiket": "Deney lehine", "sag_etiket": "Kontrol lehine"}}
+```
+
+- **Eğitmen koordinat yazmaz.** Eksen aralığı ve çizgileri, karelerin boyutu, özet elması, güven aralığı çizgileri,
+  etkisizlik çizgisi ve sağdaki "etki [alt; üst]" sütunu veriden hesaplanır. Sayılar tahtada Türkçe ondalık virgülle
+  yazılır (0,72); komutta ondalık nokta kullanılır.
+- `olcu`: `RR`, `OR`, `HR` (oran ölçüleri: eksen logaritmik, etkisizlik 1) ya da `MD`, `SMD` (fark ölçüleri: eksen
+  doğrusal, etkisizlik 0). `log_olcek` ve `etkisizlik` ile değiştirilebilir.
+- **Kare** alanı ağırlıkla orantılıdır. Ağırlık bir çalışmada bile yoksa bütün kareler eşit çizilir.
+- **Eksen:** logaritmik eksende çizgiler 0,1 · 0,2 · 0,5 · 1 · 2 · 5 · 10 dizisinin veriye yeten parçasıdır (nokta
+  kestirimi bu aralığın dışındaysa 0,01–100). Ötekilerden çok geniş bir güven aralığı ekseni ezmesin diye kesilir;
+  kesilen uç okla gösterilir, sayı sütununda gerçek değer yazar.
+- **En çok 15 çalışma.** Satır yüksekliği çalışma sayısına göre kendiliğinden küçülür; 15'ten çoğu çizilir ama
+  okunaklı olmaz, Claude'a uyarı döner. Uzun çalışma adı kısaltılarak yazılır.
+- **Kaynak kuralı.** `veri.kaynak: {"makale": "<makale kimliği>", "sayfa": 7}` verilirse grafiğin altına
+  "Kaynak: <makalenin kısa adı>, s. 7" yazılır. Kısa adı program yazar: tahta aracı makaleyi dersin makale listesinde
+  arar (bunun için `tahta` aracına `ders` de verilir). Kaynak yoksa, eksikse ya da makale derste yoksa grafiğin
+  altına **"Taslak: veriler kaynaktan doğrulanmadı"** yazılır. Bu, "kaynakta olmayan ölçü tahtada gösterilmez"
+  kuralının program hâlidir. Makalenin metni ya da şekli komuta girmez; yalnız sayılar, makalenin kimliği ve sayfası.
+- **Canlandırma:** önce eksen, sonra çalışmalar satır satır, en son elmas ve alt yazı belirir (toplam birkaç saniye).
+  Aynı veri yeniden gönderilirse çizim yeniden canlanmaz; başka veri gönderilirse yeni grafik solarak gelir.
+  İşletim sisteminde "hareketi azalt" açıksa hepsi birden görünür.
+- `ekle: true` kuralı öteki şablonlardaki gibidir: şablonla birlikte yazılmaz; sonraki komutta `template` yazmadan
+  gönderilen şekiller grafiğin üstüne eklenir (aynı 160×90 tuval).
+- `variant`, `labels`, `highlight`, `isaretle`, `etiket_surukle` kavramsal şablonda çalışmaz (uyarı döner).
+- Alanların güncel listesi: `sablon_bilgisi(template: "orman-grafigi")`. Şema `schema/tahta-komutlari.json`
+  dosyasında `kavram_sablonlari` altındadır; `tools/komut_denetle.py` aynı şemayla denetler.
+- Ders oynatıcısı (`index.html`) ve sihirbazın önizlemesi aynı şablonu kullanır.
+- **Eski sürümler:** 4.1.2 ve öncesi bu şablonu tanımaz: grafik çizilmez (tahtada yalnız boş çizim alanı kalır) ve
+  Claude'a "'orman-grafigi' şablonu yok; hiçbir şey çizilmedi" uyarısı döner. Şablonu kullanan ders
+  `gereken_surum: "4.1.3"` taşır.
+
+## Bölüm planı ve bölüm sayacı (4.1.3)
+
+Eğitmen dersin bölümlerini bir kez `plan` komutuyla gönderirse üst çubukta bir sayaç görünür: **2 / 6 · PICO**.
+⚙ Ayarlar › **Ders akışı** paneli açıksa bölümlerin hepsi baştan listelenir (geçen bölüm ✓, şimdiki kalın).
+Bölümler arasındaki "Sıradaki bölüm hazırlanıyor…" işareti de sıradaki bölümü söyler (3 / 6 · Kanıt düzeyleri).
+
+```json
+{ "bolum": 1, "adimlar": [ { "komutlar": [
+  { "type": "plan", "bolumler": [ { "id": "kanit", "baslik": "Kanıt nedir" }, { "id": "pico", "baslik": "PICO" },
+                                  { "id": "duzey", "baslik": "Kanıt düzeyleri" } ] },
+  { "type": "title", "text": "Kanıt nedir" } ] } ] }
+```
+
+- Sonraki `tahta` çağrılarında anlatılan bölüm `bolum` alanıyla verilir: `"bolum": "pico"` (bölümün `id`'si) ya da
+  `"bolum": 2` (1'den başlayan sıra). Sayaç, o anlatım tahtada **oynamaya başlayınca** ilerler.
+- `plan` tahtaya bir şey çizmez. Boş `bolumler` planı kaldırır; başka derse geçilince plan kendiliğinden kalkar.
+- Kurulu derste bölüm bilgisi varsa `egitmen_hazirla` yanıtında `ders.bolum_plani` döner (sırayla: `ders.json`
+  bölümleri, yoksa `egitmen.json` içindeki `bolumler`, yoksa `oturumlar`). Program planı tahtaya kendiliğinden
+  göndermez; eğitmen gönderir.
+- Plan gönderilmezse hiçbir şey değişmez: sayaç görünmez, Ders akışı tahtaya gelen başlıkları izler.
+- Oynatıcı (hazır anlatım) `plan` komutunu yok sayar.
+
+## Komut bekletme (4.1.3)
+
+Öğrencinin cevaplanmamış sözü varken gelen anlatım eskiden reddediliyor, eğitmen bütün bölümü yeniden yazıyordu.
+Artık sunucu anlatımı **bekletir** ve "bekletildi" der (öğrencinin sözü aynı cevapla eğitmene gider). Eğitmen öğrenciye
+cevap verdikten sonra `anlatima_devam` çağırır: yarıda kalan anlatım sürer, bekletilenler onun ardından sırayla oynar.
+`anlatima_devam(birak: true)` ve `durdur` bekletilenleri atar.
+
+- Yalnız anlatım (`tahta`) bekletilir; soru ve temizleme eskisi gibi reddedilir.
+- Öğrencinin sözü eğitmene verildikten sonraki ilk komut cevap sayılır ve bekletilmez.
+- Bekletilenin aynısı yeniden gönderilirse bekletilen kopya düşer; 15 dakika oynatılmayan bekletilen düşer; en çok 10 komut bekletilir.
+- Karma sürüm: sunucu yalnız bekletmeyi bildiğini söyleyen araç süreci için bekletir. Eski araç süreci bugünkü ret
+  cevabını alır (yoksa bölüm iki kez oynardı).
 
 ## Kullanım ipuçları
 

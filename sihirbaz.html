@@ -7,6 +7,7 @@
   <title>KlinikKoç · Ders hazırlama sihirbazı</title>
   <link rel="icon" href="icons/icon.svg" type="image/svg+xml">
   <link rel="stylesheet" href="css/tahta.css">
+  <link rel="stylesheet" href="css/canli.css">
   <link rel="stylesheet" href="css/makaleler.css">
   <link rel="stylesheet" href="css/sihirbaz.css">
   <link rel="stylesheet" href="css/kil.css">
@@ -78,7 +79,8 @@
           <p class="mk-ince">Boş vaka kartı şablonu: <code>sablonlar/vaka-karti-bos.json</code></p>
           <h3>Makaleden şekiller</h3>
           <p class="mk-ince">Abonelikli makalenin şeklini pakete koymayın. Claude'a "makalenin Şekil 2'sini derse ekle" deyin:
-            pakete yalnız şeklin yeri (makale, sayfa, bölge) girer, her öğrencinin bilgisayarı şekli kendi PDF'inden çizer.</p>
+            pakete yalnız şeklin yeri (makale, sayfa, bölge) girer, her öğrencinin bilgisayarı şekli kendi PDF'inden çizer.
+            Şekli bir hedefe bağlarsanız eğitmene o hedefi anlatırken şekli göstermesi hatırlatılır.</p>
           <ol class="mk-liste" id="gorselListe"></ol>
         </section>
 
@@ -109,7 +111,10 @@
           <h2>5. Tahtada kullanılacak çizimler ve animasyonlar</h2>
           <p class="mk-ince">Hazır anatomik şablonlardan seçin. Bir değişimi göstermek istiyorsanız (ör. sağlıklıdan periodontitise)
             “bitiş durumu” da seçin: çizim tahtada o duruma akarak geçer. “Animasyon tarifi”ne çizim akarken eğitmenin söyleyeceğini yazın.</p>
+          <p class="mk-ince">Bir meta-analizin sonucunu göstermek için “Orman grafiği ekle”yi kullanın: küçük tabloyu doldurursunuz, grafik
+            veriden çizilir. Önizleyip onaylamadığınız grafik pakete girmez.</p>
           <div class="mk-dugmeler"><button class="btn primary" id="cizimEkle" type="button">＋ Çizim ekle</button>
+            <button class="btn" id="ormanEkle" type="button">＋ Orman grafiği ekle</button>
             <a class="btn" href="sablon-galerisi.html" target="_blank" rel="noopener">Şablon galerisini aç</a></div>
           <div class="sh-cizimler" id="cizimListe"></div>
         </section>
@@ -150,6 +155,11 @@
           <div class="mk-dugmeler"><button class="btn" id="kuralDugme">Hızlı öneriler (internetsiz)</button></div>
           <div class="mk-mesaj" id="oneriMesaj" aria-live="polite"></div>
           <div id="oneriListe"></div>
+          <h3>Onayladığınız anlatım bölümleri</h3>
+          <p class="mk-ince">Canlı tahtada anlatılan bir konu, Claude'a “bu anlatımı bölüm olarak kaydet” denince buraya öneri olarak gelir.
+            Küçük tahtada adım adım önizleyin; onayladığınız bölümler pakete, oynatıcıda izlenebilen hazır ders olarak girer.
+            Kaydedilen bölümün hazır sesi yoktur; oynatıcı tarayıcının sesiyle okur.</p>
+          <div id="bolumListe"></div>
         </section>
 
         <section class="mk-kutu" id="a9" data-adim="Denetle ve paketle (.zip)" hidden>
@@ -172,6 +182,8 @@
   <script src="js/anatomi.js"></script>
   <script src="js/anatomi-bolge.js"></script>
   <script src="js/anatomi-kontur.js"></script>
+  <script src="js/kavram.js"></script>
+  <script src="js/board.js"></script>
   <script src="js/sihirbaz.js"></script>
 </body>
 </html>
