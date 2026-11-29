@@ -305,6 +305,25 @@ class DersSonuTest(unittest.TestCase):
                               "oturumlar": []})
         self.assertEqual(ds.tamamlama_raporu(kimlik, DERS)["kart_sayisi"], 10)
 
+    def test_yeni_surum_isteyen_ders_arsivden_yine_geri_yuklenir(self):
+        # İnceleme Ö4: paket kurarken reddedilen ders, öğrencinin kendi arşivinden geri yüklenirken reddedilmez
+        # (kayıtları da onunla gelir); yalnız uyarı verilir.
+        kimlik = self.kayit_ac()
+        yol = os.path.join(self.kok, "lessons", DERS, "egitmen.json")
+        with open(yol, encoding="utf-8") as f:
+            eg = json.load(f)
+        eg["gereken_surum"] = "99.0.0"
+        with open(yol, "w", encoding="utf-8") as f:
+            json.dump(eg, f, ensure_ascii=False)
+        r = ds.arsivle(DERS, cikis=self.arsiv)
+        os.remove(ds.depo().kayit_yolu(kimlik, DERS))
+        g = ds.geri_yukle(r["dosya"], makale_ara=False)
+        self.assertEqual(g["kayit_geri"], [kimlik])
+        self.assertTrue(os.path.exists(yol))
+        self.assertEqual([u for u in g["uyarilar"] if "ya da sonrası ister" in u],
+                         ["Bu ders KlinikKoç 99.0.0 ya da sonrası ister; önce programı güncelleyin. Güncellenene kadar "
+                          "dersteki bazı çizimler eksik görünebilir."])
+
     def test_arsivle_ve_geri_yukle(self):
         kimlik = self.kayit_ac()
         once = ds.depolama()

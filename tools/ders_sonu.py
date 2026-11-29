@@ -719,9 +719,14 @@ def geri_yukle(zip_yolu, makale_ara=True):
                 with zipfile.ZipFile(paket, "w", zipfile.ZIP_DEFLATED) as p:
                     for a in dosyalar:
                         p.writestr(ders + "/" + a[len(on):], z.read(a))
-                ders_paketi.yukle(paket)
+                # Arşiv öğrencinin kendi dersi ve kayıtlarıdır: ders bu programdan yeni bir sürüm istese de geri
+                # yüklenir (yoksa kayıtlar da gelmezdi); yalnız uyarı verilir.
+                ders_paketi.yukle(paket, surum_denetimi=False)
             finally:
                 os.remove(paket)
+            uyari = ders_paketi.kurulu_dersin_surum_uyarisi(ders)
+            if uyari:
+                sonuc["uyarilar"].append(uyari + " Güncellenene kadar dersteki bazı çizimler eksik görünebilir.")
         # 2) Öğrenci kayıtları
         dp = depo()
         dp.hazirla()

@@ -1920,7 +1920,8 @@ def paketle(ders, cikis=None, kur=True):
             uretilen = sorted(_klasordeki_dosyalar(yerel))
             yerel_zip = os.path.join(gecici, "yerel.zip")
             _zip_yaz(yerel, ortak.ozel_kimlik(ders), yerel_zip)
-            r = ders_paketi.yukle(yerel_zip, uzerine=True, koru=koru)
+            # Sürüm denetimi yok: dersi bu program üretti, kullandığı her şekli çizebilir.
+            r = ders_paketi.yukle(yerel_zip, uzerine=True, koru=koru, surum_denetimi=False)
             sonuc["kuruldu"] = r["ders"]
             _json_yaz(os.path.join(r["yer"], ders_paketi.URETILEN_DOSYASI),
                       {"aciklama": "Bu dersin dosyalarından sihirbazın Paketle'sinin ürettikleri. Yeniden paketlemede "

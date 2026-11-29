@@ -701,6 +701,10 @@ HEDEF_GORSELLERI_NOTU = ("Her hedef için eldeki görseller, öncelik sırasıyl
                          "sonra öğretmenin seçtiği şablon, sonra onaylı serbest çizim (ikisi de hazir_cizimler'de).")
 
 
+SURUM_UYARISI_NOTU = (" Güncellenene kadar bu dersin bazı çizimleri tahtada eksik görünebilir; derse başlamadan öğrenciye "
+                      "programı güncellemesini söyle.")
+
+
 def ar_egitmen_hazirla(a):
     ders = a.get("ders")
     OTURUM.vaka_dersleri.discard(ders)  # yeni ders hazırlığı: vaka muafiyeti biter
@@ -735,6 +739,10 @@ def ar_egitmen_hazirla(a):
                     "vakalar": [os.path.splitext(os.path.basename(y))[0]
                                 for y in sorted(glob.glob(ders_yolu(ders, "vakalar", "*.json")))]},
            "bloom_sirasi": BLOOM}
+    surum_uyarisi = ders_paketi.surum_uyarisi(ders_paketi.gereken_surum(d, eg))
+    if surum_uyarisi:
+        # Kurulu ders bu programdan yeni bir sürüm istiyor (4.1.3): ders yine açılır, eğitmen öğrenciye söyler.
+        out["ders"]["surum_uyarisi"] = surum_uyarisi + SURUM_UYARISI_NOTU
     plan = dersin_modeli(ders).bolum_plani()
     if plan:
         # Dersin bölüm planı (4.1.3). Tahtaya kendiliğinden gönderilmez; eğitmen plan komutuyla gönderirse sayaç görünür.
