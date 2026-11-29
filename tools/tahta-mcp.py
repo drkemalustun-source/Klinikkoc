@@ -3346,6 +3346,9 @@ def ar_anlatimi_kaydet(a):
         out["yalniz_canli"] = x["canli"]
     if x.get("uyarilar"):
         out["komut_uyarilari"] = x["uyarilar"][:12]
+    if x.get("yerel"):
+        # Alıntı taşıyan bölüm: öğretmen onaylayıp kendi bilgisayarında kullanabilir; hiçbir pakete girmez.
+        out["yalniz_bu_bilgisayarda"] = x["yerel"]["not"]
     return metin(out)
 
 

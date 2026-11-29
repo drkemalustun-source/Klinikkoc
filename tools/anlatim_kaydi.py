@@ -8,7 +8,7 @@
      verisi ya da bu bilgisayara özgü dosya yolu olamaz; oynatıcının yapamadığı canlı tahta özellikleri adım adım
      "yalnız canlı" diye işaretlenir (öğretmen önizlemede görür).
   4. Kopya denetimi: bölümün metni, paylaşılmayan bir nottan ya da makalenin metninden uzun bir parçayı aynen
-     içeriyorsa bulunur (paketlemeyi sihirbaz durdurur).
+     içeriyorsa bulunur. Öğretmen böyle bir bölümü kendi bilgisayarında kullanır; sihirbaz onu hiçbir pakete koymaz.
 
 Bölümü taslağa yazan ve pakete koyan tools/sihirbaz.py'dir (öneri -> öğretmen onayı -> bolumler -> ders.json).
 Kaydedilen bölümün hazır sesi yoktur; oynatıcı tarayıcı sesiyle okur. Yalnız Python'un kendi kitaplığını kullanır.
@@ -30,7 +30,7 @@ KOPYA_SOZCUK = 10           # bu kadar sözcük art arda aynıysa "aynen alınm�
 PARCA_SOZCUK = 5            # parçalı alıntı: en az bu kadar sözcük art arda aynı olan parçalar sayılır
 PARCA_TOPLAM = 20           # bir adımda bu parçaların kapladığı sözcük sayısı buna ulaşırsa "parçalı alıntı" sayılır
 EN_UZUN_YAZI = 6000         # tek bir yazı alanı bundan uzunsa (gömülü veri olabilir) bölüm kabul edilmez
-EN_UZUN_KAYNAK = 120        # kaynak etiketi (📄 düğmesinin yazısı) kısa bir künyedir; bundan uzunu kabul edilmez
+EN_UZUN_KAYNAK = 120        # kaynak etiketi (📄 düğmesinin yazısı) kısa bir künyedir; bundan uzunu pakete girmez
 
 
 # ---------- 1. Anlatım günlüğü ----------
@@ -241,6 +241,13 @@ def kaynak_etiketleri(adimlar):
             for k, v in c.items() if k != "type" for s in _yazilar(v)]
 
 
+def uzun_kaynak_etiketi(adimlar):
+    """Bölümdeki en uzun kaynak etiketinin karakter sayısı, EN_UZUN_KAYNAK'ı aşıyorsa; aşmıyorsa 0. Kısa künye her
+    pakete girer; daha uzun etiketli bölüm yalnız öğretmenin bilgisayarında kalır (tools/sihirbaz.py)."""
+    en = max((len(s) for s in kaynak_etiketleri(adimlar)), default=0)
+    return en if en > EN_UZUN_KAYNAK else 0
+
+
 def gorsel_kimlikleri(adimlar):
     """Bölümün gösterdiği görsellerin kimlikleri (image, compare sütunları), ilk geçiş sırasıyla."""
     out = []
@@ -274,11 +281,6 @@ def bolum_denetle(adimlar, gorseller=None, sablon_uyarilari=None):
             if isinstance(c, dict) and c.get("type") == "video" and c.get("src") and not re.match(r"https?://", str(c["src"])):
                 hatalar.append("Adım %s: video bu bilgisayardaki bir dosya yolunu taşıyor; ders videosunu kimliğiyle "
                                "(video) ya da YouTube bağlantısıyla gösterin." % a.get("id"))
-        uzun = [s for s in kaynak_etiketleri([a]) if len(s) > EN_UZUN_KAYNAK]
-        if uzun:
-            hatalar.append("Adım %s: kaynak etiketi çok uzun (%d karakter; en çok %d). Etikete yalnız kısa künye yazılır "
-                           "(ör. 'Su ve ark. 2010, s. 8'); makalenin ya da notun cümlesi etikete yazılmaz."
-                           % (a.get("id"), max(len(s) for s in uzun), EN_UZUN_KAYNAK))
         for s in _yazilar({k: a.get(k) for k in ("say", "board")}):
             if s.lstrip().lower().startswith("data:") or len(s) > EN_UZUN_YAZI:
                 hatalar.append("Adım %s: gömülü veri ya da çok uzun bir yazı var; bölümde görselin kendisi değil, yalnız "

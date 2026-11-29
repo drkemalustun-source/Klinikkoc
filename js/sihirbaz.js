@@ -491,6 +491,9 @@
           el('label', {}, 'Bu adımda okunan metin (düzeltebilirsiniz)', metin),
           el('label', { class: 'sh-kutucuk' }, cikar, ' Bu adımı bölümden çıkar'),
           canliKutu,
+          // Alıntı taşıyan bölüm onaylanabilir; yalnız bu bilgisayarda kalır, paketlere girmez.
+          b.yerel ? el('p', { class: 'sh-uyari' }, el('strong', {}, 'Yalnız bu bilgisayarda: '), b.yerel.not,
+            el('details', { class: 'sh-bolumler' }, el('summary', {}, 'Neden?'), el('ol', {}, (b.yerel.nedenler || []).map((u) => el('li', {}, u))))) : null,
           (b.uyarilar || []).length ? el('details', { class: 'sh-bolumler' }, el('summary', {}, `${b.uyarilar.length} çizim uyarısı`), el('ol', {}, b.uyarilar.map((u) => el('li', {}, u)))) : null)),
       el('div', { class: 'sh-satir' }, el('label', { class: 'sh-etiketli' }, 'Hedef ', hd), el('label', { class: 'sh-etiketli' }, 'Paylaşım ', kd)),
       el('div', { class: 'mk-islem' }, onayla || kaydet, silDugme, durumYazi));
@@ -804,6 +807,10 @@
           + `${i.onemli || 0} önemli nokta, ${i.cizim || 0} çizim, ${i.video || 0} video`));
       }
       if (r.kuruldu) m.append(el('p', {}, `Ders bu bilgisayara da kuruldu (${r.kuruldu}); canlı tahtada deneyebilirsiniz.`));
+      if ((r.yerel_kalanlar || []).length) {
+        m.append(el('p', { class: 'sh-uyari' }, `Paketlere girmeyen, yalnız bu bilgisayardaki derste kalan ${r.yerel_kalanlar.length} öge:`),
+          el('ul', {}, r.yerel_kalanlar.map((u) => el('li', {}, u))));
+      }
       for (const u of r.uyarilar || []) m.append(el('p', { class: 'sh-uyari' }, '! ' + u));
       T = await api('taslak?ders=' + encodeURIComponent(ders));
       adimlariCiz();

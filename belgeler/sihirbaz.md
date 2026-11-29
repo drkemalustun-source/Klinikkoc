@@ -70,8 +70,20 @@ Her not, vaka ve soru için bir kademe seçilir:
 Paketle, onaylı bölümlerden dersin oynatıcı dosyasını (`ders.json`, `ders.js`) üretir; yeni şekil ya da alan kullanan
 ders `gereken_surum` taşır. Onaylı bölüm yoksa `ders.json` üretilmez. Kaydedilen bölümün hazır sesi yoktur; oynatıcı
 tarayıcının sesiyle okur. Bölümde makalenin metni ya da şeklin kendisi bulunmaz (yalnız görselin kimliği ve `kaynak`
-komutu). Paketleme şu durumlarda durur: bölümün ya da serbest çizimin metni yayımlanmış makaleye benziyorsa, daha
-kapalı kademedeki bir nottan (onay bekleyen not dahil) ya da bu bilgisayardaki makale metninden alıntı taşıyorsa.
+komutu).
+
+**Alıntı taşıyan bölüm ve çizim yalnız öğretmenin bilgisayarında kalır.** Makaleye yasal erişimi olan öğretmen,
+makalenin metnini kendi bilgisayarındaki dersinde serbestçe kullanabilir; öğrenciye giden pakette ise telifli hiçbir
+şey olmaz, yalnız "hazırlık" olur (künye, DOI, sayfa bağlantısı, şekil kesme tarifi). Bu yüzden bir bölümün ya da
+serbest çizimin metni yayımlanmış makaleye benziyorsa, bu bilgisayardaki makale metninden ya da daha kapalı kademedeki
+bir nottan (onay bekleyen not dahil) alıntı taşıyorsa:
+
+- bölüm ya da çizim **onaylanabilir** ve bu bilgisayara kurulan derste durur (canlı tahtada ve oynatıcıda kullanılır);
+- **hiçbir pakete girmez** (açık, fakülte); öğrencinin kurduğu derste ve onun arşivinde bulunmaz;
+- önizlemede "Yalnız bu bilgisayarda: Bu bölümde makaleden alıntı var; yalnız sizin bilgisayarınızda kullanılır,
+  paketlere girmez." bildirimi ve nedeni görünür; 9. adımda ve Paketle sonucunda pakete girmeyenler listelenir.
+
+Pakete girmesi için metni kendi sözlerinizle yazın (ya da alıntı bir nottansa bölümün kademesini notunkiyle aynı yapın).
 
 Alıntı denetimi (kopya denetimi) şöyle çalışır:
 
@@ -82,8 +94,8 @@ Alıntı denetimi (kopya denetimi) şöyle çalışır:
 - **Parçalı alıntı:** bir adımda, en az 5 sözcüklük aynı parçaların toplamı 20 sözcüğe ulaşıyorsa (sırası
   karıştırılmış ya da araya başka yazı girmiş alıntı). Sayılar ve iki harfli kısaltmalar toplamda sayılmaz.
 - Makalenin künyesi (kısa adı, başlığı, atfı) alıntı sayılmaz; pakette zaten vardır.
-- Kaynak etiketi kısa bir künyedir (ör. "Su ve ark. 2010, s. 8"): **en çok 120 karakter**. Daha uzun etiketli bölüm
-  kaydedilemez ve onaylanamaz.
+- Kaynak etiketi kısa bir künyedir (ör. "Su ve ark. 2010, s. 8"): **en çok 120 karakter**. Kısa künye her pakete
+  girer. Daha uzun etiketli bölüm de yalnız bu bilgisayarda kalır.
 - **Sınırı:** program yalnız aynen (ya da parçalara bölünmüş) kopyayı yakalar. Başka sözcüklerle yeniden yazılmış ya
   da çevrilmiş bir alıntıyı yakalamaz; önizlemede metni okumak öğretmenin işidir.
 
