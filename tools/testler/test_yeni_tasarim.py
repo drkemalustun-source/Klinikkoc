@@ -1,9 +1,11 @@
 """3.5.0 testleri: tek tuşla güncelleme, öğrenci/öğretmen sürümü, ana ekran seçimi, program önerileri,
 sihirbazın yeni listeleri. İnternete çıkmaz.  Çalıştırma:  python -m unittest discover -s tools/testler -v
 """
-import io
 import os
 import sys
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))  # tek dosya çalıştırılırken de yalitim bulunsun
+import yalitim  # noqa: E402,F401  (ilk içe aktarma: test yalıtımı)
+import io
 import tempfile
 import unittest
 os.environ.setdefault("KLINIK_KOC_ANLAM_KURMA", "1")  # testler anlam aramasını arka planda kurmaya kalkmasın
@@ -106,6 +108,18 @@ class Guncelleme(Gecici):
         self.assertFalse(os.path.exists(os.path.join(kok, "sihirbaz.html")))
         self.assertFalse(os.path.exists(os.path.join(kok, "js", "sihirbaz.js")))
         self.assertEqual(self.oku(kok, "SURUM-TURU").strip(), "ogrenci")
+
+    def test_ogrencide_kalan_ogretmen_dosyasi_sonraki_guncellemede_silinir(self):
+        # İnceleme k1: 4.1.2 öğrenci kurulumunu 4.1.3'e ESKİ güncelleyici taşır; onun listesinde olmayan yeni öğretmen
+        # dosyası (tools/anlatim_kaydi.py) öğrenci kurulumuna da yazılır. Sonraki güncelleme (bu güncelleyici) siler.
+        kok = self.kur(ogrenci=True)
+        kalan = os.path.join(kok, "tools", "anlatim_kaydi.py")
+        with open(kalan, "w", encoding="utf-8") as f:
+            f.write("# eski güncelleyicinin bıraktığı öğretmen dosyası")
+        self.assertIn("tools/anlatim_kaydi.py", surum.OGRETMEN_DOSYALARI)
+        surum.uygula(surum_zipi("3.5.0", ek={"tools/anlatim_kaydi.py": "# yeni"}), kok=kok)
+        self.assertFalse(os.path.exists(kalan))
+        self.assertEqual(self.oku(kok, "tools/sunucu.py"), "# sunucu 3.5.0")
 
     def test_bozuk_zip_reddedilir(self):
         kok = self.kur()

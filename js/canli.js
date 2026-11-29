@@ -861,6 +861,7 @@
   // Tablodaki "?" hücresine verilen cevap Claude'a öğrencinin sözü olarak gider.
   function tabloYanitiBagla(b) {
     b.onYanit = (metin) => sozGonder(metin, { motor: 'yazi' }); // şablonda işaretleme / etiket sürükleme
+    b.onPlan = (c) => planKur(c); // plan komutu: bölüm sayacı (tahta yenilense de plan kalır)
     b.onTabloYanit = (y) => {
       const yer = [y.tablo, y.satir, y.sutun].filter(Boolean).join(' · ');
       if (y.yaz) {
@@ -946,11 +947,62 @@
   }
 
   // ---------- Komutlar ----------
+  // ---------- Bölüm planı (4.1.3): "2 / 6 · başlık" ----------
+  // Eğitmen planı bir kez plan komutuyla gönderir; sonraki tahta çağrıları bolum ile hangi bölümün anlatıldığını söyler.
+  // Sayaç, o anlatım OYNAMAYA BAŞLAYINCA ilerler (bekle:false ile sıraya giren bölüm sırası gelince sayılır).
+  // Plan yokken hiçbir şey gösterilmez; Ders akışı paneli bugünkü gibi tahtaya gelen başlıkları izler.
+  // Mantık js/bolum-plani.js'te; plan bu sayfada durur (tahta nesnesi ders yüklenince yenilenir, plan kalır).
+  const BP = AT.bolumPlani;
+  let plan = null, planDers = null, bolumBekleyen = null;
+  function planGoster() {
+    const kutu = $('#bolumSayac');
+    const yazi = BP.sayac(plan);
+    kutu.hidden = !yazi;
+    if (yazi) {
+      const ayrac = yazi.indexOf(' · ');
+      $('#bolumSayacNo').textContent = ayrac < 0 ? yazi : yazi.slice(0, ayrac);
+      $('#bolumSayacAd').textContent = ayrac < 0 ? '' : '· ' + yazi.slice(ayrac + 3);
+      $('#bolumSayacCubuk').replaceChildren(...BP.liste(plan).map((b) => el('i', b.durum)));
+      $('#bolumSayacCubuk').classList.toggle('cok', plan.bolumler.length > 12);
+      kutu.title = plan.aktif >= 0 ? 'Bölüm ' + yazi.replace(' · ', ': ') : 'Bu derste ' + yazi + ' var';
+      kutu.setAttribute('aria-label', kutu.title);
+    }
+    hazirlaniyorAltGoster();
+    if (ayar.akis) akisGoster();
+  }
+  function planKur(c) {
+    plan = BP.kur(c, plan);
+    planDers = plan ? dersId : null;
+    // Planla aynı çağrıda bolum de geldiyse (plan o an yoktu) şimdi uygulanır.
+    if (plan && bolumBekleyen && BP.sec(plan, bolumBekleyen.bolum)) bolumBekleyen = null;
+    planGoster();
+  }
+  function bolumSec(bolum) {
+    if (!plan || !BP.sec(plan, bolum)) return false;
+    planGoster();
+    return true;
+  }
+
   async function adimlar(k) {
+    const sonuc = await adimlariOynat(k);
+    if (bolumBekleyen === k) {
+      // bolum verildi ama plan yok ya da bölüm planda değil: sayaç değişmedi, Claude'a söylenir
+      bolumBekleyen = null;
+      sonuc.uyarilar = (sonuc.uyarilar || []).concat(plan ? 'Bölüm planda yok: ' + k.bolum
+        : 'Bölüm planı yok, bolum yok sayıldı: önce plan komutunu gönder');
+    }
+    return sonuc;
+  }
+
+  async function adimlariOynat(k) {
     const uyarilar = [];
     if (k.ders) {
       try { await dersYukle(k.ders); } catch (e) { uyarilar.push('Ders yüklenemedi: ' + k.ders); }
+      // Plan bir derse aittir: başka derse geçilince kalkar (plan ders seçilmeden geldiyse ilk derse bağlanır).
+      if (plan && planDers && dersId !== planDers) { plan = null; planDers = null; planGoster(); }
+      else if (plan && !planDers) planDers = dersId;
     }
+    if (k.bolum != null && !bolumSec(k.bolum)) bolumBekleyen = k;
     const liste = Array.isArray(k.adimlar) ? k.adimlar : [];
     for (let i = 0; i < liste.length; i++) {
       await durak.bekle(); // duraklatıldıysa sıradaki adım bekler (iptal edilmez)
@@ -1090,8 +1142,11 @@
 
   async function isle() {
     if (calisan) return;
+    let sonTur = null;
     while (sira.length) {
+      hazirlaniyorGizle();
       calisan = sira.shift();
+      sonTur = calisan.tur;
       durumEl.textContent = calisan.tur === 'soru' ? 'Cevabınız bekleniyor' : 'Claude anlatıyor';
       let sonuc;
       try { sonuc = await uygula(calisan); } catch (e) { sonuc = { durum: 'hata', hata: e.message }; }
@@ -1105,8 +1160,10 @@
       const no = calisan.no;
       calisan = null;
       api('bitti', { no, sonuc, durum: durum() }).catch(() => {});
+      if (sonuc && sonuc.durum && sonuc.durum !== 'bitti') sonTur = null; // iptal, hata, söz: işaret gösterilmez
     }
     durumEl.textContent = hazirYazisi();
+    if (sonTur) hazirlaniyorKur(sonTur);
   }
 
   // ---------- Araya cevap ----------
@@ -1263,6 +1320,7 @@
   const isikEl = $('#claudeIsik');
   function dinlemeIsareti(var_) {
     claudeDinliyor = !!var_;
+    if (claudeDinliyor) hazirlaniyorGizle();
     isikEl.classList.toggle('acik', claudeDinliyor);
     isikEl.querySelector('span').textContent = claudeDinliyor ? 'Claude dinliyor' : 'Claude dinlemiyor';
     isikEl.title = claudeDinliyor ? 'Konuşursanız Claude hemen duyar.'
@@ -1342,6 +1400,41 @@
     toast('Kopyalandı. Claude sohbetine yapıştırıp gönderin (' + (mac ? 'Cmd+V' : 'Ctrl+V') + ').', 7000);
   });
 
+  // "Sıradaki bölüm hazırlanıyor" işareti (Kemal, 28 Kasım 2026). Canlı derste bir bölümün anlatımı bitince Claude
+  // sonrakini yazarken tahta susar; öğrenci program dondu sanmasın. Yalnız bir anlatım (adimlar) bitip sıra boşaldığında,
+  // HAZIRLANIYOR_SN sonra görünür; yeni komut gelince, soru açılınca, molada, duraklatılmışken ve Claude öğrenciyi
+  // dinlerken (sıra öğrencide) görünmez. Ders bittiyse sonsuza dek kalmasın diye HAZIRLANIYOR_EN_COK sonra kendiliğinden kalkar.
+  const HAZIRLANIYOR_SN = 3, HAZIRLANIYOR_EN_COK = 90;
+  const hazirlaniyorEl = $('#hazirlaniyor');
+  let hazirlaniyorT = null, hazirlaniyorBitis = null;
+  function hazirlaniyorGizle() {
+    clearTimeout(hazirlaniyorT); clearTimeout(hazirlaniyorBitis);
+    hazirlaniyorT = hazirlaniyorBitis = null;
+    if (hazirlaniyorEl) hazirlaniyorEl.hidden = true;
+  }
+  function hazirlaniyorUygun() {
+    return !calisan && !sira.length && !araCalisan && !araSira.length && qEl.hidden && !durak.aktif &&
+      !claudeDinliyor && !(AT.molada && AT.molada()) && !askidaki();
+  }
+  // Plan varsa işaretin alt satırı sıradaki bölümü söyler ("3 / 6 · başlık"); plan yoksa ya da son bölümdeyse boştur.
+  function hazirlaniyorAltGoster() {
+    const alt = $('#hazirlaniyorAlt');
+    if (!alt) return;
+    const yazi = BP.siradaki(plan);
+    alt.textContent = yazi;
+    alt.hidden = !yazi;
+  }
+  function hazirlaniyorKur(sonTur) {
+    hazirlaniyorGizle();
+    if (!hazirlaniyorEl || sonTur !== 'adimlar') return;
+    hazirlaniyorT = setTimeout(() => {
+      if (!hazirlaniyorUygun()) return;
+      hazirlaniyorAltGoster();
+      hazirlaniyorEl.hidden = false;
+      hazirlaniyorBitis = setTimeout(hazirlaniyorGizle, HAZIRLANIYOR_EN_COK * 1000);
+    }, HAZIRLANIYOR_SN * 1000);
+  }
+
   function hazirYazisi() {
     return claudeDinliyor ? 'Claude dinliyor · mikrofona dokunup konuşabilirsiniz' : 'Hazır · Claude\'dan komut bekleniyor';
   }
@@ -1395,6 +1488,7 @@
         if (Array.isArray(j.bekleyen_konusma)) bekleyenGoster(j.bekleyen_konusma);
         for (const k of komutlar || []) {
           son = Math.max(son, k.no);
+          if (k.tur !== 'goruntu') hazirlaniyorGizle(); // yeni komut geldi: "hazırlanıyor" işareti kalkar
           if (k.tur === 'dur') durdur(k);
           else if (k.tur === 'goruntu') goruntuVer(k); // Claude tahtaya bakmak istiyor: sırayı beklemez
           else if (k.tur === 'sinav') {
@@ -1407,7 +1501,7 @@
             // anlatımı bırakmak istiyor; duraklayan cevap (açık soru dahil) kapanır, devam/bırak hemen uygulanır.
             if (araCalisan && (durak.soz || durak.aktif)) araCevabiBirak();
             if (araCalisan || araSira.length) { araSira.push(k); araIsle(); } else anlatimaDon(k);
-          } else if (calisan && calisan.tur === 'adimlar' && (durak.soz || durak.aktif || calisan.askida)) {
+          } else if (!k.bekletilmis && calisan && calisan.tur === 'adimlar' && (durak.soz || durak.aktif || calisan.askida)) {
             // Elle duraklatılmışken (⏸) gelen yeni cevap da beklemez: duraklayan anlatım askıya alınır,
             // cevap hemen tahtaya gelir; ▶ ile anlatım kaldığı yerden sürer.
             // Söz alınıp duraklayan bir cevap varsa o bırakılır; yeni cevap onun yerine geçer.
@@ -1415,6 +1509,8 @@
             araSira.push(k);
             araIsle();
           } else {
+            // Bekletilmiş komut (k.bekletilmis: öğrencinin sözü cevaplanana kadar sunucuda bekledi) araya girmiş
+            // cevap değildir: her zaman sıranın sonuna girer, süren anlatımın ardından oynar.
             // Duraklatma bir anlatıma bağlı değilse (ör. video) yeni komut onu beklemesin.
             if (durak.aktif && !(calisan && calisan.tur === 'adimlar')) durak.sifirla();
             sira.push(k);
@@ -1564,15 +1660,32 @@
   let akisDers = null;
   function akisGoster() {
     const liste = $('#akisListe');
-    liste.replaceChildren(...akis.map((t, i) => { const li = el('li', i === akis.length - 1 ? 'simdi' : '', t); return li; }));
-    $('#akisBos').hidden = akis.length > 0;
+    // Plan varsa bölümlerin hepsi baştan listelenir (geçen ✓, şimdiki kalın, sıradakiler soluk); yoksa bugünkü gibi
+    // tahtaya gelen başlıklar sırayla eklenir.
+    const bolumler = BP.liste(plan);
+    liste.classList.toggle('planli', bolumler.length > 0);
+    if (bolumler.length) {
+      liste.replaceChildren(...bolumler.map((b) => {
+        const li = el('li', b.durum, b.baslik);
+        if (b.durum === 'simdi') li.setAttribute('aria-current', 'step');
+        return li;
+      }));
+    } else liste.replaceChildren(...akis.map((t, i) => { const li = el('li', i === akis.length - 1 ? 'simdi' : '', t); return li; }));
+    $('#akisBos').hidden = bolumler.length > 0 || akis.length > 0;
     const y = kaldigiYer();
     const adim = $('#akisAdim');
+    adim.replaceChildren();
+    if (bolumler.length) {
+      adim.appendChild(el('div', 'bolum-satir', plan.aktif >= 0 ? 'Bölüm ' + (plan.aktif + 1) + ' / ' + bolumler.length : bolumler.length + ' bölüm'));
+      const c = el('div', 'bolum-cubuk' + (bolumler.length > 12 ? ' cok' : ''));
+      c.replaceChildren(...bolumler.map((b) => el('i', b.durum)));
+      adim.appendChild(c);
+    }
     if (y && y.toplam) {
-      adim.replaceChildren(document.createTextNode('Anlatım: adım ' + y.adim + ' / ' + y.toplam + (y.askida ? ' (beklemede)' : '')));
+      adim.appendChild(document.createTextNode('Anlatım: adım ' + y.adim + ' / ' + y.toplam + (y.askida ? ' (beklemede)' : '')));
       const c = el('div', 'cubuk'); const i = el('i'); i.style.width = Math.round(100 * y.adim / y.toplam) + '%'; c.appendChild(i);
       adim.appendChild(c);
-    } else adim.replaceChildren();
+    }
   }
   new MutationObserver(() => {
     const h = boardEl.querySelector('.board-title h2');
@@ -1618,6 +1731,7 @@
   const molaEl = $('#mola');
   let molaBas = 0, molaT = null, molaDuraklatti = false;
   function molaVer() {
+    hazirlaniyorGizle();
     ayarMenu.hidden = true; ayarBtn.setAttribute('aria-expanded', 'false');
     if (!molaEl.hidden) return;
     molaDuraklatti = false;

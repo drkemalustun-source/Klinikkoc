@@ -46,9 +46,82 @@
     if (RENK_KALIBI.test(r.trim())) return { deger: r.trim() };
     return null;
   }
+  // Şablonu adından bulur: { tur: 'kavram' | 'anatomik', s }. Kavramsal şablonlar js/kavram.js'te, anatomik
+  // şablonlar js/anatomi*.js'te kayıtlıdır; hangisi olduğuna kayıt karar verir. Bilinmeyen ad: null.
+  function sablonBul(ad) {
+    if (typeof ad !== 'string' || !ad) return null;
+    const own = (o) => o && Object.prototype.hasOwnProperty.call(o, ad);
+    if (AT.kavram && own(AT.kavram.SABLONLAR)) return { tur: 'kavram', s: AT.kavram.SABLONLAR[ad] };
+    if (AT.anatomi && own(AT.anatomi.SABLONLAR)) return { tur: 'anatomik', s: AT.anatomi.SABLONLAR[ad] };
+    return null;
+  }
+  // Kullanıcı az hareket istiyor mu (işletim sistemi ayarı)?
+  function azHareket() {
+    try { return !!(window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches); } catch (e) { return false; }
+  }
   function oran(x, varsayilan) {
     const n = Number(x);
     return Number.isFinite(n) ? Math.min(Math.max(n, 0), 1) : varsayilan;
+  }
+
+  // "kutu" şekli: yazıyı en çok enCok genişliğinde satırlara böler. olc(metin) yazının genişliğini verir (tarayıcıda
+  // gerçek ölçüm). Sözcükler bölünmez; tek başına sığmayan uzun sözcük harf harf bölünür. Satır sonu (\n) korunur.
+  function satirlaraBol(metin, enCok, olc) {
+    const satirlar = [];
+    const sigar = (s) => olc(s) <= enCok;
+    for (const paragraf of String(metin == null ? '' : metin).split('\n')) {
+      let satir = '';
+      for (let kelime of paragraf.split(/\s+/).filter(Boolean)) {
+        const aday = satir ? satir + ' ' + kelime : kelime;
+        if (sigar(aday)) { satir = aday; continue; }
+        if (satir) { satirlar.push(satir); satir = ''; }
+        while (!sigar(kelime)) {
+          const harfler = Array.from(kelime);
+          if (harfler.length <= 1) break; // tek harf de sığmıyorsa olduğu gibi kalır (döngü biter)
+          let n = 1;
+          while (n < harfler.length - 1 && sigar(harfler.slice(0, n + 1).join(''))) n++;
+          satirlar.push(harfler.slice(0, n).join(''));
+          kelime = harfler.slice(n).join('');
+        }
+        satir = kelime;
+      }
+      satirlar.push(satir);
+    }
+    return satirlar;
+  }
+  // Kutunun ölçüleri (yazı satırlara bölündükten sonra): yükseklik en az h, yazı sığmıyorsa büyür; yazı dikeyde ortalanır.
+  function kutuOlculeri(sh, olc) {
+    const say = (v, vars) => (Number.isFinite(Number(v)) && v != null && v !== '' ? Number(v) : vars);
+    const size = Math.max(say(sh.size, 4), 0.1) || 4;
+    const pad = Math.max(say(sh.pad, size * 0.7), 0);
+    const x = say(sh.x, 0), y = say(sh.y, 0), w = Math.max(say(sh.w, 0), 0);
+    const aralik = size * 1.25;
+    const satirlar = satirlaraBol(sh.text, Math.max(w - 2 * pad, 0), (m) => olc(m, size));
+    const icH = satirlar.length * aralik;
+    const h = Math.max(say(sh.h, 0), icH + 2 * pad);
+    const sol = sh.align === 'left';
+    return { x, y, w, h, size, pad, aralik, satirlar, sol, r: Math.max(say(sh.r, 1.5), 0),
+      yaziX: sol ? x + pad : x + w / 2, ilkY: y + (h - icH) / 2 + size * 0.88 };
+  }
+
+  // Artımlı çizim (draw.ekle): tahtadaki şekil listesi ile yeni komutu birleştirir. sil'deki kimlikler çıkar; aynı
+  // kimlikli şekil yerinde güncellenir (sırası değişmez), birebir aynıysa dokunulmaz; ötekiler sona eklenir.
+  // Döndürür: { shapes: yeni liste, degisen: [{ sh, eski | null }], silinen: [şekil] }.
+  function sekilBirlestir(liste, c) {
+    const kimlik = (sh) => (sh && sh.id != null ? String(sh.id) : null);
+    const sil = new Set((Array.isArray(c.sil) ? c.sil : c.sil != null ? [c.sil] : []).map(String));
+    const shapes = [], silinen = [], degisen = [];
+    for (const sh of liste || []) {
+      if (kimlik(sh) != null && sil.has(kimlik(sh))) silinen.push(sh); else shapes.push(sh);
+    }
+    for (const sh of Array.isArray(c.shapes) ? c.shapes : []) {
+      if (!sh || typeof sh !== 'object') continue;
+      const id = kimlik(sh);
+      const i = id == null ? -1 : shapes.findIndex((x) => kimlik(x) === id);
+      if (i < 0) { shapes.push(sh); degisen.push({ sh, eski: null }); }
+      else if (JSON.stringify(shapes[i]) !== JSON.stringify(sh)) { degisen.push({ sh, eski: shapes[i] }); shapes[i] = sh; }
+    }
+    return { shapes, degisen, silinen };
   }
 
   // Kaynak sayfası penceresi (tahtanın üstünde; dokununca ya da Esc ile kapanır).
@@ -309,6 +382,13 @@
     }
 
     cmd_clear() { this.clear(); }
+
+    // Bölüm planı (4.1.3): tahtaya bir şey çizmez. Canlı tahta (js/canli.js) onPlan ile dinler ve bölüm sayacını
+    // kurar; oynatıcıda dinleyen yoktur, komut yok sayılır.
+    cmd_plan(c) {
+      if (typeof this.onPlan === 'function') this.onPlan({ bolumler: c.bolumler, aktif: c.aktif });
+      return null;
+    }
 
     cmd_title(c) {
       this.header.replaceChildren();
@@ -670,7 +750,11 @@
     // Basit vektör çizimi; şekiller sırayla "elle çiziliyormuş" gibi belirir.
     // Anatomik şablonda gecis (sn) verilirse ve tahtada aynı şablon varsa, çizim eski durumdan yenisine
     // akarak geçer (ör. sağlıklı → gingivitis): dişeti şişer, cep derinleşir, kemik geriler.
+    // ekle:true (4.1.3): tahtadaki çizim yerinde kalır; yalnız gönderilen şekiller eklenir ya da güncellenir,
+    // sil:[id] ile verilenler solar (bkz. _cizimeEkle). ekle verilmezse çizim bugünkü gibi baştan kurulur.
     cmd_draw(c, instant) {
+      const tahtadaki = this.visual.querySelector('.board-draw');
+      if (c.ekle && !c.template && tahtadaki && tahtadaki._liste) return this._cizimeEkle(tahtadaki, c, instant);
       // Etiket sürüklemede şablonun kendi etiketleri çizilmez; öğrenci yerleştirir.
       if (c.etiket_surukle) c = Object.assign({}, c, { labels: [] });
       const wrap = el('div', 'board-draw');
@@ -682,7 +766,11 @@
       defs.appendChild(marker);
       s.appendChild(defs);
       wrap.appendChild(s);
-      if (c.template && AT.anatomi) {
+      // Şablon tek bir aramayla bulunur: anatomik (sabit durumlar, js/anatomi*.js) ya da kavramsal (veriyle beslenen,
+      // js/kavram.js). Bilinmeyen ad bugünkü gibi anatomik yoldan geçer: hiçbir şey çizilmez, konsola uyarı düşer.
+      const sablon = sablonBul(c.template);
+      if (sablon && sablon.tur === 'kavram') this._kavramCiz(wrap, s, c, instant);
+      else if (c.template && AT.anatomi) {
         const key = [c.template, c.variant || '', c.probe ? 1 : 0].join('|');
         const prev = this.visual.querySelector('.board-draw');
         const sure = Math.min(Math.max(Number(c.gecis) || 0, 0), 10);
@@ -713,6 +801,7 @@
         (oncekiCizim.dataset.viewBox || '') === (c.viewBox || '0 0 160 90') ? oncekiCizim._sekiller : null;
       wrap.dataset.viewBox = c.viewBox || '0 0 160 90';
       wrap._sekiller = new Map();
+      wrap._liste = (c.shapes || []).filter((sh) => sh && typeof sh === 'object');
       this._setVisual(wrap);
 
       let delay = 0;
@@ -731,11 +820,7 @@
         const node = this._shape(sh);
         if (!node) continue;
         s.appendChild(node);
-        if (!instant) {
-          node.style.animationDelay = (eskiSekiller ? gecisSure * 0.5 : 0) + delay + 's';
-          node.classList.add(sh.kind === 'text' ? 'fade-in' : 'stroke-in');
-          delay += sh.kind === 'text' ? 0.2 : 0.5;
-        }
+        if (!instant) delay += this._belir(node, sh, (eskiSekiller ? gecisSure * 0.5 : 0) + delay);
       }
       if (eskiSekiller) {
         // Yeni çizimde olmayan eski şekiller yavaşça solar.
@@ -752,11 +837,89 @@
         this._anim = this._anim ? Promise.all([this._anim, a]) : a;
       }
       // E aşaması: şablonda dokunarak işaretleme ve etiket sürükleme (js/board-etkilesim.js).
-      if (c.template && (c.isaretle || c.etiket_surukle) && this._etkilesim) {
+      if (c.template && !(sablon && sablon.tur === 'kavram') && (c.isaretle || c.etiket_surukle) && this._etkilesim) {
         const bekle = this._anim || Promise.resolve();
         bekle.then(() => { if (wrap.isConnected) this._etkilesim(wrap, s, c); });
       }
       return wrap;
+    }
+
+    // Kavramsal şablon (4.1.3): şablon veriden serbest şekiller üretir (AT.kavram.kur), tahta onları kendi çizicisiyle
+    // çizer. Satırlar sırayla belirir (çerçeve, çalışmalar, en son özet elması ve alt yazı); toplam süre satır sayısı
+    // artsa da birkaç saniyeyi geçmez. Aynı veriyle yeniden gönderilen şablon yeniden canlanmaz; tahtada aynı şablonun
+    // başka verisi varsa yeni çizim bütün olarak solarak gelir. Az hareket isteyen kullanıcıda hepsi birden görünür.
+    // Üretilen şekiller wrap._liste'ye girmez: sonraki ekle:true komutu şablonun üstüne şekil ekler, şablona dokunmaz.
+    _kavramCiz(wrap, s, c, instant) {
+      const kur = AT.kavram.kur(c.template, c.veri);
+      const key = 'kavram|' + c.template + '|' + JSON.stringify(c.veri == null ? null : c.veri);
+      const prev = this.visual.querySelector('.board-draw');
+      const ayni = !!prev && prev.dataset.tpl === key;
+      const baskaVeri = !!prev && !ayni && prev.dataset.sablon === c.template && prev.classList.contains('kavramsal');
+      wrap.dataset.tpl = key;
+      wrap.dataset.sablon = c.template;
+      wrap.classList.add('kavramsal');
+      s.setAttribute('viewBox', kur.viewBox);
+      for (const u of kur.uyarilar || []) console.warn(c.template + ':', u.ileti);
+      const g = svg('g', { class: 'kv-sablon' });
+      s.appendChild(g);
+      const hemen = instant || ayni || azHareket();
+      if (!hemen && baskaVeri) g.classList.add('fade-in');
+      const sirali = !hemen && !baskaVeri;
+      const satirSayisi = kur.gruplar.length;
+      const aralik = Math.min(0.45, 4.5 / Math.max(satirSayisi, 1));
+      kur.gruplar.forEach((grup, i) => {
+        for (const sh of grup.shapes) {
+          const node = this._shape(sh);
+          if (!node) continue;
+          g.appendChild(node);
+          if (sirali) this._belir(node, sh, i * aralik + (sh.kind === 'text' ? 0 : 0.1));
+        }
+      });
+    }
+
+    // Artımlı çizim: tahtadaki çizimin svg'sine dokunmadan yalnız değişeni işler. Şablon, başlık, viewBox ve süren
+    // öğrenci etkileşimi (işaretleme, etiket sürükleme) olduğu gibi kalır; yalnız yeni ya da değişen şekil canlanır.
+    // Aynı kimlikli şekil gecis:<sn> ile gönderilirse yeni hâline akar, gecis yoksa yerinde yenisiyle değişir.
+    _cizimeEkle(wrap, c, instant) {
+      const s = wrap.querySelector('svg.draw-svg');
+      if (!s) return null;
+      const dugum = (id) => {
+        const hepsi = s.querySelectorAll('[data-sid="' + CSS.escape(String(id)) + '"]');
+        return hepsi.length ? hepsi[hepsi.length - 1] : null;
+      };
+      const b = sekilBirlestir(wrap._liste, c);
+      if (c.title != null) {
+        let h = wrap.querySelector('h3');
+        if (!h) { h = el('h3'); wrap.prepend(h); }
+        h.replaceChildren();
+        rich(h, c.title);
+      }
+      const gecisSure = Math.min(Math.max(Number(c.gecis) || 0, 0), 10);
+      const akis = [];
+      for (const sh of b.silinen) {
+        const node = dugum(sh.id);
+        if (!node) continue;
+        if (instant) node.remove(); else akis.push({ node, eski: sh, yeni: null });
+      }
+      let delay = 0;
+      for (const d of b.degisen) {
+        const eskiNode = d.eski ? dugum(d.sh.id) : null;
+        if (eskiNode && !instant && gecisSure > 0 && d.eski.kind === d.sh.kind) {
+          akis.push({ node: eskiNode, eski: d.eski, yeni: d.sh });
+          continue;
+        }
+        const node = this._shape(d.sh);
+        if (!node) { if (eskiNode) eskiNode.remove(); continue; }
+        if (eskiNode) eskiNode.replaceWith(node); else s.appendChild(node);
+        if (!instant) delay += this._belir(node, d.sh, delay);
+      }
+      wrap._liste = b.shapes;
+      wrap._sekiller = new Map(b.shapes.filter((sh) => sh.id != null).map((sh) => [String(sh.id), sh]));
+      if (akis.length) {
+        const a = this._sekilAkisi(akis, gecisSure || 0.4);
+        this._anim = this._anim ? Promise.all([this._anim, a]) : a;
+      }
+      return null; // çizimin tamamı yeniden "giriş" canlandırması almasın
     }
 
     // Serbest şekil geçişi: aynı türdeki şeklin sayısal öznitelikleri (konum, boyut, eğrinin noktaları) `sure`
@@ -783,6 +946,11 @@
             a.yeniNode = this._shape(yeni);
             if (a.yeniNode) { a.yeniNode.style.opacity = '0'; node.after(a.yeniNode); }
           }
+        } else if (eski.kind === 'kutu') {
+          // Kutu bir gruptur (çerçeve + satırlar); satırlar yeniden bölündüğü için eski kutu solar, yenisi belirir.
+          a.tur = 'capraz';
+          a.yeniNode = this._shape(yeni);
+          if (a.yeniNode) { a.yeniNode.style.opacity = '0'; node.after(a.yeniNode); }
         } else {
           a.tur = 'sayi';
           a.alanlar = (ATTR[eski.kind] || []).filter((k) => Number.isFinite(Number(eski[k])) || Number.isFinite(Number(yeni[k])));
@@ -904,12 +1072,23 @@
 
     // Şekil rengi: color (çizgi ve yazı), fill (true | renk adı | doku adı | hex), opacity (dolgunun saydamlığı,
     // 0–1), stroke (çizgi rengi ya da "none"), width (çizgi kalınlığı).
+    // kutu bir gruptur: aynı kurallar çerçevesine (rect gibi) ve yazısına (text gibi) ayrı ayrı uygulanır.
     _shape(sh) {
       const node = this._shapeNode(sh);
       if (!node) return null;
+      if (sh.id != null) node.setAttribute('data-sid', String(sh.id)); // artımlı çizim şekli kimliğiyle bulur
+      if (node._kutu) {
+        this._boya(node._kutu.cerceve, sh, false);
+        this._boya(node._kutu.yazi, sh, true);
+        return node;
+      }
+      return this._boya(node, sh, sh.kind === 'text');
+    }
+
+    _boya(node, sh, yazi) {
       const renk = renkCoz(sh.color);
       const ozel = renk && renk.deger;
-      if (sh.kind === 'text') {
+      if (yazi) {
         if (ozel) node.style.fill = renk.deger;
         return node;
       }
@@ -935,27 +1114,88 @@
       return node;
     }
 
+    // Yeni şeklin belirme canlandırması: çizgiler çizilir, yazı solarak gelir; kutuda önce çerçeve, sonra yazı.
+    // Bir sonraki şeklin ne kadar sonra başlayacağını (sn) döndürür.
+    _belir(node, sh, gecikme) {
+      if (node._kutu) {
+        node._kutu.cerceve.style.animationDelay = gecikme + 's';
+        node._kutu.cerceve.classList.add('stroke-in');
+        node._kutu.yazi.style.animationDelay = (gecikme + 0.3) + 's';
+        node._kutu.yazi.classList.add('fade-in');
+        return 0.5;
+      }
+      node.style.animationDelay = gecikme + 's';
+      node.classList.add(sh.kind === 'text' ? 'fade-in' : 'stroke-in');
+      return sh.kind === 'text' ? 0.2 : 0.5;
+    }
+
+    // Yazı genişliğini tahtanın kendi yazı tipiyle ölçer: tahtaya görünmez bir svg eklenir, iş bitince kaldırılır.
+    // Ölçüm büyük puntoda yapılıp oranlanır (küçük puntoda yuvarlama hatası olmasın). Ölçülemezse (tahta gizli,
+    // tarayıcı dışı ortam) harf sayısından kestirilir.
+    _yaziOlcer(sinif) {
+      const OLCEK = 100;
+      let s = null, t = null;
+      try {
+        const kok = this.root && this.root.isConnected ? this.root : null;
+        if (kok) {
+          s = svg('svg', { width: 0, height: 0, 'aria-hidden': 'true', style: 'position:absolute;left:-9999px;top:0;visibility:hidden' });
+          t = svg('text', { class: 'shape-text ' + sinif, 'font-size': OLCEK });
+          s.appendChild(t);
+          kok.appendChild(s);
+        }
+      } catch (e) { s = null; }
+      const kestir = (m, size) => Array.from(m).length * size * 0.56;
+      const olc = (m, size) => {
+        if (!m) return 0;
+        if (!s) return kestir(m, size);
+        let w = 0;
+        try { t.textContent = m; w = t.getComputedTextLength(); } catch (e) { w = 0; }
+        return w > 0 ? w * size / OLCEK : kestir(m, size);
+      };
+      return { olc, bitir: () => { if (s) s.remove(); } };
+    }
+
     _shapeNode(sh) {
       const r = renkCoz(sh.color);
       const sinif = r && r.sinif ? r.sinif : 'chalk';
       const cls = 'shape ' + sinif + (sh.dashed ? ' dashed' : '') + (sh.fill ? ' filled' : '');
+      // pathLength:1 çizim animasyonu içindir; kesikli şekilde deseni çizginin tamamından uzun yapıp düz gösteriyordu
+      // (Kanıta dayalı diş hekimliği raporu, 28 Kasım 2026). Kesikli şekil zaten çizilmeden, solarak belirir.
+      const pl = sh.dashed ? null : 1;
       switch (sh.kind) {
         case 'line':
         case 'arrow':
           return svg('line', {
-            x1: sh.x1, y1: sh.y1, x2: sh.x2, y2: sh.y2, class: cls, pathLength: 1,
+            x1: sh.x1, y1: sh.y1, x2: sh.x2, y2: sh.y2, class: cls, pathLength: pl,
             'marker-end': sh.kind === 'arrow' ? 'url(#ok-ucu)' : null
           });
         case 'rect':
-          return svg('rect', { x: sh.x, y: sh.y, width: sh.w, height: sh.h, rx: sh.r || 0, class: cls, pathLength: 1 });
+          return svg('rect', { x: sh.x, y: sh.y, width: sh.w, height: sh.h, rx: sh.r || 0, class: cls, pathLength: pl });
         case 'ellipse':
-          return svg('ellipse', { cx: sh.cx, cy: sh.cy, rx: sh.rx, ry: sh.ry || sh.rx, class: cls, pathLength: 1 });
+          return svg('ellipse', { cx: sh.cx, cy: sh.cy, rx: sh.rx, ry: sh.ry || sh.rx, class: cls, pathLength: pl });
         case 'path':
-          return svg('path', { d: sh.d, class: cls, pathLength: 1 });
+          return svg('path', { d: sh.d, class: cls, pathLength: pl });
         case 'text': {
           const t = svg('text', { x: sh.x, y: sh.y, class: 'shape-text ' + sinif, 'text-anchor': sh.anchor || 'middle', 'font-size': sh.size || 5 });
           t.textContent = sh.text;
           return t;
+        }
+        case 'kutu': {
+          // Yazılı kutu: yazı w genişliğine satır satır sığdırılır, yükseklik yazıya göre büyür (kutuOlculeri).
+          const olcer = this._yaziOlcer(sinif);
+          const k = kutuOlculeri(sh, olcer.olc);
+          olcer.bitir();
+          const g = svg('g', { class: 'kutu' });
+          const cerceve = svg('rect', { x: k.x, y: k.y, width: k.w, height: k.h, rx: k.r, class: cls, pathLength: pl });
+          const yazi = svg('text', { class: 'shape-text ' + sinif, 'text-anchor': k.sol ? 'start' : 'middle', 'font-size': k.size });
+          k.satirlar.forEach((satir, i) => {
+            const ts = svg('tspan', { x: +k.yaziX.toFixed(3), y: +(k.ilkY + i * k.aralik).toFixed(3) });
+            ts.textContent = satir;
+            yazi.appendChild(ts);
+          });
+          g.append(cerceve, yazi);
+          g._kutu = { cerceve, yazi, olcu: k };
+          return g;
         }
         default:
           console.warn('Bilinmeyen şekil:', sh.kind);
@@ -965,6 +1205,10 @@
   }
 
   Board.renkCoz = renkCoz; // testler ve belge için
+  Board.sablonBul = sablonBul;
+  Board.sekilBirlestir = sekilBirlestir;
+  Board.satirlaraBol = satirlaraBol;
+  Board.kutuOlculeri = kutuOlculeri;
   Board.DOKU_RENK = DOKU_RENK;
   Board.animDurdu = false; // canlı tahtada Duraklat tuşu canlandırmayı da bekletir
   AT.Board = Board;

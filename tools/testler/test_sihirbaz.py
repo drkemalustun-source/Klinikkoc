@@ -2,11 +2,13 @@
 
 İnternete çıkmaz: künye sorguları sahte bir ağ nesnesiyle yanıtlanır. Word belgesi test içinde üretilir.
 """
+import os
+import sys
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))  # tek dosya çalıştırılırken de yalitim bulunsun
+import yalitim  # noqa: E402,F401  (ilk içe aktarma: test yalıtımı)
 import copy
 import io
 import json
-import os
-import sys
 import tempfile
 import unittest
 os.environ.setdefault("KLINIK_KOC_ANLAM_KURMA", "1")  # testler anlam aramasını arka planda kurmaya kalkmasın
@@ -262,6 +264,23 @@ class SihirbazTest(unittest.TestCase):
         t = sh.oneri_kabul(d, "sorular", s["oneri_id"])
         self.assertEqual((t["sorular"][0]["hedef"], t["sorular"][0]["kademe"]), ("H2", "fakulte"))
 
+    def test_kabul_edilen_oneri_dogrulama_hatasinda_kaybolmaz(self):
+        # B1 (Fable incelemesi): öneri önce silinip sonra ekleniyordu; ekleme denetime takılınca öneri de gidiyordu.
+        sh.yeni("akut", "Akut")
+        sh.oneri_yaz("akut", {"sorular": [{"metin": "Hangisi?", "tur": "secmeli", "secenekler": ["Yalnız bir"], "dogru": 0},
+                                          {"metin": "Açıkla.", "tur": "acik"}]}, kim="claude")
+        oid = sh.taslak_oku("akut")["oneriler"]["sorular"][0]["oneri_id"]
+        with self.assertRaises(ValueError):
+            sh.oneri_kabul("akut", "sorular", oid)  # tek seçenek: "En az iki seçenek gerekir."
+        t = sh.taslak_oku("akut")
+        self.assertEqual([x["oneri_id"] for x in t["oneriler"]["sorular"]], [oid, "claude-s-2"], "öneri yerinde kalmalı")
+        self.assertEqual(t["sorular"], [])
+        # Öğretmen düzeltip yeniden kabul eder: soru eklenir, öneri ancak şimdi listeden çıkar.
+        t = sh.oneri_kabul("akut", "sorular", oid, {"secenekler": ["Bir", "İki"]})
+        self.assertEqual([s["secenekler"] for s in t["sorular"]], [["Bir", "İki"]])
+        self.assertEqual([x["oneri_id"] for x in t["oneriler"]["sorular"]], ["claude-s-2"])
+        self.assertEqual(sh.taslak_oku("akut"), t)
+
     def test_claude_onerisi_ve_malzeme(self):
         d = self.taslak()
         sh.not_ekle(d, docx_yap(NOT_DOCX), "not.docx", "fakulte")
@@ -376,6 +395,222 @@ class SihirbazTest(unittest.TestCase):
         self.assertEqual(len(os.listdir(os.path.join(kurulu, "kaynak"))), 8)
         self.assertFalse([u for u in r["uyarilar"] if u.startswith("Vaka ") and "onay" not in u], r["uyarilar"])
         self.assertTrue(sh.taslak_oku(d)["son_paket"]["tarih"])
+
+    def test_paketle_elle_eklenen_ders_jsonu_korur(self):
+        """Kanıta dayalı diş hekimliği raporu (28 Kasım 2026): Paketle, kurulu derse elle eklenen ders.json'ı siliyordu."""
+        d = self.taslak()
+        sh.kart_guncelle(d, {"aciklama_ogrenci": "Kısa açıklama"})
+        sh.not_ekle(d, docx_yap(NOT_DOCX), "not.docx", "fakulte")
+        sh.oge_kaydet(d, "hedefler", {"baslik": "Ayırt eder", "bloom": "cozumle", "sayfalar": [1]})
+        sh.paketle(d, cikis=self.cikis)
+        kurulu = os.path.join(self.kok, "lessons", "ozel-" + d)
+        os.makedirs(os.path.join(kurulu, "gorseller"), exist_ok=True)
+        with open(os.path.join(kurulu, "gorseller", "orman.png"), "wb") as f:
+            f.write(b"png")
+        ders_json = {"id": "ozel-" + d, "title": "Deneme", "assets": {
+            "orman": {"src": "gorseller/orman.png"},
+            "sekil": {"src": "gorseller/sekil.png", "makaleden": {"kaynak": "K1", "sayfa": 3}},
+            "kacak": {"src": "../disari.png"}}, "sections": []}
+        with open(os.path.join(kurulu, "ders.json"), "w", encoding="utf-8") as f:
+            json.dump(ders_json, f)
+        r = sh.paketle(d, cikis=self.cikis)
+        # Elle eklenenler bu bilgisayarda kalır, hiçbir pakete girmez (Kemal, 29 Kasım: "Yalnız benim bilgisayarımda kalsın").
+        self.assertEqual(r["elle_kalanlar"], {"not": sh.ELLE_NOTU, "dosyalar": ["ders.json", "gorseller/orman.png"]})
+        self.assertTrue(os.path.isfile(os.path.join(kurulu, "ders.json")), "yeniden kurulumda ders.json kalmalı")
+        self.assertTrue(os.path.isfile(os.path.join(kurulu, "gorseller", "orman.png")))
+        self.assertTrue(os.path.isfile(os.path.join(kurulu, "egitmen.json")))
+        for paket in ("acik", "fakulte"):
+            with zipfile.ZipFile(r["paketler"][paket]["dosya"]) as z:
+                adlar = [a.split("/", 1)[1] for a in z.namelist()]
+            self.assertFalse([a for a in adlar if a in ("ders.json", "ders.js") or a.startswith("gorseller/")], paket)
+
+    def test_paketle_kendi_uretmedigi_dosyayi_silmez(self):
+        """B4 (Fable incelemesi): Paketle, kurulu derse elle eklenen yan dosyaları (ders.js, kaynak dizini, vaka paketi,
+        listede olmayan görsel) siliyordu. Kural: Paketle yalnız kendi ürettiği dosyaları yeniler ya da siler."""
+        d = self.taslak()
+        sh.not_ekle(d, docx_yap(NOT_DOCX), "not.docx", "fakulte")
+        sh.oge_kaydet(d, "hedefler", {"baslik": "Ayırt eder", "bloom": "cozumle", "sayfalar": [1]})
+        sh.oge_kaydet(d, "terimler", {"terim": "nekrotizan gingivitis"})
+        sh.paketle(d, cikis=self.cikis)
+        kurulu = os.path.join(self.kok, "lessons", "ozel-" + d)
+        elle = {"ders.json": json.dumps({"id": "ozel-" + d, "title": "Deneme", "sections": [], "assets": {
+                    "orman": {"src": "gorseller/orman.png"},
+                    "sekil": {"src": "gorseller/sekil.png", "makaleden": {"kaynak": "K1", "sayfa": 3}}}}),
+                "ders.js": "AT.registerLesson({});", "kaynak-dizini.json": "{}", "kaynak-dizini.js": "//", "vaka-paketi.json": "{}",
+                "vaka-paketi.js": "//", "gorseller/orman.png": "png", "gorseller/listede-yok.png": "png",
+                "gorseller/sekil.png": "makaleden kesilen", "notum.txt": "not", "audio/H1.mp3": "ses",
+                "videolar/elle.mp4": "video", "makale-metin/K1/sayfa-01.txt": "metin"}
+        for rel, icerik in elle.items():
+            yol = os.path.join(kurulu, *rel.split("/"))
+            os.makedirs(os.path.dirname(yol), exist_ok=True)
+            with open(yol, "w", encoding="utf-8") as f:
+                f.write(icerik)
+
+        def kalanlar():
+            return {rel for rel in elle if os.path.isfile(os.path.join(kurulu, *rel.split("/")))}
+
+        for tur in ("üretilen listesi varken", "üretilen listesi yokken (4.1.2 ile kurulmuş ders)"):
+            with self.subTest(tur):
+                if "yokken" in tur:
+                    os.remove(os.path.join(kurulu, ders_paketi.URETILEN_DOSYASI))
+                r = sh.paketle(d, cikis=self.cikis)
+                # Makaleden kesilen görsel türetilmiş dosyadır: korunmaz, öğretmenin PDF'inden yeniden çizilir.
+                self.assertEqual(sorted(set(elle) - kalanlar()), ["gorseller/sekil.png"])
+                with open(os.path.join(kurulu, "ders.js"), encoding="utf-8") as f:
+                    self.assertEqual(f.read(), elle["ders.js"], "elle eklenen dosyanın içeriği değişmez")
+                self.assertTrue(os.path.isfile(os.path.join(kurulu, "egitmen.json")))
+                with open(os.path.join(kurulu, ders_paketi.URETILEN_DOSYASI), encoding="utf-8") as f:
+                    uretilen = json.load(f)["dosyalar"]
+                self.assertIn("egitmen.json", uretilen)
+                self.assertIn("terimler.json", uretilen)
+                self.assertFalse(set(uretilen) & set(elle), "elle eklenen dosya üretilenler listesine girmez")
+                # Elle eklenen hiçbir dosya pakete girmez (Kemal, 29 Kasım: "Yalnız benim bilgisayarımda kalsın"); Paketle
+                # sonucu ders.json'ı, yan dosyalarını ve sihirbazın üretmediği görselleri listeler.
+                for paket in ("acik", "fakulte"):
+                    with zipfile.ZipFile(r["paketler"][paket]["dosya"]) as z:
+                        icerik = {a.split("/", 1)[1] for a in z.namelist()}
+                    self.assertEqual(icerik & (set(elle) | {ders_paketi.URETILEN_DOSYASI}), set(), paket)
+                self.assertEqual(r["elle_kalanlar"]["dosyalar"],
+                                 ["ders.js", "ders.json", "gorseller/listede-yok.png", "gorseller/orman.png", "kaynak-dizini.js",
+                                  "kaynak-dizini.json", "vaka-paketi.js", "vaka-paketi.json"])
+        # Paketle'nin kendi ürettiği dosya taslaktan çıkınca kurulu dersten de çıkar (bayat dosya kalmaz).
+        self.assertTrue(os.path.isfile(os.path.join(kurulu, "terimler.json")))
+        sh.oge_sil(d, "terimler", "nekrotizan gingivitis")
+        sh.paketle(d, cikis=self.cikis)
+        self.assertFalse(os.path.exists(os.path.join(kurulu, "terimler.json")))
+        self.assertEqual(sorted(set(elle) - kalanlar()), ["gorseller/sekil.png"])
+        # Taslağa video eklenince videolar/ klasörü paketten de gelir: elle konan video yine yerinde kalır;
+        # taslaktan çıkarılan video (Paketle'nin ürettiği) kurulu dersten de çıkar.
+        v = sh.video_ekle(d, b"video", "Ders Videosu.mp4")
+        sh.paketle(d, cikis=self.cikis)
+        self.assertEqual(sorted(os.listdir(os.path.join(kurulu, "videolar"))), ["ders-videosu.mp4", "elle.mp4", "videolar.json"])
+        sh.oge_sil(d, "videolar", v["id"])
+        sh.paketle(d, cikis=self.cikis)
+        self.assertEqual(os.listdir(os.path.join(kurulu, "videolar")), ["elle.mp4"])
+        self.assertEqual(sorted(set(elle) - kalanlar()), ["gorseller/sekil.png"])
+        # Üretilenler listesi ve özel dersler, klasörden yapılan pakete girmez.
+        with zipfile.ZipFile(ders_paketi.paket_olustur(kurulu, os.path.join(self.tmp.name, "klasorden.zip"))) as z:
+            self.assertNotIn("ozel-%s/%s" % (d, ders_paketi.URETILEN_DOSYASI), z.namelist())
+
+
+class MakaleSekliAraci(unittest.TestCase):
+    """B2 (Fable incelemesi): makale_sekli_ekle sihirbaz derslerinde (ozel-…) hata veriyor, şekil taslağa yazılmadığı
+    için sonraki Paketle'de kayboluyordu. PDF çizimi taklit edilir (pypdfium2 gerekmez)."""
+
+    taslak = SihirbazTest.taslak
+
+    def setUp(self):
+        SihirbazTest.setUp(self)  # aynı geçici program ve veri klasörü (testleri devralmadan)
+        import importlib.util
+        import makale_sekil
+        spec = importlib.util.spec_from_file_location("tahta_mcp_sekil", os.path.join(KOK, "tools", "tahta-mcp.py"))
+        self.m = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(self.m)
+        self.ms = makale_sekil
+        self.eski_sekil = (mb.KOK, makale_sekil._pdf_yolu, makale_sekil.cizici_var, makale_sekil.sayfa_ciz)
+        mb.KOK = self.kok
+        makale_sekil._pdf_yolu = lambda ders, kaynak: os.path.join(self.tmp.name, "makale.pdf")
+        makale_sekil.cizici_var = lambda: True
+        makale_sekil.sayfa_ciz = lambda pdf, sayfa, bolge=None, olcek=None: (2, 1, [b"\xff\x00\x00\x00\xff\x00"])
+
+    def tearDown(self):
+        mb.KOK, self.ms._pdf_yolu, self.ms.cizici_var, self.ms.sayfa_ciz = self.eski_sekil
+        SihirbazTest.tearDown(self)
+
+    def kurulu_ders(self):
+        d = self.taslak()
+        t = sh.taslak_oku(d)
+        t["kaynaklar"].append({"id": "K1", "doi": "10.1000/k1", "kisa": "Su 2010", "baslik": "Kontur", "rol": "ana"})
+        sh.taslak_yaz(d, t)
+        sh.oge_kaydet(d, "hedefler", {"baslik": "Konturu ayırt eder", "bloom": "cozumle"})
+        sh.paketle(d, cikis=self.cikis)
+        return d
+
+    def sekil_ekle(self, ders):
+        return self.m.ISLEYICILER["makale_sekli_ekle"]({"ders": ders, "ad": "sekil1", "kaynak": "K1", "sayfa": 3,
+                                                        "bolge": [0.1, 0.1, 0.9, 0.5], "baslik": "Şekil 1",
+                                                        "aciklama": "Kritik ve kritik altı kontur"})
+
+    def test_ozel_derste_calisir_ve_sekil_paketleyince_kalir(self):
+        d = self.kurulu_ders()
+        kurulu = os.path.join(self.kok, "lessons", "ozel-" + d)
+        r = self.sekil_ekle("ozel-" + d)
+        self.assertFalse(r.get("isError"), r["content"][-1].get("text"))
+        sonuc = json.loads(r["content"][-1]["text"])
+        self.assertEqual(sonuc["sihirbaz_taslagi"], d)
+        self.assertEqual(r["content"][0]["type"], "image", "kesilen şekil Claude'a gösterilir")
+        g = sh.taslak_oku(d)["gorseller"]
+        self.assertEqual([(x["id"], x["makaleden"]["kaynak"], x["makaleden"]["sayfa"]) for x in g], [("sekil1", "K1", 3)])
+        with open(os.path.join(kurulu, "egitmen.json"), encoding="utf-8") as f:
+            self.assertIn("sekil1", json.load(f)["gorseller"])
+        # Yeniden Paketle: şekil tanımı taslaktan geldiği için kurulu derste kalır; dosyası hiçbir pakete girmez.
+        p = sh.paketle(d, cikis=self.cikis)
+        with open(os.path.join(kurulu, "egitmen.json"), encoding="utf-8") as f:
+            eg = json.load(f)
+        self.assertEqual(eg["gorseller"]["sekil1"]["makaleden"], {"kaynak": "K1", "sayfa": 3, "bolge": [0.1, 0.1, 0.9, 0.5]})
+        self.assertEqual(eg["gorseller"]["sekil1"]["baslik"], "Şekil 1")
+        for ad in ("acik", "fakulte"):
+            with zipfile.ZipFile(p["paketler"][ad]["dosya"]) as z:
+                self.assertEqual([a for a in z.namelist() if a.endswith(".png")], [], "şekil dosyası pakete girmez")
+
+    def test_taslagi_olmayan_derste_de_calisir(self):
+        # Sihirbazla hazırlanmamış (paketle kurulmuş) ders: yalnız kurulu derse yazılır, hata vermez.
+        d = self.kurulu_ders()
+        import shutil
+        shutil.copytree(os.path.join(self.kok, "lessons", "ozel-" + d), os.path.join(self.kok, "lessons", "baska_Ders"))
+        for ders in ("baska_Ders",):
+            r = self.sekil_ekle(ders)
+            self.assertFalse(r.get("isError"), r["content"][-1].get("text"))
+            self.assertNotIn("sihirbaz_taslagi", json.loads(r["content"][-1]["text"]))
+
+    # ---- 4.1.3, Aşama 6: şeklin isteğe bağlı hedef alanı ----
+    def egitmen(self, d):
+        with open(os.path.join(self.kok, "lessons", "ozel-" + d, "egitmen.json"), encoding="utf-8") as f:
+            return json.load(f)
+
+    def test_sekil_sihirbazda_hedefe_baglanir(self):
+        d = self.kurulu_ders()
+        self.sekil_ekle("ozel-" + d)
+        self.assertNotIn("hedef", self.egitmen(d)["gorseller"]["sekil1"], "hedef seçilmediyse alan yazılmaz")
+        # Sihirbazdaki hedef seçimi (çizimlerdekiyle aynı yol): oge_kaydet yalnız verilen alanı günceller.
+        t = sh.oge_kaydet(d, "gorseller", {"id": "sekil1", "hedef": "H1"})
+        g = t["gorseller"][0]
+        self.assertEqual((g["hedef"], g["baslik"], g["makaleden"]["sayfa"]), ("H1", "Şekil 1", 3))
+        p = sh.paketle(d, cikis=self.cikis)
+        self.assertEqual(self.egitmen(d)["gorseller"]["sekil1"]["hedef"], "H1")
+        # Şeklin dosyası ve hedefi: dosya hiçbir pakete girmez; hedef yalnız egitmen.json'da durur.
+        for ad in ("acik", "fakulte"):
+            with zipfile.ZipFile(p["paketler"][ad]["dosya"]) as z:
+                self.assertEqual([a for a in z.namelist() if a.endswith(".png")], [])
+                eg = json.loads(z.read([a for a in z.namelist() if a.endswith("egitmen.json")][0]).decode("utf-8"))
+                self.assertEqual(eg["gorseller"]["sekil1"]["hedef"], "H1")
+                self.assertEqual([a for a in z.namelist() if a.endswith("ders.json")], [], "bölümsüz derste ders.json yok")
+        # Seçim kaldırılınca alan egitmen.json'dan da çıkar.
+        sh.oge_kaydet(d, "gorseller", {"id": "sekil1", "hedef": ""})
+        sh.paketle(d, cikis=self.cikis)
+        self.assertNotIn("hedef", self.egitmen(d)["gorseller"]["sekil1"])
+
+    def test_makale_sekli_ekle_hedef_alir_ve_secimi_silmez(self):
+        d = self.kurulu_ders()
+        self.m.KOK = self.kok   # araç, hedefin derste olup olmadığına kurulu dersten bakar
+        ekle = lambda **a: self.m.ISLEYICILER["makale_sekli_ekle"](dict(  # noqa: E731
+            {"ders": "ozel-" + d, "ad": "sekil1", "kaynak": "K1", "sayfa": 3, "baslik": "Şekil 1"}, **a))
+        r = ekle(hedef="H1")
+        self.assertFalse(r.get("isError"), r["content"][-1].get("text"))
+        self.assertEqual(self.egitmen(d)["gorseller"]["sekil1"]["hedef"], "H1")
+        self.assertEqual(sh.taslak_oku(d)["gorseller"][0]["hedef"], "H1")
+        ekle(bolge=[0.2, 0.2, 0.8, 0.6])   # bölge düzeltildi, hedef verilmedi: önceki seçim kalır
+        self.assertEqual(self.egitmen(d)["gorseller"]["sekil1"]["hedef"], "H1")
+        self.assertEqual(sh.taslak_oku(d)["gorseller"][0]["hedef"], "H1")
+        self.assertEqual(sh.taslak_oku(d)["gorseller"][0]["makaleden"]["bolge"], [0.2, 0.2, 0.8, 0.6])
+        with self.assertRaises(ValueError) as e:
+            ekle(hedef="H9")
+        self.assertIn("böyle bir hedef yok", str(e.exception))
+
+    def test_uretilen_ders_json_gorselinde_hedef_yok(self):
+        # Oynatıcı dersinin (ders.json) şeması görselde hedef alanı tanımaz; alan yalnız egitmen.json'a yazılır.
+        g = {"id": "sekil1", "baslik": "Şekil 1", "aciklama": "x", "hedef": "H1", "makaleden": {"kaynak": "K1", "sayfa": 3}}
+        self.assertNotIn("hedef", sh._gorsel_tanimi(g))
 
 
 if __name__ == "__main__":

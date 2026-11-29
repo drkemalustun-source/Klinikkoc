@@ -39,19 +39,28 @@ import webbrowser
 KOK = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(KOK, "tools"))
 import bilgi_bankasi  # noqa: E402
+import ders_modeli  # noqa: E402
 import ders_paketi  # noqa: E402
 import ders_sonu  # noqa: E402
 import sinav as sinav_  # noqa: E402
 import degerlendirme  # noqa: E402
 import karne as karne_  # noqa: E402
+import komut_denetle  # noqa: E402
+import kurallar as kurallar_  # noqa: E402
 import kayit_aktar  # noqa: E402
 import kayit_deposu as kd  # noqa: E402
 import makale_bulucu  # noqa: E402
 import makale_sekil  # noqa: E402
+import ortak  # noqa: E402
+import oturum as oturum_  # noqa: E402
 try:
     import sihirbaz  # noqa: E402  (yalnız öğretmen sürümünde vardır)
 except ImportError:
     sihirbaz = None
+try:
+    import anlatim_kaydi  # noqa: E402  (yalnız öğretmen sürümünde vardır)
+except ImportError:
+    anlatim_kaydi = None
 import ana_ekran  # noqa: E402
 import surum as surum_  # noqa: E402
 import veri_yeri  # noqa: E402
@@ -63,9 +72,7 @@ def _metin_oku(yol):
         return f.read()
 
 
-def _json_oku(yol):
-    with open(yol, encoding="utf-8") as f:
-        return json.load(f)
+from depo_json import oku_kati as _json_oku  # noqa: E402  (tek okuyucu: dosya yoksa ya da bozuksa hata)
 
 
 def _ikili_oku(yol):
@@ -90,7 +97,8 @@ from mcp_araclar import ARACLAR, KOMUT_SEMASI, TALIMAT  # noqa: E402,F401  (ara�
 # sınırını daha çabuk doldurur) hem Claude'u yanlış araca yöneltebilir. Öğrenci kurulumunda gizlenirler.
 # Öğretmen profili: KLINIK_KOC_PROFIL=ogretmen, ayarlar.json'da "profil": "ogretmen" ya da bu bilgisayarda ders
 # sihirbazı kullanılmışsa (veri klasöründe sihirbaz/ taslakları) kendiliğinden.
-OGRETMEN_ARACLARI = {"sihirbaz_oku", "sihirbaz_oner", "makale_sayfasi_bak", "makale_sekli_ekle", "degerlendirme_ozeti"}
+OGRETMEN_ARACLARI = {"sihirbaz_oku", "sihirbaz_oner", "makale_sayfasi_bak", "makale_sekli_ekle", "degerlendirme_ozeti",
+                     "sihirbaz_taslak_ac", "sihirbaz_not_ekle", "anlatimi_kaydet"}
 GIZLI_ARACLAR = {"dinle"}  # eski ad: bekle'ye yönlenir; eski sohbetler çağırırsa çalışır ama listede görünmez
 
 
@@ -169,9 +177,7 @@ def _ayar(anahtar, varsayilan=None):
 
 def _ayar_yaz(anahtar, deger):
     try:
-        a = ders_sonu.ayarlar()
-        a[anahtar] = deger
-        ders_sonu._json_yaz(ders_sonu.ayar_yolu(), a)
+        ders_sonu.ayar_guncelle(lambda a: a.update({anahtar: deger}))
     except Exception:
         pass
 
@@ -238,10 +244,13 @@ def sunucuyu_baslat():
 
 
 def gonder(komut, bekle=True):
+    # bekletir: bu araç süreci bekletmeyi biliyor (4.1.3). Öğrencinin cevaplanmamış sözü varken gelen anlatımı sunucu
+    # reddetmek yerine bekletir ("bekletildi"); anlatima_devam ile oynar. Eski sunucu bu alanı yok sayar.
     try:
         if not bekle:
-            return istek("gonder", {"komut": komut, "bekle": 0.5}, zaman=30)
-        ilk = istek("gonder", {"komut": komut, "bekle": int(max(1, min(PARCA_SN, _kalan() - 2)))}, zaman=PARCA_SN + 20)
+            return istek("gonder", {"komut": komut, "bekle": 0.5, "bekletir": True}, zaman=30)
+        ilk = istek("gonder", {"komut": komut, "bekle": int(max(1, min(PARCA_SN, _kalan() - 2))), "bekletir": True},
+                    zaman=PARCA_SN + 20)
         no = ilk.get("no") if isinstance(ilk, dict) else None
         if no is None:
             return ilk
@@ -275,7 +284,7 @@ def katalog():
 
 
 def ders_yolu(ders, *parca):
-    if not ders or any(c in ders for c in "/\\.") or ders.startswith("_"):
+    if not ortak.yol_guvenli_mi(ders):
         raise ValueError("Geçersiz ders kimliği")
     return os.path.join(KOK, "lessons", ders, *parca)
 
@@ -283,27 +292,23 @@ def ders_yolu(ders, *parca):
 def egitmen_json(ders):
     if ders == makale_bulucu.KENDI and os.path.abspath(makale_bulucu.KOK) == os.path.abspath(KOK):
         makale_bulucu.kendi_kitaplik_hazirla()  # kişisel kitaplık ilk istendiğinde kurulur
-    yol = ders_yolu(ders, "egitmen.json")
-    return _json_oku(yol) if os.path.exists(yol) else None
+    return dersin_modeli(ders).egitmen_json
+
+
+def dersin_modeli(ders):
+    """Kurulu dersin modeli (tools/ders_modeli.py): egitmen.json, ders.json ve kaynaklar tek nesnede."""
+    return ders_modeli.oku(ders_yolu(ders), kimlik=ders)
 
 
 def ders_json(ders):
     """ders.json'u döndürür. Yalnız egitmen.json olan (canlı) derste ondan özet bir ders kurar."""
-    yol = ders_yolu(ders, "ders.json")
-    if os.path.exists(yol):
-        return _json_oku(yol)
-    eg = egitmen_json(ders)
-    if not eg:
+    m = dersin_modeli(ders)
+    if m.ders_json is None:
+        egitmen_json(ders)  # kişisel kitaplık ilk istendiğinde kurulur; model egitmen.json'u bundan sonra okur
+    d = m.oynatici_gorunumu()
+    if d is None:
         raise ValueError("Ders bulunamadı: %s. dersler aracıyla listeye bak." % ders)
-    assets = {k: {"src": g["src"], "caption": "%s. %s" % (g.get("baslik", k), g.get("aciklama", "")),
-                  "alt": g.get("aciklama")} for k, g in (eg.get("gorseller") or {}).items()}
-    kay = eg.get("kaynak") or {}
-    if kay.get("sayfaGorseli"):
-        for i in range(1, int(kay.get("sayfaSayisi") or 0) + 1):
-            nn = "%02d" % i
-            assets["sayfa-" + nn] = {"src": kay["sayfaGorseli"].replace("{nn}", nn), "caption": "Kaynak, sayfa %d" % i}
-    return {"id": ders, "title": eg.get("baslik"), "level": eg.get("duzey"), "source": kay,
-            "goals": eg.get("hedefler"), "sections": [], "assets": assets, "_canli": True}
+    return d
 
 
 def ar_dersler(_):
@@ -346,7 +351,9 @@ def makale_metinleri(ders):
                 bilgi = json.load(f) or {}
         except (OSError, ValueError):
             pass
-        sayfalar = sorted(int(x[-6:-4]) for x in glob.glob(os.path.join(mk, "sayfa-*.txt")) if x[-6:-4].isdigit())
+        # Sayfa numarası dosya adından bütünüyle okunur: sayfa-100.txt 100'dür (eskiden son iki hane okunur, 0 sayılırdı).
+        sayfalar = sorted(int(e.group(1)) for e in (re.fullmatch(r"sayfa-(\d+)\.txt", os.path.basename(x))
+                                                    for x in glob.glob(os.path.join(mk, "sayfa-*.txt"))) if e)
         out.append({"id": bilgi.get("id") or os.path.basename(mk), "kisa": bilgi.get("kisa") or os.path.basename(mk),
                     "klasor": os.path.basename(mk), "sayfalar": sayfalar})
     return out
@@ -413,8 +420,8 @@ def ar_ders_oku(a):
         return metin({
             "ders": d.get("id"), "baslik": d.get("title"), "duzey": d.get("level"), "kaynak": d.get("source"),
             "hedefler": d.get("goals"),
-            "bolumler": [{"bolum": s["id"], "baslik": s.get("title"), "hedefler": s.get("goals"),
-                          "adim": len(s.get("steps", []))} for s in d.get("sections", [])],
+            "bolumler": [{"bolum": b["id"], "baslik": b["baslik"], "hedefler": b["hedefler"], "adim": b["adim"]}
+                         for b in dersin_modeli(ders).hazir_bolumler()],
             "gorseller": {k: {"aciklama": v.get("alt"), "altyazi": v.get("caption")}
                           for k, v in (d.get("assets") or {}).items() if not k.startswith("sayfa-")},
             "not": "Kaynağın bir sayfasını okumak için ders_oku'yu sayfa ile çağır." if egitmen_json(ders) else None,
@@ -471,10 +478,9 @@ def ar_gorsel_bak(a):
 
 # ---------- Eğitmen, öğrenci kaydı, rapor ----------
 EGITMENLER = {"inci": "İnci (lisans)", "mercan": "Mercan (uzmanlık)"}
-BLOOM = ["hatirla", "anla", "uygula", "cozumle", "degerlendir", "olustur"]
+BLOOM = list(ortak.BLOOM)
 BLOOM_AD = dict(zip(BLOOM, ["hatırla", "anla", "uygula", "çözümle", "değerlendir", "oluştur"]))
-DURUM_AD = {"ele_alinmadi": "ele alınmadı", "destekle_yapti": "destekle yaptı", "bagimsiz_yapti": "bağımsız yaptı",
-            "tekrar_gerekli": "tekrar gerekli", "devam_ediyor": "devam ediyor"}
+DURUM_AD = ortak.DURUM_AD
 TEKRAR_GUN = {1: 1, 2: 3, 3: 7, 4: 21}  # Leitner kutusu → sonraki geri çağırmaya kadar gün
 # İpucu merdiveni: öğrencinin cevaba hangi basamakta ulaştığı. S0 yardımsız; S1 genel yönlendirme ("neye bakmalısın?");
 # S2 odaklı ipucu; S3 kısmi çözüm ya da seçenek daraltma; S4 cevabı gösterip açıklama.
@@ -582,7 +588,9 @@ def tekrar_zamani_gelenler(k):
 # Hangi oturumun hangi eğitmen metniyle yapıldığı kayıttan okunabilsin diye: programın sürümü, eğitmen ve eğitmen
 # metninin parmak izi (ortak.md + kişilik dosyası). Metin değişince iz kendiliğinden değişir; elle sürüm tutulmaz.
 # Değişikliklerin ne olduğu egitmenler/DEGISIKLIKLER.md'de yazar.
-_SON_EGITMEN = {}  # ders -> bu çalıştırmada egitmen_hazirla'nın seçtiği eğitmen
+# Oturumun durumu tek nesnede (tools/oturum.py): öğrenci, ders, seçilen eğitmen, anlatılan hedefler, bekleyen anlatımlar,
+# son araç çağrısı, sessizlik sayacı. Öğrenci + ders başına diskte de durur; Claude yeniden açılırsa oturum sürer.
+OTURUM = oturum_.Oturum()
 
 
 def kural_izi(egitmen):
@@ -599,7 +607,7 @@ def kural_izi(egitmen):
 
 
 def surum_damgasi(ders, eg=None):
-    e = _SON_EGITMEN.get(ders) or (eg or {}).get("egitmen") or "inci"
+    e = OTURUM.egitmenler.get(ders) or (eg or {}).get("egitmen") or "inci"
     return {"program": SURUM, "egitmen": e, "kural_izi": kural_izi(e)}
 
 
@@ -684,13 +692,27 @@ def ogrenci_sec(a):
                              "yeni_ogrenci=true ile çağır; yeni ve ayrı bir kayıt açılır."}
 
 
+BOLUM_PLANI_NOTU = ("Bu dersin bölümleri. Tahtada bölüm sayacı (ör. '2 / 6 · başlık') görünsün istersen ilk tahta "
+                    "çağrısına {type:'plan', bolumler:[...]} komutunu bu listeyle ekle; sonra her tahta çağrısına "
+                    "anlattığın bölümü bolum ile ver.")
+
+
+HEDEF_GORSELLERI_NOTU = ("Her hedef için eldeki görseller, öncelik sırasıyla: önce makalenin şekli (image komutunda asset), "
+                         "sonra öğretmenin seçtiği şablon, sonra onaylı serbest çizim (ikisi de hazir_cizimler'de).")
+
+
+SURUM_UYARISI_NOTU = (" Güncellenene kadar bu dersin bazı çizimleri tahtada eksik görünebilir; derse başlamadan öğrenciye "
+                      "programı güncellemesini söyle.")
+
+
 def ar_egitmen_hazirla(a):
     ders = a.get("ders")
+    OTURUM.vaka_dersleri.discard(ders)  # yeni ders hazırlığı: vaka muafiyeti biter
+    OTURUM.sessize_al(False)  # ders hazırlığı: yarıda bırakılmış sınav / ölçme testinin sessiz kipi biter
     eg = egitmen_json(ders)
     d = ders_json(ders)
     if not eg:
-        eg = {"egitmen": "inci", "izinliEgitmenler": ["inci", "mercan"], "hedefler": [
-            {"id": s["id"], "baslik": s.get("text")} for g in d.get("goals", []) for s in g.get("subgoals", [])]}
+        eg = {"egitmen": "inci", "izinliEgitmenler": ["inci", "mercan"], "hedefler": dersin_modeli(ders).alt_hedefler()}
     secilen = (a.get("egitmen") or eg.get("egitmen") or "inci").lower()
     izinli = eg.get("izinliEgitmenler") or [eg.get("egitmen")]
     not_ = None
@@ -699,7 +721,7 @@ def ar_egitmen_hazirla(a):
         secilen = eg.get("egitmen")
     if secilen not in EGITMENLER:
         raise ValueError("Bilinmeyen eğitmen: %s" % secilen)
-    _SON_EGITMEN[ders] = secilen
+    OTURUM.egitmenler[ders] = secilen
     kurallar = _metin_oku(os.path.join(KOK, "egitmenler", "ortak.md")) + "\n\n" + \
         _metin_oku(os.path.join(KOK, "egitmenler", secilen + ".md"))
     out = {"egitmen": EGITMENLER[secilen], "izinli_egitmenler": [EGITMENLER.get(x, x) for x in izinli],
@@ -713,10 +735,22 @@ def ar_egitmen_hazirla(a):
                     "hazir_cizimler": eg.get("cizimler") or None,
                     "gorseller": {k: v.get("aciklama") for k, v in (eg.get("gorseller") or {}).items()}
                     or {k: v.get("caption") for k, v in (d.get("assets") or {}).items()},
-                    "hazir_anlatim_bolumleri": [s["id"] for s in d.get("sections", [])],
+                    "hazir_anlatim_bolumleri": [b["id"] for b in dersin_modeli(ders).hazir_bolumler()],
                     "vakalar": [os.path.splitext(os.path.basename(y))[0]
                                 for y in sorted(glob.glob(ders_yolu(ders, "vakalar", "*.json")))]},
            "bloom_sirasi": BLOOM}
+    surum_uyarisi = ders_paketi.surum_uyarisi(ders_paketi.gereken_surum(d, eg))
+    if surum_uyarisi:
+        # Kurulu ders bu programdan yeni bir sürüm istiyor (4.1.3): ders yine açılır, eğitmen öğrenciye söyler.
+        out["ders"]["surum_uyarisi"] = surum_uyarisi + SURUM_UYARISI_NOTU
+    plan = dersin_modeli(ders).bolum_plani()
+    if plan:
+        # Dersin bölüm planı (4.1.3). Tahtaya kendiliğinden gönderilmez; eğitmen plan komutuyla gönderirse sayaç görünür.
+        out["ders"]["bolum_plani"] = {"bolumler": plan["bolumler"], "not": BOLUM_PLANI_NOTU}
+    hedef_gorselleri = dersin_modeli(ders).hedef_gorselleri()
+    if hedef_gorselleri:
+        # Her hedef için eldeki görseller öncelik sırasıyla (4.1.3): makale şekli → öğretmenin şablonu → onaylı serbest çizim.
+        out["ders"]["hedef_gorselleri"] = {"hedefler": hedef_gorselleri, "not": HEDEF_GORSELLERI_NOTU}
     ilgili = dersle_ilgili_sablonlar(ders, eg, d)
     if ilgili:
         out["sablonlar"] = {"bu_dersle_ilgili": [sablon_ozeti(x) for x in ilgili],
@@ -727,6 +761,7 @@ def ar_egitmen_hazirla(a):
     if not_:
         out["not"] = not_
     kimlik, soru = ogrenci_sec(a)
+    OTURUM.ac(ogrenci=kimlik, ders=ders, kimlik=kimlik)  # oturum burada açılır: "önce anlat" ilk sorudan çalışır
     if kimlik:
         k = kayit_yukle(kimlik, ders)
         out["ogrenci"] = {"ad": k["ogrenci"], "kimlik": kimlik, "kayit": kayit_ozeti(k, eg),
@@ -779,7 +814,431 @@ def ar_egitmen_hazirla(a):
     return metin(out)
 
 
+# ---------- "Önce anlat" denetimi (Kemal'in kararı, 28 Kasım 2026) ----------
+# Buse'nin raporu: öğrenci sorudan önce anlatım istedi, ama bir kez bölüm anlatılmadan soru geldi. "Önce anlat" kipinde
+# (varsayılan) bu oturumda anlatılmamış ve daha önce hiç çalışılmamış bir hedeften soru_sor gelirse soru tahtaya
+# GÖNDERİLMEZ; eğitmene önce anlatması söylenir. Denetim için eğitmen tahta'ya ve soru_sor'a hedef verir.
+# Oturumu egitmen_hazirla açar (kayit_oku ve kayit_yaz da işler). Bir hedef ancak anlatımı GERÇEKTEN bitince
+# (sonuç "bitti") anlatılmış sayılır: süren, duraklayan ya da öğrencinin araya girdiği anlatımın numarası izlenir ve
+# bitişi bekle(no), tahta_durumu(no) ya da anlatima_devam ile görülünce işaretlenir. İptal, durdurma ve hatada
+# işaret konmaz. Durum diskte de durur (tools/oturum.py): Claude yeniden açılırsa oturum kaldığı yerden sürer.
+ANLATIM_SURUYOR = ("sürüyor", "duraklatildi", "kullanici_konustu", "iptal_edildi")  # bitiş henüz görülmedi
+
+
+def _oturum_kimligi(ogrenci):
+    """Oturum dosyası için öğrencinin kalıcı kimliği; çözülemiyorsa (ör. aynı adla iki kayıt) None."""
+    try:
+        return ogrenci_kimligi(ogrenci) if ogrenci else None
+    except Exception:
+        return None
+
+
+def _oturum_isle(a):
+    OTURUM.ac(ogrenci=a.get("ogrenci"), ders=a.get("ders"), kimlik=_oturum_kimligi(a.get("ogrenci")))
+
+
+# ---- Anlatım günlüğü (4.1.3; yalnız öğretmen sürümü ve öğretmen profili) ----
+# Tahtada biten her tahta çağrısı günlüğe yazılır (tools/anlatim_kaydi.py); öğretmen sonra anlatimi_kaydet ile
+# seçtiklerini ders bölümü önerisine çevirir. Günlük veri klasöründe durur, hiçbir pakete girmez.
+_GUNLUK_KILIT = threading.Lock()
+_GUNLUK_BEKLEYEN = {}     # komut no -> kayıt: gönderilmiş, bitişi henüz görülmemiş tahta çağrıları
+_GUNLUK_BEKLETILEN = {}   # bekletme jetonu -> kayıt: sunucunun beklettiği, henüz numara almamış çağrılar
+EN_COK_GUNLUK_BEKLEYEN = 100
+
+
+def gunluk_acik():
+    return anlatim_kaydi is not None and profil() == "ogretmen"
+
+
+def _gunluk_izle(r, kayit):
+    """tahta komutu gönderildi (r: ilk sonuç). kayit: {ders, adimlar, hedef, bolum}; adimlar gönderilmeden önceki
+    hâlidir (video kimlikleri dosya yoluna çevrilmeden)."""
+    if kayit is None or not isinstance(r, dict):
+        return
+    with _GUNLUK_KILIT:
+        if r.get("durum") == "bekletildi" and r.get("bekletme") is not None:
+            _GUNLUK_BEKLETILEN[r["bekletme"]] = kayit
+            return
+        if r.get("gonderilmedi") or r.get("no") is None:
+            return
+        _GUNLUK_BEKLEYEN[int(r["no"])] = kayit
+        for eski in sorted(_GUNLUK_BEKLEYEN)[:-EN_COK_GUNLUK_BEKLEYEN]:
+            del _GUNLUK_BEKLEYEN[eski]
+    _gunluk_sonucu(r["no"], r)
+
+
+def _gunluk_sonucu(no, r):
+    """no'lu komutun görülen sonucu: "bitti" ise günlüğe yazılır; sürüyorsa beklenir; başka her sonuçta (iptal,
+    durduruldu, hata) kayıt atılır: yarım kalan anlatım günlüğe girmez."""
+    durum = r.get("durum") if isinstance(r, dict) else None
+    if no is None or durum in ANLATIM_SURUYOR:
+        return
+    with _GUNLUK_KILIT:
+        kayit = _GUNLUK_BEKLEYEN.pop(int(no), None)
+    if kayit and durum == "bitti":
+        try:
+            anlatim_kaydi.gunluge_yaz(kayit["ders"], kayit["adimlar"], kayit.get("hedef"), kayit.get("bolum"),
+                                      araya_girdi=bool(r.get("araya_girdi")))
+        except Exception:
+            pass  # günlük yazılamasa da ders sürer
+
+
+def _gunluk_tara():
+    """Bitişi tek tek beklenmemiş çağrıların (bekle:false ile sıraya girenler) sonuçlarını sorar. Beklemez,
+    öğrencinin sözüne dokunmaz."""
+    with _GUNLUK_KILIT:
+        nolar = sorted(_GUNLUK_BEKLEYEN)
+    if not nolar:
+        return
+    try:
+        y = _ham_istek("sonuclar?no=" + ",".join(str(n) for n in nolar), zaman=5)
+    except Exception:
+        return
+    for n, sonuc in ((y or {}).get("sonuclar") or {}).items():
+        _gunluk_sonucu(int(n), sonuc)
+
+
+def gosterilen_gorseller(adimlar):
+    """tahta çağrısının adımlarında gösterilen görsellerin kimlikleri (image komutu, compare sütunları), ilk geçiş
+    sırasıyla. Canlı adım biçimi: {komutlar: [...]}."""
+    out = []
+    for adim in adimlar or []:
+        for c in (adim.get("komutlar") or []) if isinstance(adim, dict) else []:
+            if not isinstance(c, dict):
+                continue
+            if c.get("type") == "image" and c.get("asset"):
+                out.append(str(c["asset"]))
+            if c.get("type") == "compare":
+                out += [str(k["asset"]) for k in c.get("columns") or [] if isinstance(k, dict) and k.get("asset")]
+    return list(dict.fromkeys(out))
+
+
+def _anlatim_izle(r, ders, hedefler, gorseller=None):
+    """tahta komutu gönderildi (r: ilk sonuç). Hedefleri bitince işaretlenmek üzere komut numarasıyla izlenir.
+    Sunucu komutu beklettiyse (numarası yok, jetonu var) jetonla saklanır; anlatima_devam numarasını öğrenince izlenir.
+    gorseller (4.1.3): bu çağrının gösterdiği görseller; anlatım bitince oturumda "gösterildi" diye işlenir."""
+    if isinstance(r, dict) and r.get("durum") == "bekletildi" and r.get("bekletme") is not None:
+        OTURUM.bekletildi(r["bekletme"], ders, hedefler)
+        OTURUM.gorsel_bekletildi(r["bekletme"], ders, gorseller)
+        return
+    if not isinstance(r, dict) or r.get("gonderilmedi") or r.get("no") is None:
+        return
+    OTURUM.anlatim_bekliyor(int(r["no"]), ders, hedefler)
+    OTURUM.gorsel_bekliyor(int(r["no"]), ders, gorseller)
+    _anlatim_sonucu(r["no"], r)
+
+
+def _anlatim_sonucu(no, r):
+    """no'lu komutun görülen sonucu. "bitti": hedefleri anlatılmış sayılır. Sürüyorsa iz kalır. Başka her sonuçta
+    (iptal, durduruldu, hata, bilinmiyor) iz silinir, hedef anlatılmış SAYILMAZ."""
+    durum = r.get("durum") if isinstance(r, dict) else None
+    if no is None or durum in ANLATIM_SURUYOR:
+        return
+    _gunluk_sonucu(no, r)
+    iz = OTURUM.anlatim_al(int(no))
+    if iz and durum == "bitti":
+        ders, hedefler = iz
+        # Öğrenci belirsizse (kimlik None) işaret yalnız bu çalıştırma için bellekte tutulur.
+        OTURUM.anlatildi(OTURUM.kimlik or _oturum_kimligi(OTURUM.ogrenci), ders, hedefler)
+    gorsel_izi = OTURUM.gorsel_al(int(no))
+    if gorsel_izi and durum == "bitti":
+        # Görseli gösteren anlatım tahtada bitti: görsel bu oturumda gösterilmiştir (oturum kapanınca kayda geçer).
+        OTURUM.gosterildi(OTURUM.kimlik or _oturum_kimligi(OTURUM.ogrenci), gorsel_izi[0], gorsel_izi[1])
+
+
+def _gorselleri_tara():
+    """Bitişi tek tek beklenmemiş (bekle:false ile sıraya giren) görsel gösterimlerinin sonuçlarını sorar. Beklemez,
+    öğrencinin sözüne dokunmaz. Bitmemiş olanlar izlenmeye devam eder."""
+    _bitenleri_isle(OTURUM.bekleyen_gorsel_nolari())
+
+
+def _hedefler(deger):
+    if isinstance(deger, list):
+        return [str(x).strip() for x in deger if str(x).strip()]
+    return [x.strip() for x in str(deger or "").split(",") if x.strip()]
+
+
+def once_anlat_denetle(a):
+    """soru_sor gönderilmeden önce. Engel varsa sonuç sözlüğü, yoksa None döner. Emin olunamazsa engellemez."""
+    hedefler = _hedefler(a.get("hedef"))
+    ders = a.get("ders") or OTURUM.ders
+    if not hedefler or not ders or not OTURUM.ogrenci:
+        return None
+    if re.match(r"\s*(ön|son)\s*test", str(a.get("etiket") or ""), re.I):
+        return None
+    if ders in OTURUM.vaka_dersleri or re.search(r"vaka", str(a.get("etiket") or ""), re.I):
+        return None  # vaka çalışması uygulamadır; karar soruları engellenmez (Kemal, 29 Kasım)
+    try:
+        k = kayit_yukle(OTURUM.ogrenci, ders)
+    except Exception:
+        return None
+    if k.get("mod", "once_anlat") != "once_anlat":
+        return None
+    anlatilan = OTURUM.anlatilanlar(k.get("_kimlik"), ders)
+    eksik = []
+    for h in hedefler:
+        onceki = (k.get("hedefler") or {}).get(h) or {}
+        if h in anlatilan or onceki.get("kanitlar") or onceki.get("durum") or onceki.get("yardimsiz_duzey") \
+                or onceki.get("destekle_duzey"):
+            continue
+        eksik.append(h)
+    if not eksik:
+        return None
+    return {"durum": "gonderilmedi", "neden": "once_anlat", "hedef": eksik,
+            "not": ("Soru tahtaya gönderilmedi: çalışma modu 'önce anlat' ve %s bu oturumda henüz anlatılmadı. "
+                    "Önce o bölümü tahta ile anlat (tahta çağrısına hedef: \"%s\" ekle), sonra soruyu yeniden sor. "
+                    "Anlattıysan ama tahta çağrısında hedef vermediysen, kısa bir özet adımını hedefiyle gönder."
+                    % (", ".join(eksik), eksik[0]))}
+
+
+# ---------- Kural tablosu (4.1.3; düzenek: tools/kurallar.py) ----------
+# Her satır: ad, ne zaman bakılır (hangi araçtan önce / sonra), koşul, etki (aracı durdur | sonuca `hatirlatma` ekle).
+# Her kural ayarlar.json'dan tek tek kapatılır: "kural_<ad>": false (yoksa açık). İlk sürümde yalnız "önce anlat"
+# durdurur; ötekiler yalnız hatırlatır (Fable incelemesi, Ö3 "Risk").
+#
+# Hatırlatma cümleleri eğitmen metnidir: Kemal Üstün 29 Kasım 2026'da kelimesi kelimesine onayladı
+# (egitmenler/DEGISIKLIKLER.md). Onaysız değiştirilmez.
+BITIS_ONERISI = ("Oturum yaklaşık 20 dakikadır sürüyor. Doğal bir durakta bir kez mola ya da bitiş öner; cevapla aynı "
+                 "cümlede verme. Öğrenci 'devam' derse yeniden önerme.")
+KAYIT_HATIRLATMASI = "Son üç cevap kayda işlenmedi; kayit_yaz ile işle."
+BITIS_ONERISI_SN = 20 * 60   # etkin süre bunu geçince (bkz. tools/oturum.py, "Etkin süre nasıl ölçülür")
+KAYITSIZ_CEVAP_SINIRI = 3
+OLCME_ETIKETI = re.compile(r"\s*(ön|son)\s*test", re.I)  # "önce anlat" ile aynı ölçü: ölçme testi sorusu
+
+
+def _oturum_anahtari():
+    """Açık oturumun (öğrenci kimliği, ders) çifti; öğrenci belirsizse kimlik None (durum yalnız bellekte tutulur)."""
+    return OTURUM.kimlik or _oturum_kimligi(OTURUM.ogrenci), OTURUM.ders
+
+
+def _gonderilmedi(sonuc):
+    """Araç tahtaya ulaşmadı mı? (sunucu kapalı, sayfa bağlı değil, öğrencinin sözü yüzünden gönderilmedi / bekletildi)"""
+    return bool(sonuc.get("gonderilmedi")) or sonuc.get("durum") in ("bağlı değil", "sunucu kapalı", "bekletildi")
+
+
+def bitis_onerisi_kurali(arac, a, sonuc):
+    """Bitiş önerisi: etkin süre ~20 dakikayı geçtikten sonraki ilk tahta / bekle sonucunda, oturumda BİR kez.
+    Sınav ya da ölçme testi sürerken, tahta moladayken ve araç tahtaya ulaşmadıysa söylenmez (sonraki sonuca kalır)."""
+    kimlik, ders = _oturum_anahtari()
+    if not ders or OTURUM.sessiz_mi() or _gonderilmedi(sonuc) or not OTURUM.su_an_etkin():
+        return None
+    if OTURUM.etkin_sure(kimlik, ders) < BITIS_ONERISI_SN or OTURUM.bitis_onerildi(kimlik, ders):
+        return None
+    OTURUM.bitis_onerisi_isle(kimlik, ders)
+    return BITIS_ONERISI
+
+
+def kayit_kurali(arac, a, sonuc):
+    """Kayıt: cevaplanan (sonucu 'cevaplandi' olan) üç soru kayit_yaz ile işlenmediyse üçüncü cevabın sonucunda
+    hatırlatır; sayaç sıfırlanır (aynı üç cevap için ikinci kez söylenmez). Cevap hangi araçta görülürse görülsün
+    (soru_sor, bekle(no), tahta_durumu(no)) soru numarasıyla bir kez sayılır. Ölçme testi ve sınav soruları sayılmaz."""
+    kimlik, ders = _oturum_anahtari()
+    if not ders or sonuc.get("no") is None:
+        return None
+    cevaplandi = sonuc.get("durum") == "cevaplandi"
+    if OTURUM.sessiz_mi() or (arac == "soru_sor" and OLCME_ETIKETI.match(str(a.get("etiket") or ""))):
+        if arac == "soru_sor" or cevaplandi:  # sayılmayan soru: cevabı sonradan bekle(no) ile görülse de sayılmasın
+            OTURUM.cevap_sayildi(kimlik, ders, int(sonuc["no"]), say=False)
+        return None
+    if not cevaplandi or OTURUM.cevap_sayildi(kimlik, ders, int(sonuc["no"])) < KAYITSIZ_CEVAP_SINIRI:
+        return None
+    OTURUM.kayit_islendi(kimlik, ders)
+    return KAYIT_HATIRLATMASI
+
+
+SEKIL_HATIRLATMASI = "Bu %s makalenin Şekil %s var (görsel: %s). Bu bölümü anlatırken göster."  # yer, N + iyelik eki, görsel adı
+
+
+def _sekil_no_ekli(no):
+    """Onaylı cümledeki "Şekil N'si": sayının okunuşuna uyan iyelik eki (1'i, 2'si, 3'ü, 6'sı, 9'u, 10'u, 40'ı...).
+    Ek, sayının son sözcüğünün okunuşuna göre seçilir: bir, iki, üç, dört, beş, altı, yedi, sekiz, dokuz; sıfırla
+    bitenlerde onlar basamağı (on, yirmi, otuz, kırk, elli, altmış, yetmiş, seksen, doksan), yüzler (yüz), binler (bin)."""
+    s = str(no)
+    if not s.isdigit():
+        return s + "'si"
+    n = int(s)
+    birler = {1: "i", 2: "si", 3: "ü", 4: "ü", 5: "i", 6: "sı", 7: "si", 8: "i", 9: "u"}
+    onlar = {1: "u", 2: "si", 3: "u", 4: "ı", 5: "si", 6: "ı", 7: "i", 8: "i", 9: "ı"}
+    if n % 10:
+        ek = birler[n % 10]
+    elif n % 100:
+        ek = onlar[(n // 10) % 10]
+    elif n % 1000:
+        ek = "ü"      # yüz
+    else:
+        ek = "i" if n else "ı"   # bin; sıfır
+    return "%s'%s" % (s, ek)
+SEKIL_NO = re.compile(r"(?<![a-zçğıöşü])(?:şekil|sekil|figure|figür|figur|fig\.?)\s*[-_ ]?\s*(\d+[a-z]?)\b", re.I)
+
+
+def sekil_no(kimlik, baslik=None):
+    """Makale şeklinin numarası ("Şekil N"deki N): başlıktaki "Şekil 2" / "Figure 2" / "Fig. 2" ya da görsel adındaki
+    "sekil2" / "fig-2" kalıbından. Başka rakamdan (ör. "su2010-s3") numara ÇIKARILMAZ; bulunamazsa None."""
+    for metin_ in (baslik, kimlik):
+        e = SEKIL_NO.search(str(metin_ or ""))
+        if e:
+            return e.group(1)
+    return None
+
+
+def ders_sekilleri(ders):
+    """Dersin makaleden şekilleri: {görsel adı: {baslik, no, hedef, kaynak, sayfa}} (tools/ders_modeli.py). Şeklin
+    kendisi pakette yoktur; öğrencinin kendi PDF'inden çizilir. Ders okunamazsa boş."""
+    out = {}
+    try:
+        gorseller = dersin_modeli(ders).gorseller()
+    except Exception:
+        return out
+    for ad, g in gorseller.items():
+        m = g.get("makaleden")
+        if isinstance(m, dict) and m.get("kaynak"):
+            out[ad] = {"baslik": g.get("baslik"), "no": sekil_no(ad, g.get("baslik")), "hedef": g.get("hedef"),
+                       "kaynak": str(m["kaynak"]), "sayfa": m.get("sayfa")}
+    return out
+
+
+def _sayfadaki_sekiller(ders, sekiller, makale, sayfa):
+    """Eğitmen makale'nin PDF'inin sayfa'sını okudu: o sayfadaki şekiller. Şeklin sayfası dersin sayfa numarasıdır;
+    bu bilgisayardaki PDF kopyasındaki karşılığıyla karşılaştırılır (makale_sekil.pdf_sayfasi). Hedefin `sayfalar`
+    alanı NOT bölümü sırasıdır, PDF sayfası değildir: burada kullanılmaz, ikisi birbirine çevrilmez."""
+    out = []
+    for ad, g in sekiller.items():
+        if g["kaynak"] != str(makale):
+            continue
+        try:
+            if makale_sekil.pdf_sayfasi(ders, g["kaynak"], g["sayfa"]) == int(sayfa):
+                out.append(ad)
+        except (TypeError, ValueError):
+            continue
+    return out
+
+
+def makale_sekli_kurali(arac, a, sonuc):
+    """Makale şekli: iki açık yoldan.
+      (1) ders_oku(makale, sayfa): eğitmen bir makalenin PDF sayfasını okudu ve o sayfada şekil var  → "Bu sayfada ..."
+      (2) tahta(hedef):            eğitmen bir hedefi anlatıyor ve o hedefe bağlı şekil var            → "Bu hedefte ..."
+    Aynı şekil için oturumda BİR kez; şekil bu oturumda gösterildiyse ya da bu çağrının kendisi gösteriyorsa hiç.
+    Numarası bilinmeyen şekil (bkz. sekil_no) için cümle kurulamaz, hatırlatılmaz. Yalnız açık oturumun dersinde."""
+    kimlik, ders = _oturum_anahtari()
+    if not ders or (a.get("ders") or ders) != ders or OTURUM.sessiz_mi():
+        return None
+    sekiller = ders_sekilleri(ders)
+    if not sekiller:
+        return None
+    if arac == "ders_oku":
+        if sonuc.get("makale") is None or sonuc.get("sayfa") is None:
+            return None  # kaynağın paketteki sayfası (not bölümü) ya da ders özeti: PDF sayfası değil
+        yer, adaylar, bu_cagri = "sayfada", _sayfadaki_sekiller(ders, sekiller, sonuc["makale"], sonuc["sayfa"]), []
+    else:
+        hedefler = _hedefler(a.get("hedef"))
+        if not hedefler or _gonderilmedi(sonuc):
+            return None
+        yer, adaylar = "hedefte", [ad for ad, g in sekiller.items() if g["hedef"] in hedefler]
+        bu_cagri = gosterilen_gorseller(a.get("adimlar"))
+    if not adaylar:
+        return None
+    _gorselleri_tara()
+    gecilen = set(OTURUM.gosterilenler(kimlik, ders)) | set(OTURUM.hatirlatilanlar(kimlik, ders)) | set(bu_cagri)
+    yeni = [ad for ad in adaylar if ad not in gecilen and sekiller[ad]["no"]]
+    if not yeni:
+        return None
+    OTURUM.hatirlatildi(kimlik, ders, yeni)
+    return [SEKIL_HATIRLATMASI % (yer, _sekil_no_ekli(sekiller[ad]["no"]), ad) for ad in yeni]
+
+
+KURALLAR = kurallar_.Tablo([
+    kurallar_.Kural("once_anlat", kurallar_.ONCE, ("soru_sor",), lambda arac, a, sonuc: once_anlat_denetle(a),
+                    kurallar_.DURDUR, "Önce-anlat kipinde anlatılmamış ve hiç çalışılmamış hedefin sorusu gönderilmez."),
+    kurallar_.Kural("makale_sekli", kurallar_.SONRA, ("ders_oku", "tahta"), makale_sekli_kurali,
+                    kurallar_.HATIRLAT, "Şekli olan makale sayfası okununca ya da şeklin hedefi anlatılınca hatırlatır."),
+    kurallar_.Kural("kayit", kurallar_.SONRA, ("soru_sor", "bekle", "tahta_durumu"), kayit_kurali,
+                    kurallar_.HATIRLAT, "Üç cevap kayda işlenmediyse hatırlatır."),
+    kurallar_.Kural("bitis_onerisi", kurallar_.SONRA, ("tahta", "bekle", "dinle"), bitis_onerisi_kurali,
+                    kurallar_.HATIRLAT, "Etkin süre ~20 dakikayı geçince oturumda bir kez mola / bitiş önerisini hatırlatır."),
+], ayar_oku=lambda anahtar, varsayilan=None: _ayar(anahtar, varsayilan))
+
+
+def tahta_etkin_mi():
+    """Tahta sayfası bağlı VE mola verilmemiş mi? Sunucunun bildiği iki şey: sayfa bağlı mı (bagli) ve sayfanın son
+    bildirdiği durumda mola var mı (sayfa.mola). Sunucu kapalıysa ya da ikisinden biri bilinmiyorsa etkin sayılmaz.
+    Yalnız okur: bekleyen sözü almaz (durum?al=1 değil)."""
+    try:
+        d = _ham_istek("durum", zaman=2)
+    except Exception:
+        return False
+    sayfa = d.get("sayfa") if isinstance(d, dict) else None
+    return isinstance(sayfa, dict) and d.get("bagli") is True and sayfa.get("mola") is False
+
+
+def etkin_ornekle():
+    """Etkin süre için bir örnek alır (tools/oturum.py, "Etkin süre nasıl ölçülür"). Her araç çağrısının başında ve
+    sonunda, ayrıca hatırlatma kurallarına bakılmadan hemen önce çağrılır. Oturum açık değilse sunucuya sorulmaz."""
+    if not OTURUM.ders:
+        return
+    try:
+        OTURUM.ornek(tahta_etkin_mi())
+    except Exception:
+        pass  # süre ölçülemese de ders sürer
+
+
+def _sonuc_sozlugu(r):
+    """Araç sonucunun (metin() çıktısı) taşıdığı sözlük; sonuç tek bir JSON metin parçası değilse ya da hataysa None."""
+    try:
+        if r.get("isError") or len(r["content"]) != 1 or r["content"][0].get("type") != "text":
+            return None
+        veri = json.loads(r["content"][0]["text"])
+    except Exception:
+        return None
+    return veri if isinstance(veri, dict) else None
+
+
+def kuralli(arac, f):
+    """f aracını kural tablosundan geçirir: önce "once" kuralları (biri durdurursa araç çalışmaz), araç, sonra "sonra"
+    kuralları (cümleleri sonuca `hatirlatma` olarak eklenir). Tabloda bu araç için satır yoksa f olduğu gibi döner."""
+    if not (KURALLAR.bakilir_mi(kurallar_.ONCE, arac) or KURALLAR.bakilir_mi(kurallar_.SONRA, arac)):
+        return f
+
+    def g(a):
+        engel, hatirlatmalar = KURALLAR.once(arac, a)
+        if engel is not None:
+            return metin(engel)
+        r = f(a)
+        if not hatirlatmalar and not KURALLAR.bakilir_mi(kurallar_.SONRA, arac):
+            return r
+        veri = _sonuc_sozlugu(r)
+        if veri is None:
+            return r  # görüntü, düz yazı ya da hata: sonuca dokunulmaz
+        etkin_ornekle()  # uzun süren araçtan (anlatım, bekleme) sonra süre güncel olsun
+        hatirlatmalar = hatirlatmalar + KURALLAR.sonra(arac, a, veri)
+        if not hatirlatmalar:
+            return r
+        veri["hatirlatma"] = kurallar_.birlestir(hatirlatmalar)
+        return metin(veri)
+    g.__name__ = getattr(f, "__name__", arac)
+    g.kuralsiz = f
+    return g
+
+
+def gosterilenleri_kayda_isle(k, ders):
+    """Bu oturumda tahtada gösterilen görselleri öğrencinin kaydına işler: k["gosterilen_gorseller"] = {görsel: ilk
+    gösterildiği gün} (dersin bütün oturumlarının birikimi). Oturum kapanışı ayrı bir olay olmadığı için her kayit_yaz
+    ve ders_bitir'de işlenir. Alan boş da olsa yazılır: alanı OLMAYAN kayıt 4.1.3 öncesidir, gösterilenler bilinmiyordur
+    (rapor o kayıtta "gösterilmeyen şekiller" demez). Eski kayıtlar olduğu gibi okunur."""
+    try:
+        _gorselleri_tara()  # bekle:false ile sıraya girip biten gösterimler de sayılsın
+    except Exception:
+        pass
+    onceki = k.get("gosterilen_gorseller")
+    g = dict(onceki) if isinstance(onceki, dict) else {}
+    oturumda = OTURUM.gosterilenler(k.get("_kimlik"), ders) if ders else []
+    for ad in oturumda:
+        g.setdefault(ad, bugun())
+    k["gosterilen_gorseller"] = g
+    return oturumda
+
+
 def ar_kayit_oku(a):
+    _oturum_isle(a)
     k = kayit_yukle(a.get("ogrenci"), a.get("ders"))
     eg = egitmen_json(a.get("ders"))
     out = kayit_ozeti(k, eg)
@@ -792,6 +1251,7 @@ def ar_kayit_oku(a):
 
 
 def ar_kayit_yaz(a):
+    _oturum_isle(a)
     k = kayit_yukle(a.get("ogrenci"), a.get("ders"))
     eg = egitmen_json(a.get("ders")) or {}
     gecerli = {x["id"] for x in eg.get("hedefler", [])}
@@ -870,13 +1330,22 @@ def ar_kayit_yaz(a):
     if "mola" in a:
         k["mola"] = a.get("mola")
     damga = damgala(k, a.get("ders"), eg, b)
+    oturumda_gosterilen = gosterilenleri_kayda_isle(k, a.get("ders"))
     if a.get("oturum"):
         o = dict(a["oturum"], tarih=b, surum=damga)
+        # Oturum özeti (4.1.3, yalnız ek alan): bu oturumda gösterilen görseller ve bitiş önerisinin saati.
+        if oturumda_gosterilen:
+            o["gosterilen_gorseller"] = oturumda_gosterilen
+        onerildi = OTURUM.bitis_onerisi_saati(k.get("_kimlik"), a.get("ders"))
+        if onerildi:
+            o["bitis_onerisi"] = time.strftime("%H:%M", time.localtime(onerildi))
         if k["oturumlar"] and k["oturumlar"][-1].get("tarih") == b and not a["oturum"].get("yeni"):
             k["oturumlar"][-1].update(o)
         else:
             k["oturumlar"].append(o)
     yol = kayit_kaydet(k)
+    if a.get("cevaplar") or a.get("hedefler"):
+        OTURUM.kayit_islendi(*_oturum_anahtari())  # cevaplar kayda işlendi: kayıt hatırlatmasının sayacı sıfırlanır
     out = {"durum": "kaydedildi", "dosya": yol, "ozet": kayit_ozeti(k, eg)}
     if uyarilar:
         out["uyarilar"] = uyarilar
@@ -1117,6 +1586,8 @@ def ar_vaka_oku(a):
     if not os.path.exists(yol):
         raise ValueError("Vaka yok. vakalar aracıyla listeye bak.")
     hatalar, uyarilar, v = vaka_denetle.denetle(yol)
+    if not hatalar and a.get("ders"):
+        OTURUM.vaka_dersleri.add(a.get("ders"))  # Kemal, 29 Kasım: vaka karar soruları "önce anlat"tan muaf
     if hatalar:
         return metin({"durum": "kullanılamaz", "hatalar": hatalar,
                       "not": "Bu vaka kartında hata var; öğrenciye açma. Öğretmen tools/vaka_denetle.py ile düzeltmeli."}, hata=True)
@@ -1180,6 +1651,34 @@ SINAV_SONUC_TALIMAT = """Sınav bitti; tonun artık açık sözlü ve yapıcı. 
 Ders anlatma; öğretimi dersin eğitmenine bırak. Öğrenci itiraz ederse ilgili kaynak sayfasını göster; haklıysa söyle."""
 
 
+# Öğrencinin kendi makalelerinden yapılan sınavda (4.1.3) yukarıdaki talimatlara eklenen bölümler. Ders paketinden
+# yapılan sınavın talimatı değişmez. (Kural: egitmenler/nilgun.md, "Kaynağa bağlılık"; Kemal Üstün, 29 Kasım 2026.)
+SINAV_HAZIRLIK_KENDI_EK = """Bu sınav öğrencinin kendi makalelerinden yapılıyor ('sinav.makaleler'). Yukarıdaki adımlara şu farklarla uy:
+- Hazır hedef ve öğretmenin onayladığı soru yok; hedefleri sen önerirsin. Önce her makalenin metinli sayfalarını
+  ders_oku(ders='kendi-makalelerim', makale=<kimlik>, sayfa=<n>) ile oku.
+- En çok 'en_cok_hedef' kadar hedef öner. Her hedef: id (N1, N2 …), makale (makalenin kimliği), baslik (öğrencinin
+  yapabilmesi gereken iş, tek cümle), bloom ('bloom_sirasi' içinden) ve sayfalar (hedefin dayandığı, okuduğun sayfalar).
+- Hedefleri sinav_plani_kaydet'in hedefler alanıyla, sorularla birlikte gönder. Sorularda ders 'kendi-makalelerim',
+  hedef senin verdiğin id'dir; anahtarın her maddesinin sayfası o hedefin makalesindeki sayfadır. Program hedef
+  sayfalarının o makalede olduğunu denetler; hata dönerse düzelt ve planın tamamını yeniden gönder.
+- Dayanak yalnız bu makalelerde aranır. Dayanağı zayıf soru bu sınavda reddedilmez; raporda 'program doğrulayamadı'
+  diye işaretlenir. Dayanağı olmayan soru bu sınavda da reddedilir.
+- Sınavdan önce öğrenciye hedefleri öğretmenin değil senin belirlediğini söyle."""
+
+SINAV_SONUC_KENDI_EK = """Bu sınav öğrencinin kendi makalelerinden yapıldı:
+- Hedefleri öğretmenin değil senin belirlediğini söyle.
+- 'dogrulanamayan_sorular' içindeki sorularda cevap anahtarını programın doğrulayamadığını söyle; öğrenci yazılan
+  sayfaya kendisi de baksın. Bu sorular tekrar kartına yazılmadı."""
+
+
+def sinav_hazirlik_talimati(kendi=False):
+    return SINAV_HAZIRLIK_TALIMAT + ("\n\n" + SINAV_HAZIRLIK_KENDI_EK if kendi else "")
+
+
+def sinav_sonuc_talimati(kendi=False):
+    return SINAV_SONUC_TALIMAT + ("\n\n" + SINAV_SONUC_KENDI_EK if kendi else "")
+
+
 def sinav_klasoru(kimlik):
     return os.path.join(depo().klasor(kimlik), "sinavlar")  # alt klasörde: ders kaydı (*.json) sanılmasın
 
@@ -1217,6 +1716,7 @@ def bitmis_sinavlar(kimlik):
 
 def sinav_modu(etiket=None, kapat=False):
     """Tahtayı sınav görünümüne alır ya da çıkarır (tahta açık değilse sessizce geçer)."""
+    OTURUM.sessize_al(not kapat)  # sınav sürerken kural tablosu hatırlatma yapmaz
     try:
         _ham_istek("gonder", {"komut": {"tur": "sinav", "acik": not kapat, "etiket": etiket}, "bekle": 0.5}, 8)
     except Exception:
@@ -1257,21 +1757,76 @@ def olcme_sorulari(ders):
     return [s.get("soru") for f in formlar.values() for s in f if s.get("soru")]
 
 
+# Sınavın kaynağı sınav dosyasına yazılır (kaynak_turu). Alan yoksa sınav ders paketindendir (4.1.2 dosyaları).
+SINAV_KENDI = "kendi-makaleleri"
+SINAV_PAKET = "ders-paketi"
+SINAV_EN_COK_MAKALE = 6
+
+
+def sinav_kendi_mi(s):
+    return s.get("kaynak_turu") == SINAV_KENDI
+
+
 def sinav_dersleri(a):
     dersler_ = a.get("dersler") or ([a["ders"]] if a.get("ders") else [])
     if not isinstance(dersler_, list) or not dersler_:
         raise ValueError("dersler gerekli: sınavın yapılacağı ders ya da dersler")
     out = []
+    if makale_bulucu.KENDI in dersler_:
+        # Öğrencinin kendi makalelerinden sınav (4.1.3): hedefleri Nilgün önerir, dayanak kuralı farklıdır. İki kural
+        # tek sınavda karışmasın diye ders paketiyle birlikte açılmaz.
+        if len(set(dersler_)) > 1:
+            raise ValueError("Öğrencinin kendi makalelerinden sınav ders paketleriyle aynı sınavda yapılmaz; "
+                             "ya ders paketlerinden ya da yalnız 'kendi-makalelerim' ile çağır.")
+        return [makale_bulucu.KENDI]
     for d in dict.fromkeys(dersler_):
         ders_yolu(d)
-        if d == makale_bulucu.KENDI:
-            raise ValueError("Sınav şimdilik yalnız ders paketlerinden yapılır; öğrencinin kendi PDF'lerinden sınav "
-                             "sonraki sürümde.")
         if not os.path.isdir(ders_yolu(d)):
             raise ValueError("Ders bulunamadı: %s. dersler aracıyla listeye bak." % d)
         if not karne_.ders_hedefleri(ders_yolu(d)):
             raise ValueError("Bu derste öğrenme hedefi tanımlı değil; sınav planı kurulamaz: %s" % d)
         out.append(d)
+    return out
+
+
+def sinav_makale_metinleri():
+    """Kişisel kitaplıktaki makaleler, metni olan sayfalarıyla. Sayfa numarası dosya adından bütünüyle okunur
+    (makale_metinleri yalnız iki haneyi okur: sayfa-100.txt'yi yanlış sayar; sınavda sayfa denetimi buna dayanamaz)."""
+    out = []
+    for m in makale_metinleri(makale_bulucu.KENDI):
+        klasor = ders_yolu(makale_bulucu.KENDI, "makale-metin", m["klasor"])
+        if os.path.isdir(klasor):
+            m = dict(m, sayfalar=sorted(int(e.group(1)) for e in (re.fullmatch(r"sayfa-(\d+)\.txt", f)
+                                                                  for f in os.listdir(klasor)) if e))
+        out.append(m)
+    return out
+
+
+def sinav_makaleleri(a):
+    """Kendi makalelerinden sınav için seçilen makaleler: [{id, kisa, sayfalar}] (sayfalar: metni olan sayfalar)."""
+    egitmen_json(makale_bulucu.KENDI)  # kişisel kitaplık yoksa kurulur
+    hepsi = [m for m in sinav_makale_metinleri() if m["sayfalar"]]
+    var = [{"makale": m["id"], "kisa": m["kisa"], "sayfa_sayisi": len(m["sayfalar"])} for m in hepsi]
+    istenen = a.get("makaleler")
+    if not hepsi:
+        raise ValueError("'Kendi makalelerim'de metni okunabilen makale yok. Öğrenci önce makalesini eklesin "
+                         "(makale_ekle(ders='kendi-makalelerim') ya da makaleler sayfası).")
+    if not isinstance(istenen, list) or not istenen:
+        raise ValueError("makaleler gerekli: sınavın yapılacağı makalelerin kimlikleri. Öğrenciye hangi makalelerden "
+                         "sınav olmak istediğini sor. Kitaplıktaki makaleler: %s" % json.dumps(var, ensure_ascii=False))
+    out = []
+    for i in dict.fromkeys(str(x).strip() for x in istenen):
+        m = next((x for x in hepsi if x["id"].lower() == i.lower()), None)
+        if not m:
+            uyan = [x for x in hepsi if i.lower() in x["kisa"].lower() or i.lower() in x["id"].lower()]
+            m = uyan[0] if len(uyan) == 1 else None
+        if not m:
+            raise ValueError("Makale bulunamadı ya da metni yok: %s. Kitaplıktaki makaleler: %s"
+                             % (i, json.dumps(var, ensure_ascii=False)))
+        if m["id"] not in [x["id"] for x in out]:
+            out.append({"id": m["id"], "kisa": m["kisa"], "sayfalar": list(m["sayfalar"])})
+    if len(out) > SINAV_EN_COK_MAKALE:
+        raise ValueError("Bir sınavda en çok %d makale olabilir." % SINAV_EN_COK_MAKALE)
     return out
 
 
@@ -1313,7 +1868,10 @@ def ar_sinav_hazirla(a):
         soru = json.loads(json.dumps(soru, ensure_ascii=False).replace("egitmen_hazirla", "sinav_hazirla"))
         return metin({"egitmen": NILGUN_AD, "ogrenci": soru,
                       "sonraki_cagri": "Öğrenci kim olduğunu söyleyince sinav_hazirla'yı aynı dersler ve süreyle yeniden çağır."})
-    hedefler, sorulmayan = sinav_hedefleri(kimlik, dersler_, sure)
+    kendi = dersler_ == [makale_bulucu.KENDI]
+    makaleler_ = sinav_makaleleri(a) if kendi else None
+    # Kendi makalelerinde hedefleri Nilgün önerir (sinav_plani_kaydet ile gelir); kitaplığın iki genel hedefi sorulmaz.
+    hedefler, sorulmayan = ([], []) if kendi else sinav_hedefleri(kimlik, dersler_, sure)
     no = time.strftime("%Y%m%d-%H%M%S")
     ek = 1
     while os.path.exists(sinav_yolu(kimlik, no)):
@@ -1321,8 +1879,25 @@ def ar_sinav_hazirla(a):
         no = "%s-%d" % (no[:15], ek)
     s = {"tur": sinav_.TUR, "surum": sinav_.SURUM, "no": no, "durum": "hazirlaniyor", "dersler": dersler_, "sure": sure,
          "olusturma": time.strftime("%Y-%m-%dT%H:%M:%S"), "hedefler": hedefler, "sorular": [], "cevaplar": [],
-         "surum_damgasi": {"program": SURUM, "egitmen": NILGUN, "kural_izi": kural_izi(NILGUN)}}
+         "surum_damgasi": {"program": SURUM, "egitmen": NILGUN, "kural_izi": kural_izi(NILGUN)},
+         # Bu sınav hangi dayanak kuralıyla yapıldı (sınav dosyasında yazılı kalır).
+         "kaynak_turu": SINAV_KENDI if kendi else SINAV_PAKET,
+         "dayanak_kurali": sinav_.dayanak_kurali(True if kendi else None)}
+    if kendi:
+        s.update(makaleler=makaleler_, hedef_belirleyen="nilgun")
     sinav_yaz(kimlik, s)
+    if kendi:
+        bilgi = depo().defter()["ogrenciler"].get(kimlik) or {}
+        return metin({
+            "egitmen": NILGUN_AD, "kurallar": _metin_oku(os.path.join(KOK, "egitmenler", NILGUN + ".md")),
+            "ogrenci": {"ad": bilgi.get("ad") or kimlik, "kimlik": kimlik, "not": OGRENCI_TALIMAT % kimlik},
+            "sinav": {"sinav": no, "sure": sure, "kaynak": "öğrencinin kendi makaleleri", "ders": makale_bulucu.KENDI,
+                      "makaleler": [{"makale": m["id"], "kisa": m["kisa"], "metinli_sayfalar": m["sayfalar"]}
+                                    for m in makaleler_],
+                      "hedefler": [], "hedef_sayisi": 0, "hedefleri_belirleyen": "Nilgün",
+                      "en_cok_hedef": sinav_.NILGUN_HEDEF_EN_COK[sure], "dayanak_kurali": s["dayanak_kurali"],
+                      "bloom_sirasi": BLOOM},
+            "talimat": sinav_hazirlik_talimati(kendi=True)})
     ders_bilgisi = []
     for d in dersler_:
         eg = egitmen_json(d) or {}
@@ -1343,13 +1918,45 @@ def ar_sinav_hazirla(a):
                      "bu_sinavda_sorulmayan_hedefler": [sinav_.anahtar(h["ders"], h["id"]) for h in sorulmayan] or None,
                      "onceki_sinav": ({"tarih": onceki[-1].get("tarih"), "yuzde": onceki[-1].get("yuzde")} if onceki else None),
                      "bloom_sirasi": BLOOM},
-           "talimat": SINAV_HAZIRLIK_TALIMAT}
+           "talimat": sinav_hazirlik_talimati()}
     return metin(out)
 
 
 def _sinav_dayanak(ders, madde):
     sonuclar, oz = bilgi_bankasi.ara_ve_dayanak(madde, ders, None, 4, model=anlam_modeli())
     return oz["dayanak"], [x["sayfa"] for x in sonuclar if x.get("sayfa")]
+
+
+def _sinav_dayanak_makale(makale_adlari):
+    """Kendi makalelerinden sınavda dayanak yalnız sınav için seçilen makalelerin sayfalarında aranır."""
+    def fn(ders, madde):
+        sonuclar, oz = bilgi_bankasi.ara_ve_dayanak(madde, ders, "kaynak", 4, model=anlam_modeli(),
+                                                    makaleler=list(makale_adlari))
+        return oz["dayanak"], [x["sayfa"] for x in sonuclar if x.get("sayfa")]
+    return fn
+
+
+def _sinav_plani_kendi(a, kimlik, s):
+    """Kendi makalelerinden sınavın planı: önce Nilgün'ün hedefleri (sayfalar makalede var mı), sonra sorular."""
+    # Makalenin metni sınav hazırlanırken değişmiş olabilir: sayfalar kayıt anında yeniden okunur.
+    simdi = {m["id"]: m for m in sinav_makale_metinleri()}
+    makaleler_ = [{"id": m["id"], "kisa": (simdi.get(m["id"]) or m)["kisa"],
+                   "sayfalar": list((simdi.get(m["id"]) or {}).get("sayfalar") or [])} for m in s.get("makaleler") or []]
+    hedefler, hatalar = sinav_.hedef_denetle(a.get("hedefler"), makaleler_, makale_bulucu.KENDI, s["sure"], BLOOM)
+    s["plan_denemesi"] = int(s.get("plan_denemesi") or 0) + 1
+    if hatalar:
+        sinav_yaz(kimlik, s)
+        return None, metin({"durum": "eksik", "sinav": s["no"], "kaydedilmedi": True, "deneme": s["plan_denemesi"],
+                            "hedef_hatalari": hatalar,
+                            "not": "Plan kaydedilmedi: hedeflerde hata var. Hedefleri düzelt ve planın tamamını "
+                                   "(hedefler ve sorular) yeniden gönder."})
+    sayfalar = {m["id"]: m["sayfalar"] for m in makaleler_}
+    r = sinav_.plan_denetle(a.get("sorular"), hedefler, {makale_bulucu.KENDI: None},
+                            dayanak_fn=_sinav_dayanak_makale([m["kisa"] for m in makaleler_]),
+                            cikarilan=a.get("cikarilan_hedefler"),
+                            zayif_kabul=s.get("dayanak_kurali") == sinav_.KURAL_ZAYIF_ISARET,
+                            gecerli_sayfalar={sinav_.anahtar(h["ders"], h["id"]): sayfalar[h["makale"]] for h in hedefler})
+    return (hedefler, r), None
 
 
 def ar_sinav_plani_kaydet(a):
@@ -1362,21 +1969,33 @@ def ar_sinav_plani_kaydet(a):
             bilgi_bankasi.dizinle(sessiz=True)
         finally:
             _DIZIN_KILIDI.release()
-    sayfa = {}
-    for d in dersler_:
-        kay = (egitmen_json(d) or {}).get("kaynak") or {}
-        sayfa[d] = kay.get("sayfaSayisi") if isinstance(kay, dict) else None
-    r = sinav_.plan_denetle(a.get("sorular"), s["hedefler"], sayfa,
-                            onayli={d: [x["soru"] for x in onayli_sorular(d)] for d in dersler_},
-                            olcme={d: olcme_sorulari(d) for d in dersler_},
-                            dayanak_fn=_sinav_dayanak, cikarilan=a.get("cikarilan_hedefler"))
-    s["plan_denemesi"] = int(s.get("plan_denemesi") or 0) + 1
+    kendi = sinav_kendi_mi(s)
+    if kendi:
+        sonuc_, hata = _sinav_plani_kendi(a, kimlik, s)
+        if hata:
+            return hata
+        hedefler_, r = sonuc_
+    else:
+        if a.get("hedefler"):
+            raise ValueError("Bu sınavın hedefleri ders paketinden gelir ve değiştirilemez; hedefler yalnız öğrencinin "
+                             "kendi makalelerinden yapılan sınavda gönderilir.")
+        sayfa = {}
+        for d in dersler_:
+            kay = (egitmen_json(d) or {}).get("kaynak") or {}
+            sayfa[d] = kay.get("sayfaSayisi") if isinstance(kay, dict) else None
+        r = sinav_.plan_denetle(a.get("sorular"), s["hedefler"], sayfa,
+                                onayli={d: [x["soru"] for x in onayli_sorular(d)] for d in dersler_},
+                                olcme={d: olcme_sorulari(d) for d in dersler_},
+                                dayanak_fn=_sinav_dayanak, cikarilan=a.get("cikarilan_hedefler"))
+        s["plan_denemesi"] = int(s.get("plan_denemesi") or 0) + 1
     if r["eksik_hedefler"] or not r["sorular"]:
         sinav_yaz(kimlik, s)
         return metin({"durum": "eksik", "sinav": s["no"], "kaydedilmedi": True, "deneme": s["plan_denemesi"],
                       "eksik_hedefler": r["eksik_hedefler"], "reddedilen": r["reddedilen"], "uyarilar": r["uyarilar"] or None,
                       "not": "Plan kaydedilmedi. Eksik hedefler için kaynağa dayanan, hedef düzeyinde soru yaz ve planın "
                              "tamamını yeniden gönder. İki denemede olmuyorsa hedefi cikarilan_hedefler ile çıkar."})
+    if kendi:
+        s["hedefler"] = hedefler_
     s.update(sorular=r["sorular"], cikarilan=r["cikarilan"], durum="hazir", plan_saati=time.strftime("%Y-%m-%dT%H:%M:%S"))
     sinav_yaz(kimlik, s)
     n = len(sinav_.sorulan_hedefler(s))
@@ -1390,6 +2009,11 @@ def ar_sinav_plani_kaydet(a):
         out["cikarilan_hedefler"] = r["cikarilan"]
     if r["uyarilar"]:
         out["uyarilar"] = r["uyarilar"]
+    if kendi:
+        zayif = [{"no": q["no"], "hedef": q["hedef"], "duzey": q["duzey"]} for q in s["sorular"] if q.get("dayanak") == "zayif"]
+        out["hedefleri_belirleyen"] = "Nilgün"
+        if zayif:
+            out["dogrulanamayan_sorular"] = {"isaret": sinav_.DOGRULANAMADI, "sorular": zayif}
     return metin(out)
 
 
@@ -1450,30 +2074,43 @@ def ar_sinav_bitir(a):
         q = sinav_.sonraki(s)
         raise ValueError("Sınav bitmedi; sıradaki soru %d. Öğrenci bırakmak istiyorsa yarim: true ile çağır." % q["no"])
     b = bugun()
-    onceki = [o for o in bitmis_sinavlar(kimlik) if sorted(o.get("dersler") or []) == sorted(s["dersler"])]
+    kendi = sinav_kendi_mi(s)
+    # Kendi makalelerinden sınavlar birbiriyle karşılaştırılmaz: makaleler ve Nilgün'ün hedefleri her sınavda başkadır.
+    onceki = [] if kendi else \
+        [o for o in bitmis_sinavlar(kimlik) if sorted(o.get("dersler") or []) == sorted(s["dersler"])]
     kars = sinav_.karsilastir(dict(r, hedefler=r["hedefler"]), onceki[-1] if onceki else None)
     s.update(durum="bitti" if r["tamamlandi"] else "yarim", tarih=b, bitis=time.strftime("%Y-%m-%dT%H:%M:%S"),
              sonuc_ozeti={"tarih": b, "yuzde": r["yuzde"], "puan": r["puan"], "en_yuksek": r["en_yuksek"],
                           "hedefler": [{"ders": h["ders"], "hedef": h["hedef"], "puan": h["puan"]} for h in r["hedefler"]]})
+    if kendi:
+        s["sonuc_ozeti"].update(kaynak_turu=SINAV_KENDI, dayanak_kurali=s.get("dayanak_kurali"),
+                                dogrulanamayan_sorular=(r.get("dogrulanamayan_sorular") or {}).get("sorular") or [])
     adlar, tavsiye, kart_sayisi = {}, [], 0
     yeniden = gun_ekle(b, 7)
     for d in s["dersler"]:
         eg = egitmen_json(d) or {}
         adlar[d] = eg.get("baslik") or ders_json(d).get("title") or d
+        if kendi:
+            adlar[d] = "%s (%s)" % (adlar[d], "; ".join(m["kisa"] for m in s.get("makaleler") or []))
         zayif = [h for h in r["zayif_hedefler"] if h["ders"] == d]
         if zayif:
             tavsiye.append({"ders": d, "ders_adi": adlar[d], "egitmen": (EGITMENLER.get(eg.get("egitmen") or "inci") or "").split(" (")[0],
                             "hedefler": ["%s %s" % (h["hedef"], h.get("baslik") or "") for h in zayif]})
-        # Ders kaydına yalnız özet: eğitmen "sınavda zayıf kalan hedefler"i görür, puanı görmez (ortak.md §11).
-        k = kayit_yukle(kimlik, d)
-        k.setdefault("sinavlar", []).append({
-            "sinav": s["no"], "tarih": b, "sure": s["sure"], "yarim": not r["tamamlandi"],
-            "hedefler": {h["hedef"]: h["puan"] for h in r["hedefler"] if h["ders"] == d and h["puan"] is not None},
-            "zayif": [h["hedef"] for h in zayif]})
-        kayit_kaydet(k)
+        if not kendi:
+            # Ders kaydına yalnız özet: eğitmen "sınavda zayıf kalan hedefler"i görür, puanı görmez (ortak.md §11).
+            k = kayit_yukle(kimlik, d)
+            k.setdefault("sinavlar", []).append({
+                "sinav": s["no"], "tarih": b, "sure": s["sure"], "yarim": not r["tamamlandi"],
+                "hedefler": {h["hedef"]: h["puan"] for h in r["hedefler"] if h["ders"] == d and h["puan"] is not None},
+                "zayif": [h["hedef"] for h in zayif]})
+            kayit_kaydet(k)
+        # Kendi makalelerinden sınav ders kaydına yazılmaz (Nilgün'ün hedef kimlikleri o sınava özeldir; eğitmenin
+        # "sınavda zayıf kalan hedefler" özetinde anlamsız kalır). Programın doğrulayamadığı cevap anahtarı tekrar
+        # kartına da yazılmaz: kart, doğrulanmamış bilgiyi doğruymuş gibi tekrar ettirmesin.
         kartlar = [{"soru": x["soru"], "hedef": x["hedef"], "ornek_cevap": "; ".join(m["madde"] for m in x["beklenen"]),
                     "sayfalar": sorted({m["sayfa"] for m in x["beklenen"] if m.get("sayfa")})}
-                   for x in r["sorular"] if x["ders"] == d and x["sonuc"] != "tam" and x["duzey"] != "ust"]
+                   for x in r["sorular"] if x["ders"] == d and x["sonuc"] != "tam" and x["duzey"] != "ust"
+                   and not x.get("isaret")]
         kart_sayisi += len(ders_sonu.sinav_kartlari_ekle(kimlik, d, kartlar)) if kartlar else 0
     tavsiye_md = "\n".join("- %s: %s. %s ile çalış." % (t["ders_adi"], "; ".join(t["hedefler"]), t["egitmen"]) for t in tavsiye)
     tavsiye_md = (tavsiye_md + "\n- Yeniden sınav: %s ya da sonrası." % yeniden) if tavsiye else \
@@ -1481,9 +2118,13 @@ def ar_sinav_bitir(a):
     sinav_yaz(kimlik, s)
     rapor = depo().metin_yaz(kimlik, "sinavlar", s["no"] + ".md", sinav_.rapor_md(s, r, adlar, kars, tavsiye_md))
     sinav_modu(kapat=True)
-    return metin({"durum": s["durum"], "sinav": s["no"], "sonuc": r, "onceki_sinavla_karsilastirma": kars,
-                  "tavsiye": {"calisilacak": tavsiye, "yeniden_sinav": yeniden}, "tekrar_karti": kart_sayisi,
-                  "rapor_dosyasi": rapor, "talimat": SINAV_SONUC_TALIMAT})
+    out = {"durum": s["durum"], "sinav": s["no"], "sonuc": r, "onceki_sinavla_karsilastirma": kars,
+           "tavsiye": {"calisilacak": tavsiye, "yeniden_sinav": yeniden}, "tekrar_karti": kart_sayisi,
+           "rapor_dosyasi": rapor, "talimat": sinav_sonuc_talimati(kendi)}
+    if kendi:
+        out["hedefleri_belirleyen"] = sinav_.HEDEFI_NILGUN_BELIRLEDI
+        out["dayanak_kurali"] = s.get("dayanak_kurali")
+    return metin(out)
 
 
 # ---------- Dersler arası tekrar ----------
@@ -1647,6 +2288,7 @@ def test_formu(a, k=None):
 
 def ar_olcme_testi(a):
     test_formu(a)  # önce girdileri denetle
+    OTURUM.sessize_al(True)  # ölçme testi sürerken kural tablosu hatırlatma yapmaz (olcme_kaydet açar)
     tur, ders = a["tur"], a["ders"]
     k = kayit_yukle(a["ogrenci"].strip(), ders)
     yeni_grup = "olcme_grubu" not in k
@@ -1679,6 +2321,7 @@ def ar_olcme_testi(a):
 
 def ar_olcme_kaydet(a):
     test_formu(a)
+    OTURUM.sessize_al(False)
     tur, ders = a["tur"], a["ders"]
     k = kayit_yukle(a["ogrenci"].strip(), ders)
     eg, o, form, ogr = test_formu(a, k)
@@ -1929,13 +2572,8 @@ def dikte_durumu(d):
     return out
 
 
-# Serbest çizim (draw.shapes) alanları: tahta bilinmeyen alanı sessizce yok sayar; Claude yanlış tahmin etmesin diye uyarılır.
-SEKIL_ORTAK = {"kind", "id", "color", "fill", "opacity", "stroke", "width", "dashed"}
-SEKIL_ALANLARI = {
-    "line": ({"x1", "y1", "x2", "y2"}, set()), "arrow": ({"x1", "y1", "x2", "y2"}, set()),
-    "rect": ({"x", "y", "w", "h"}, {"r"}), "ellipse": ({"cx", "cy", "rx"}, {"ry"}),
-    "path": ({"d"}, set()), "text": ({"x", "y", "text"}, {"size", "anchor"}),
-}
+# Serbest çizim (draw.shapes) alanları ve bütün tahta komutları tek yerde tanımlıdır: schema/tahta-komutlari.json.
+# Denetleyici tools/komut_denetle.py'dir; tahta bilinmeyen alanı sessizce yok saydığı için Claude uyarılır.
 
 
 _SABLONLAR = {}
@@ -2036,29 +2674,7 @@ def sablon_uyarilari(c, yer):
 
 def cizim_uyarilari(adimlar):
     """draw komutlarında: şekillerde bilinmeyen tür/alan ya da eksik zorunlu alan; şablonlarda bilinmeyen ad."""
-    out = []
-    for i, adim in enumerate(adimlar or [], 1):
-        for c in (adim or {}).get("komutlar") or []:
-            if not isinstance(c, dict) or c.get("type") != "draw":
-                continue
-            out += sablon_uyarilari(c, "adım %d" % i)
-            for j, sh in enumerate(c.get("shapes") or [], 1):
-                if not isinstance(sh, dict):
-                    continue
-                yer = "adım %d, şekil %d%s" % (i, j, " (id %s)" % sh["id"] if sh.get("id") else "")
-                tur = sh.get("kind")
-                if tur not in SEKIL_ALANLARI:
-                    out.append("%s: bilinmeyen kind %r (line|arrow|rect|ellipse|path|text); şekil çizilmedi" % (yer, tur))
-                    continue
-                gerekli, istege = SEKIL_ALANLARI[tur]
-                eksik = sorted(gerekli - set(sh))
-                fazla = sorted(set(sh) - gerekli - istege - SEKIL_ORTAK)
-                if eksik:
-                    out.append("%s: %s için eksik alan %s" % (yer, tur, ", ".join(eksik)))
-                if fazla:
-                    out.append("%s: %s bu alanları tanımıyor, yok sayıldı: %s (geçerli: %s)" % (
-                        yer, tur, ", ".join(fazla), ", ".join(sorted(gerekli | istege | SEKIL_ORTAK))))
-    return out
+    return komut_denetle.cizim_uyarilari(adimlar, sablon_uyarilari)
 
 
 def dersle_ilgili_sablonlar(ders, eg, d, en_cok=4):
@@ -2079,17 +2695,96 @@ def dersle_ilgili_sablonlar(ders, eg, d, en_cok=4):
     return sorted(puan, key=lambda a: -puan[a])[:en_cok]
 
 
+def _veri_alani_ozeti(tanim):
+    """Sözlükteki bir veri alanının Claude'a gösterilen özeti: tür, zorunluluk, seçenekler, açıklama; iç alanlar."""
+    tur = tanim.get("tur") or "herhangi"
+    parca = [" | ".join(tanim["secenekler"]) if tanim.get("secenekler") else
+             " ya da ".join(komut_denetle._TUR_ADI.get(t, t) for t in (tur if isinstance(tur, list) else [tur]))]
+    if tanim.get("zorunlu"):
+        parca.append("zorunlu")
+    if tanim.get("varsayilan") is not None:
+        parca.append("varsayılan %s" % tanim["varsayilan"])
+    ozet = ", ".join(parca) + (". " + tanim["aciklama"] if tanim.get("aciklama") else "")
+    ic = tanim.get("oge") or tanim.get("alanlar")
+    if not ic:
+        return ozet
+    return {"aciklama": ozet, "her_oge" if tanim.get("oge") else "alanlar": {k: _veri_alani_ozeti(v) for k, v in ic.items()}}
+
+
+# Örnek veri uydurmadır (hiçbir makaleden alınmadı); yalnız komutun biçimini gösterir.
+_KAVRAM_ORNEKLERI = {
+    "orman-grafigi": {"type": "draw", "template": "orman-grafigi", "veri": {
+        "olcu": "RR", "baslik": "Örnek (uydurma veri)",
+        "calismalar": [{"ad": "Örnek A 2001", "etki": 0.72, "alt": 0.51, "ust": 1.02, "agirlik": 40},
+                       {"ad": "Örnek B 2004", "etki": 0.90, "alt": 0.70, "ust": 1.16, "agirlik": 60}],
+        "ozet": {"etki": 0.83, "alt": 0.68, "ust": 1.01}, "sol_etiket": "Deney lehine", "sag_etiket": "Kontrol lehine",
+        "kaynak": {"makale": "<dersin makale kimliği>", "sayfa": 7}}},
+}
+_KAVRAM_KURALLARI = {
+    "orman-grafigi": [
+        "Koordinat yazma: eksen, kare boyutu, elmas ve sayı sütunu şablon tarafından hesaplanır. shapes ile orman grafiği çizme.",
+        "Sayıları kaynaktaki gibi ver (ondalık nokta ile: 0.75); tahtada Türkçe ondalık virgülle yazılır. alt ≤ etki ≤ ust.",
+        "Kaynak: veri.kaynak {makale, sayfa} dersin makale listesindeki bir makaleyi göstermeli (tahta aracına ders alanını da "
+        "ver). Kaynak yoksa, eksikse ya da makale derste yoksa grafiğin altına 'Taslak: veriler kaynaktan doğrulanmadı' yazılır. "
+        "Kaynakta olmayan sayı uydurma; kavramı anlatmak için örnek veri kullanıyorsan baslik'ta örnek olduğunu söyle.",
+        "En çok 15 çalışma; ad kısa olsun (yazar ve yıl), uzun ad kısaltılır.",
+        "Üstüne not ya da ok eklemek için sonraki komutta ekle:true ile şekil gönder (template yazmadan); viewBox 0 0 160 90.",
+    ],
+}
+
+
+def kavram_ozeti(ad):
+    """Kavramsal şablonun Claude'a gösterilen bilgisi (alanlar komut sözlüğünden gelir)."""
+    t = komut_denetle.kavram_sablonu(ad)
+    if not t:
+        return None
+    out = {"template": ad, "ad": t.get("ad"), "tur": "kavramsal (veriyle beslenen)", "aciklama": t.get("aciklama"),
+           "veri": {k: _veri_alani_ozeti(v) for k, v in (t.get("veri") or {}).items()},
+           "kullanim": "draw{template:'%s', veri:{...}, title?}. variant, labels, highlight, isaretle bu şablonda çalışmaz." % ad}
+    if _KAVRAM_KURALLARI.get(ad):
+        out["kurallar"] = _KAVRAM_KURALLARI[ad]
+    if _KAVRAM_ORNEKLERI.get(ad):
+        out["ornek"] = _KAVRAM_ORNEKLERI[ad]
+    return out
+
+
+def kavram_kaynaklarini_bagla(adimlar, ders):
+    """Kaynak kuralı: kavramsal şablonların veri.kaynak alanını dersin makale listesine bağlar (komutları yerinde
+    değiştirir; bkz. komut_denetle.kavram_kaynagini_bagla). Makalenin kısa adını program yazar; derste olmayan makale
+    kaynak sayılmaz ve grafik taslak notuyla çizilir. Döner: uyarılar."""
+    out, makaleler = [], None
+    for i, adim in enumerate(adimlar or [], 1):
+        for c in (adim or {}).get("komutlar") or [] if isinstance(adim, dict) else []:
+            if not isinstance(c, dict) or c.get("type") != "draw" or komut_denetle.kavram_sablonu(c.get("template")) is None:
+                continue
+            if makaleler is None:
+                try:
+                    makaleler = {str(k["id"]): k.get("kisa") or k.get("baslik") or str(k["id"])
+                                 for k in (makale_bulucu.kaynaklar(ders) if ders else [])}
+                except Exception:
+                    makaleler = {}
+            out += komut_denetle.kavram_kaynagini_bagla(c, makaleler, yer="adım %d" % i)
+    return out
+
+
 def ar_sablon_bilgisi(a):
     ad = (a.get("template") or "").strip()
     tum = sablonlar()
     if not tum:
         raise ValueError("Şablon dökümü (tools/sablonlar.json) bulunamadı.")
+    kavramsal = komut_denetle.kavram_sablonlari()
     if not ad:
-        return metin({"sablonlar": {k: {"ad": v["ad"], "varyantlar": v["varyantlar"]} for k, v in tum.items()},
-                      "not": "Parça adları için sablon_bilgisi(template: '<ad>') çağır."})
+        out = {"sablonlar": {k: {"ad": v["ad"], "varyantlar": v["varyantlar"]} for k, v in tum.items()},
+               "not": "Parça adları için sablon_bilgisi(template: '<ad>') çağır."}
+        if kavramsal:
+            out["kavramsal_sablonlar"] = {k: {"ad": v.get("ad")} for k, v in kavramsal.items()}
+            out["kavramsal_notu"] = "Kavramsal şablon veri alır (draw{template, veri}); alanları için sablon_bilgisi(template: '<ad>') çağır."
+        return metin(out)
+    if ad in kavramsal:
+        return metin(kavram_ozeti(ad))
     o = sablon_ozeti(ad, a.get("variant"))
     if not o:
-        raise ValueError("'%s' şablonu yok. Geçerli: %s" % (ad, ", ".join(sorted(tum))))
+        raise ValueError("'%s' şablonu yok. Geçerli: %s" % (ad, ", ".join(sorted(tum) + sorted(kavramsal))))
     o["kullanim"] = ("draw{template, variant, labels:'hepsi'|[parça], highlight:[parça], gecis:sn, olcu:false, "
                      "isaretle:{soru, dogru:[parça]}, etiket_surukle:{etiketler:[parça]}}. Parça KİMLİKLERİNİ (soldaki adlar) "
                      "kullan; tahtada sağdaki Türkçe ad görünür. olcu:false hazır etiketlerdeki şematik sayıları (mm) yazmaz: "
@@ -2101,19 +2796,45 @@ def ar_tahta(a):
     adimlar = a.get("adimlar") or []
     if not isinstance(adimlar, list) or not adimlar:
         raise ValueError("adimlar boş")
+    if _hedefler(a.get("hedef")):
+        # Hedefli anlatım: vakadan derse dönüldü; vaka muafiyeti biter, "önce anlat" yeniden işler.
+        OTURUM.vaka_dersleri.discard(a.get("ders") or OTURUM.ders)
+    # Kaynak kuralı (4.1.3): kavramsal şablonun kaynağı dersin makale listesine bağlanır. Günlükten önce yapılır:
+    # kaydedilen bölüm de yalnız doğrulanmış kaynağı taşır.
+    kaynak_uyari = kavram_kaynaklarini_bagla(adimlar, a.get("ders") or OTURUM.ders)
+    # Günlük için adımların gönderilmeden önceki hâli (videolari_coz video kimliğini bu bilgisayardaki dosya yoluna çevirir).
+    gunluk_kaydi = None
+    if gunluk_acik():
+        gunluk_kaydi = {"ders": a.get("ders") or OTURUM.ders, "adimlar": json.loads(json.dumps(adimlar)),
+                        "hedef": _hedefler(a.get("hedef")), "bolum": a.get("bolum")}
+    gorseller = gosterilen_gorseller(adimlar)
     videolari_coz(adimlar, a.get("ders"))
     komut = {"tur": "adimlar", "adimlar": adimlar}
     if a.get("ders"):
         komut["ders"] = a["ders"]
-    uyari = cizim_uyarilari(adimlar)
+    uyari = cizim_uyarilari(adimlar) + kaynak_uyari
+    komut_uyari = komut_denetle.komut_uyarilari(adimlar)  # yalnız uyarır; komut olduğu gibi gider
+    # Bölüm planı (4.1.3): bu anlatım planın hangi bölümü? Tahta, anlatım oynamaya başlayınca sayacı ilerletir.
+    bolum = a.get("bolum")
+    if bolum is not None:
+        if komut_denetle.bolum_gosterimi_mi(bolum):
+            komut["bolum"] = bolum.strip() if isinstance(bolum, str) else bolum
+        else:
+            komut_uyari = komut_uyari + ["bolum %r anlaşılmadı (tam sayı: 1'den başlayan sıra; yazı: bölümün id'si); "
+                                         "bölüm sayacı değişmedi" % (bolum,)]
     r = gonder(komut, a.get("bekle", True) is not False)
+    _gunluk_izle(r, gunluk_kaydi)
+    _anlatim_izle(r, a.get("ders") or OTURUM.ders, _hedefler(a.get("hedef")), gorseller)
     if uyari and isinstance(r, dict):
         r["cizim_uyarilari"] = uyari[:12]
         r["cizim_notu"] = "Bu şekiller istediğin gibi çizilmemiş olabilir; tahta_durumu(goruntu: true) ile bak."
+    if komut_uyari and isinstance(r, dict):
+        r["komut_uyarilari"] = komut_uyari[:12]
     return metin(r)
 
 
 def ar_soru_sor(a):
+    # "Önce anlat" denetimi kural tablosunun ilk satırıdır (KURALLAR); soru buraya ancak kural durdurmadıysa gelir.
     komut = {"tur": "soru", "soru": a.get("soru"), "secenekler": a.get("secenekler")}
     for k in ("dogru", "aciklama", "anlat", "etiket"):
         if a.get(k) is not None:
@@ -2146,7 +2867,11 @@ def ar_tahta_durumu(a):
                             {"type": "text", "text": json.dumps(bilgi, ensure_ascii=False)}]}
     if a.get("no"):
         try:
-            return metin(_suruyor_notu(uzun_bekle(int(a["no"]))))
+            r = _suruyor_notu(uzun_bekle(int(a["no"])))
+            _anlatim_sonucu(int(a["no"]), r)  # beklenen bir anlatımsa ve bittiyse hedefi anlatılmış sayılır
+            if gunluk_acik():
+                _gunluk_tara()  # ondan önce sıraya girip biten çağrılar da günlüğe geçsin
+            return metin(r)
         except urllib.error.URLError:
             return metin({"durum": "bağlı değil"})
     try:
@@ -2233,24 +2958,72 @@ def videolari_coz(adimlar, ders):
             c.pop("video", None)
 
 
+def _bekletilenleri_izle(r):
+    """anlatima_devam sonucu: bekletilen anlatımlar numara aldı (r['bekletilen']: [{bekletme, no}]). Hedefleri artık
+    numarayla izlenir. Döner: numaralar (oynama sırasıyla)."""
+    nolar = []
+    for x in (r.get("bekletilen") or []) if isinstance(r, dict) else []:
+        if not isinstance(x, dict) or x.get("no") is None:
+            continue
+        nolar.append(int(x["no"]))
+        with _GUNLUK_KILIT:
+            kayit = _GUNLUK_BEKLETILEN.pop(x.get("bekletme"), None)
+            if kayit:
+                _GUNLUK_BEKLEYEN[int(x["no"])] = kayit
+        iz = OTURUM.bekletilen_al(x.get("bekletme"))
+        if iz:
+            OTURUM.anlatim_bekliyor(int(x["no"]), iz[0], iz[1])
+        gorsel_izi = OTURUM.bekletilen_gorsel_al(x.get("bekletme"))
+        if gorsel_izi:
+            OTURUM.gorsel_bekliyor(int(x["no"]), gorsel_izi[0], gorsel_izi[1])
+    return nolar
+
+
+def _bitenleri_isle(nolar):
+    """Bitişi tek tek beklenmemiş komutların (bekletilip sırayla oynayanlar) sonuçlarını sorar ve işler. Beklemez,
+    öğrencinin sözüne dokunmaz. Eski sunucuda bu istek yoktur; o zaman bir şey yapmaz."""
+    if not nolar:
+        return
+    try:
+        y = _ham_istek("sonuclar?no=" + ",".join(str(n) for n in nolar), zaman=5)
+    except Exception:
+        return
+    for n, sonuc in ((y or {}).get("sonuclar") or {}).items():
+        _anlatim_sonucu(int(n), sonuc)
+
+
 def ar_anlatima_devam(a):
     birak = a.get("birak") is True
     r = gonder({"tur": "devam", "birak": birak}, bekle=True)
     no = r.get("anlatim_no")
-    if birak or r.get("durum") not in ("devam_ediyor", "zaten_suruyor") or not no:
+    if birak:
+        OTURUM.bekleyenleri_birak()  # bırakılan anlatımın hedefi anlatılmış sayılmaz (bekletilenler de bırakılır)
+        with _GUNLUK_KILIT:
+            _GUNLUK_BEKLETILEN.clear()
+    bekletilen = [] if birak else _bekletilenleri_izle(r)
+    suruyor = r.get("durum") in ("devam_ediyor", "zaten_suruyor") and bool(no)
+    if birak or not (suruyor or bekletilen):
         return metin(r)
-    # Anlatım sürüyor: bitişini tahta aracındaki gibi bekle (kullanıcı yine konuşursa hemen döner).
+    # Anlatım sürüyor: bitişini tahta aracındaki gibi bekle (kullanıcı yine konuşursa hemen döner). Bekletilen
+    # anlatımlar onun ardından sırayla oynar; sonuncusunun bitişi beklenir.
     try:
-        s = _suruyor_notu(uzun_bekle(int(no)))
+        s = _suruyor_notu(uzun_bekle(int(no))) if suruyor else None
+        if s is not None:
+            _anlatim_sonucu(int(no), s)  # araya girilen anlatım devamla bittiyse hedefi anlatılmış sayılır
+        if bekletilen and (s is None or s.get("durum") == "bitti"):
+            s = _suruyor_notu(uzun_bekle(bekletilen[-1]))
+            _anlatim_sonucu(bekletilen[-1], s)
+            _bitenleri_isle(bekletilen[:-1])
     except urllib.error.URLError:
         return metin(r)
     s["devam"] = r.get("durum")
+    if bekletilen:
+        s["bekletilen"] = bekletilen  # bekletilip şimdi sırayla oynayan komutların numaraları
     return metin(s)
 
 
 SESSIZ_SINIR_SN = 600  # kullanıcı bu kadar süre hiç konuşmazsa dinleme döngüsü bırakılır
 UYANDIRMALI_SINIR_SN = 180  # otomatik uyandırma açıksa Claude dinlemeyi daha erken bırakabilir: söz sohbete düşer
-_sessizlik = {"bas": None}
 
 
 def ar_bekle(a):
@@ -2266,9 +3039,9 @@ def ar_dinle(a):
         y = uzun_bekle(None)
         if isinstance(y, dict) and y.get("durum") == "sessiz":
             simdi = time.time()
-            if _sessizlik["bas"] is None:
-                _sessizlik["bas"] = bas
-            gecen = int(simdi - _sessizlik["bas"])
+            if OTURUM.sessizlik_bas is None:
+                OTURUM.sessizlik_bas = bas
+            gecen = int(simdi - OTURUM.sessizlik_bas)
             uyandirmali = bool(y.pop("uyandirma", False))
             sinir = UYANDIRMALI_SINIR_SN if uyandirmali else SESSIZ_SINIR_SN
             y["sessiz_sn"] = gecen
@@ -2276,7 +3049,7 @@ def ar_dinle(a):
             if y["devam"]:
                 y["not"] = "Kullanıcı ara vermiş olabilir; hemen yeniden bekle çağır."
             else:
-                _sessizlik["bas"] = None
+                OTURUM.sessizlik_bas = None
                 if uyandirmali:
                     y["not"] = ("Uzun sessizlik: beklemeyi bırak, sohbete tek cümlelik kısa bir not yaz. Otomatik uyandırma "
                                 "açık: öğrenci tahtada konuşunca sözü bu sohbete 'Tahtadan sesli soru: ...' diye kendiliğinden "
@@ -2285,7 +3058,7 @@ def ar_dinle(a):
                     y["not"] = ("Uzun sessizlik: beklemeyi bırak. Sohbete kısa not yaz: tahtaya dönünce mikrofona basıp "
                                 "konuşsun ya da buraya 'tahtaya bak' yazsın.")
         else:
-            _sessizlik["bas"] = None
+            OTURUM.sessizlik_bas = None
             if isinstance(y, dict):
                 y.pop("uyandirma", None)
         return metin(y)
@@ -2294,6 +3067,9 @@ def ar_dinle(a):
 
 
 def ar_durdur(_):
+    OTURUM.bekleyenleri_birak()  # durdurulan anlatımın hedefi anlatılmış sayılmaz
+    with _GUNLUK_KILIT:
+        _GUNLUK_BEKLETILEN.clear()
     return metin(gonder({"tur": "dur"}, bekle=True))
 
 
@@ -2423,6 +3199,159 @@ def ar_sihirbaz_oner(a):
     return metin(out)
 
 
+# ---- Claude'un sihirbaz araçları (4.1.3): taslak aç, not ekle ----
+# İkisi de taslağa kendisi yazmaz; sunucunun sihirbaz sayfasına verdiği uçları çağırır (tek yazar, aynı denetim).
+# Bilerek yalnız bu ikisidir: ders hazırlama işini Claude'a devreden bir "ders hazırlama yardımcısı" ayrı bir iştir.
+NOT_UZANTILARI = (".docx", ".pdf", ".txt", ".md")
+NOT_EN_BUYUK = 50 * 1024 * 1024
+
+
+def _sunucu_hazir():
+    if sunucu_acik():
+        return
+    sunucuyu_baslat()
+    for _ in range(30):
+        time.sleep(0.5)
+        if sunucu_acik():
+            return
+    raise ValueError("Yerel KlinikKoç sunucusu açılamadı. Önce tahtayi_ac aracını çağır.")
+
+
+def sihirbaz_istegi(yol, govde=None, ham=None, zaman=120):
+    """Sunucunun sihirbaz ucu (/api/sihirbaz/<yol>). govde: JSON gövdesi; ham: dosya baytları. Sunucunun hata iletisi
+    ValueError olarak yükselir. Başlık, isteğin Claude'un araç sürecinden geldiğini sunucuya söyler."""
+    veri = ham if ham is not None else json.dumps(govde or {}, ensure_ascii=False).encode("utf-8")
+    r = urllib.request.Request(ADRES + "/api/sihirbaz/" + yol, data=veri,
+                               headers={"Content-Type": "application/octet-stream" if ham is not None else "application/json",
+                                        "X-KlinikKoc-Arac": "1"})
+    try:
+        with urllib.request.urlopen(r, timeout=zaman) as y:
+            return json.loads(y.read().decode("utf-8"))
+    except urllib.error.HTTPError as e:
+        try:
+            ileti = json.loads(e.read().decode("utf-8")).get("hata")
+        except Exception:
+            ileti = None
+        raise ValueError(ileti or "Sihirbaz isteği başarısız (HTTP %s)." % e.code)
+
+
+def ar_sihirbaz_taslak_ac(a):
+    ders, baslik = (a.get("ders") or "").strip(), (a.get("baslik") or "").strip()
+    sihirbaz.ders_gecerli(ders)
+    if not baslik:
+        raise ValueError("Dersin başlığını ver (baslik).")
+    alanlar = {k: a[k] for k in ("duzey", "egitmen") if a.get(k)}
+    # Önce denetle, sonra aç: geçersiz düzey ya da eğitmen yarım bir taslak bırakmasın.
+    if alanlar.get("duzey") and alanlar["duzey"] not in sihirbaz.DUZEYLER:
+        raise ValueError("Düzey Lisans ya da Uzmanlık olmalı.")
+    if alanlar.get("egitmen") and alanlar["egitmen"] not in sihirbaz.EGITMENLER:
+        raise ValueError("Eğitmen inci ya da mercan olmalı.")
+    _sunucu_hazir()
+    t = sihirbaz_istegi("yeni", {"ders": ders, "baslik": baslik})
+    if alanlar:
+        t = sihirbaz_istegi("kart", {"ders": ders, "alanlar": alanlar})
+    return metin({"durum": "açıldı", "ders": t.get("ders"), "baslik": t.get("baslik"), "duzey": t.get("duzey"),
+                  "egitmen": t.get("egitmen"), "sayfa": "http://localhost:%d/sihirbaz.html?ders=%s" % (PORT, ders),
+                  "not": TASLAK_AC_NOTU})
+
+
+TASLAK_AC_NOTU = ("Boş taslak açıldı (yalnız ders kartı). Öğretmene söyle: makaleleri, ders notunu ve öteki adımları sihirbaz "
+                  "sayfasında kendisi sürdürür. Senin önerilerin (sihirbaz_oner) onun onayını bekler.")
+NOT_EKLE_NOTU = ("Not taslağa 'Claude ekledi, öğretmen onayı bekliyor' diye eklendi ve 'Hiç paylaşılmaz' durumunda. Öğretmene "
+                 "söyle: sihirbazın 3. adımında notu onaylayıp paylaşım kademesini seçmeden not hiçbir pakete girmez ve "
+                 "önerilere kaynak olmaz.")
+
+
+def ar_sihirbaz_not_ekle(a):
+    ders = sihirbaz.ders_gecerli((a.get("ders") or "").strip())
+    yol = os.path.expanduser(a.get("dosya") or "")
+    if not os.path.isfile(yol):
+        raise ValueError("Dosya bulunamadı: %s. Öğretmenden notun bu bilgisayardaki tam yolunu iste." % yol)
+    if not yol.lower().endswith(NOT_UZANTILARI):
+        raise ValueError("Desteklenen not biçimleri: .docx, .pdf, .txt, .md")
+    if os.path.getsize(yol) > NOT_EN_BUYUK:
+        raise ValueError("Dosya çok büyük (en çok 50 MB).")
+    kademe = a.get("kademe") or "fakulte"
+    if kademe not in sihirbaz.KADEMELER:
+        raise ValueError("Kademe fakulte, acik ya da paylasilmaz olmalı.")
+    _sunucu_hazir()
+    n = sihirbaz_istegi("not?" + urllib.parse.urlencode({"ders": ders, "ad": os.path.basename(yol), "kademe": kademe,
+                                                         "ekleyen": "claude"}), ham=_ikili_oku(yol))
+    out = {"durum": "eklendi, öğretmen onayı bekliyor", "ders": ders, "not_id": n.get("id"), "ad": n.get("ad"),
+           "bolum_sayisi": n.get("bolum_sayisi"), "sozcuk": n.get("sozcuk"), "kademe": n.get("kademe"),
+           "onerilen_kademe": n.get("onerilen_kademe"), "not": NOT_EKLE_NOTU}
+    if n.get("yayin_izi"):
+        out["yayin_izi"] = n["yayin_izi"]
+        out["yayin_notu"] = ("Bu dosya yayımlanmış bir makaleye benziyor. Abonelikli makalenin metni pakete giremez; öğretmene "
+                             "makaleyi DOI ile Makaleler adımına eklemesini söyle.")
+    return metin(out)
+
+
+# ---- Canlı anlatımı ders bölümü olarak kaydetme (4.1.3; yalnız öğretmen) ----
+TASLAKSIZ_NOTU = ("Bu dersin sihirbaz taslağı yok (betikle üretilmiş ders ya da 'Kendi makalelerim'). Canlı anlatım yalnız "
+                  "ders hazırlama sihirbazıyla hazırlanmış bir derse bölüm olarak kaydedilebilir; bu derste kaydedilemez.")
+GUNLUK_SECIM_NOTU = ("Bu derste tahtada biten tahta çağrıları (eskiden yeniye). Bölüme girecek olanların sıra numaralarını "
+                     "cagrilar ile, bölümün başlığını baslik ile vererek yeniden çağır. Öğrencinin sorusuna araya giren "
+                     "cevapları (araya_girdi) bölüme alma.")
+BOLUM_ONERI_NOTU = ("Bölüm sihirbaza 'bölüm önerisi' olarak yazıldı; pakete girmedi. Öğretmene söyle: sihirbazın 8. adımında "
+                    "bölümü küçük tahtada adım adım önizleyip düzeltir, onaylar ya da siler. 'yalniz_canli' adımları oynatıcıda "
+                    "eksik görünür; öğretmen önizlemede görür. Bölümün hazır sesi yoktur (oynatıcı tarayıcı sesiyle okur).")
+
+
+def ar_anlatimi_kaydet(a):
+    if anlatim_kaydi is None or sihirbaz is None:
+        raise ValueError("Anlatımı bölüm olarak kaydetme yalnız öğretmen sürümünde vardır.")
+    ders = (a.get("ders") or OTURUM.ders or "").strip()
+    if not ders:
+        raise ValueError("Hangi ders? ders alanını ver.")
+    taslak = sihirbaz.kurulu_dersin_taslagi(ders)
+    if not taslak:
+        return metin({"durum": "kaydedilemez", "ders": ders, "not": TASLAKSIZ_NOTU}, hata=True)
+    kurulu = ortak.ozel_kimlik(taslak)
+    _gunluk_tara()
+    kayitlar = anlatim_kaydi.gunluk(kurulu)
+    istenen = a.get("cagrilar")
+    if not istenen:
+        out = {"ders": kurulu, "taslak": taslak, "cagrilar": anlatim_kaydi.gunluk_ozeti(kayitlar)[-60:], "not": GUNLUK_SECIM_NOTU}
+        if not kayitlar:
+            out["not"] = ("Bu ders için günlükte biten tahta çağrısı yok. Günlüğe yalnız tahtada sonuna kadar oynayan tahta "
+                          "çağrıları girer; tahta çağrılarına ders alanını ('%s') ver." % kurulu)
+        return metin(out)
+    if not isinstance(istenen, list):
+        raise ValueError("cagrilar bir sıra numarası listesi olmalı (ör. [3, 4, 5]).")
+    sirali = {k.get("sira"): k for k in kayitlar}
+    try:
+        istenen = [int(x) for x in istenen]
+    except (TypeError, ValueError):
+        raise ValueError("cagrilar bir sıra numarası listesi olmalı (ör. [3, 4, 5]).")
+    yok = [x for x in istenen if x not in sirali]
+    if yok:
+        raise ValueError("Günlükte bu sıra numaraları yok: %s. Önce cagrilar vermeden çağırıp listeye bak." % ", ".join(map(str, yok)))
+    baslik = (a.get("baslik") or "").strip()
+    if not baslik:
+        raise ValueError("Bölümün başlığını ver (baslik).")
+    secilen = [sirali[x] for x in istenen]
+    adimlar = anlatim_kaydi.cevir(secilen)
+    hedefler = _hedefler(a.get("hedef")) or list(dict.fromkeys(h for k in secilen for h in k.get("hedef") or []))
+    # Görsel kimlikleri kurulu derste tanımlı olmalı (taslaktakiler de sayılır: sihirbaz ikisine de bakar).
+    try:
+        x = sihirbaz.bolum_onerisi_yaz(taslak, baslik, adimlar, hedefler, kim="claude",
+                                       kaynak={"ders": kurulu, "cagrilar": istenen,
+                                               "saat": [secilen[0].get("saat"), secilen[-1].get("saat")]})
+    except ValueError as e:
+        return metin({"durum": "kaydedilmedi", "neden": str(e)}, hata=True)
+    out = {"durum": "öneri yazıldı", "taslak": taslak, "oneri_id": x.get("oneri_id"), "baslik": x.get("baslik"),
+           "adim": len(x.get("adimlar") or []), "hedefler": x.get("hedefler"), "not": BOLUM_ONERI_NOTU}
+    if x.get("canli"):
+        out["yalniz_canli"] = x["canli"]
+    if x.get("uyarilar"):
+        out["komut_uyarilari"] = x["uyarilar"][:12]
+    if x.get("yerel"):
+        # Alıntı taşıyan bölüm: öğretmen onaylayıp kendi bilgisayarında kullanabilir; hiçbir pakete girmez.
+        out["yalniz_bu_bilgisayarda"] = x["yerel"]["not"]
+    return metin(out)
+
+
 # ---------- Ders sonu: tamamlama raporu, tekrar kartları, depolama, arşiv ----------
 def sayfayi_ac(adres):
     if not sunucu_acik():
@@ -2455,6 +3384,11 @@ def ar_ders_bitir(a):
     ders = a.get("ders")
     ders_yolu(ders)
     kimlik = ogrenci_kimligi(a.get("ogrenci"))
+    k, _ = depo().yukle(kimlik, ders)
+    if k:  # rapor yalnız kaydı okur: bu oturumda gösterilen görseller rapordan önce kayda işlenir
+        k["_kimlik"] = kimlik
+        gosterilenleri_kayda_isle(k, ders)
+        depo().yaz(kimlik, ders, kayit_temiz(k))
     r = ders_sonu.tamamlama_raporu(kimlik, ders, a.get("ogrenci_notu"))
     tespit = degerlendirme.claude_notu(kimlik, ders, a.get("claude_tespitleri") or [])
     oneri = ana_ekran.oneri_ekle(ders, a.get("program_onerileri") or []) if a.get("program_onerileri") else None
@@ -2463,6 +3397,8 @@ def ar_ders_bitir(a):
            "yoklanmayan": r["yoklanmayan"], "claude_tespiti": len(tespit),
            "not": "Öğrenciye raporun yerini ve 3–4 cümlelik özetini söyle (en güçlü hedef, zorlandığı konu, tekrar kartı "
                   "sayısı). Ders yerinde kalır. Tekrar kartları zamanı gelince tekrar_listesi'nde çıkar."}
+    if r.get("gosterilmeyen_sekiller"):
+        out["gosterilmeyen_sekiller"] = r["gosterilmeyen_sekiller"]  # makalenin tahtada gösterilmeyen şekilleri (raporda da var)
     if a.get("form", True):
         sayfayi_ac("degerlendirme.html?ders=%s&ogrenci=%s" % (urllib.parse.quote(ders), urllib.parse.quote(kimlik)))
         out["form"] = "Değerlendirme formu tarayıcıda açıldı."
@@ -2508,6 +3444,13 @@ def ar_calisma_secimi(_):
                       "not": "Öğrenci ana ekranda 'Sözlü sınav ol' düğmesine bastı: ders anlatma. "
                              "sinav_hazirla(dersler=%s, sure='%s') çağır ve dönen kurallarla Nilgün ol."
                              % (json.dumps(s["dersler"], ensure_ascii=False), s["sinav"]["sure"])})
+    if s.get("sinav") and s["pdfler"]:
+        return metin({"sinav": True, "sure": s["sinav"]["sure"], "secim_tarihi": s["tarih"],
+                      "kendi_makaleleri": [{"makale": p, "baslik": b} for p, b in zip(s["pdfler"], s["pdf_adlari"])],
+                      "not": "Öğrenci ana ekranda kendi makalelerini işaretleyip 'Sözlü sınav ol' düğmesine bastı: ders "
+                             "anlatma. sinav_hazirla(dersler=['%s'], makaleler=%s, sure='%s') çağır ve dönen kurallarla "
+                             "Nilgün ol." % (makale_bulucu.KENDI, json.dumps(s["pdfler"], ensure_ascii=False),
+                                             s["sinav"]["sure"])})
     ana = s["dersler"][0] if s["dersler"] else makale_bulucu.KENDI
     diger = s["dersler"][1:]
     out = {"dersler": [{"ders": d, "baslik": b} for d, b in zip(s["dersler"], s["ders_adlari"])],
@@ -2556,18 +3499,21 @@ def ar_makale_sayfasi_bak(a):
 def ar_makale_sekli_ekle(a):
     ders = a.get("ders")
     _makale_pdf(ders, a.get("kaynak"))
+    hedef = str(a.get("hedef") or "").strip() or None
+    if hedef and hedef not in dersin_modeli(ders).hedef_kimlikleri():
+        raise ValueError("Bu derste böyle bir hedef yok: %s. Hedef kimliklerini egitmen_hazirla ya da ders_oku verir." % hedef)
     r = makale_sekil.tanimla(ders, a.get("ad"), a.get("kaynak"), a.get("sayfa"), a.get("bolge"),
-                             a.get("baslik"), a.get("aciklama"))
+                             a.get("baslik"), a.get("aciklama"), hedef=hedef)
     icerik = []
     if r.get("dosya") and os.path.exists(r["dosya"]):
         icerik.append({"type": "image", "data": base64.b64encode(_ikili_oku(r["dosya"])).decode("ascii"),
                        "mimeType": "image/png"})
     # Ders sihirbazla hazırlandıysa taslağa da yaz: yeniden paketlenince şekil tanımı kaybolmasın.
-    taslak_ders = next((t for t in (ders, ders[5:] if ders.startswith("ozel-") else None)
-                        if t and os.path.exists(sihirbaz.taslak_yolu(t))), None)
+    taslak_ders = sihirbaz.kurulu_dersin_taslagi(ders) if sihirbaz else None
     if taslak_ders:
-        sihirbaz.oge_kaydet(taslak_ders, "gorseller", {"id": a.get("ad"), "baslik": a.get("baslik"),
-                                                       "aciklama": a.get("aciklama"), "makaleden": r["makaleden"]})
+        sihirbaz.oge_kaydet(taslak_ders, "gorseller", dict(
+            {"id": a.get("ad"), "baslik": a.get("baslik"), "aciklama": a.get("aciklama"), "makaleden": r["makaleden"]},
+            **({"hedef": hedef} if hedef else {})))  # hedef verilmediyse taslaktaki seçim korunur
         r["sihirbaz_taslagi"] = taslak_ders
     r["not"] = ("Kesilen şekle bak: eksik ya da fazla kenar varsa bolge'yi düzeltip yeniden çağır. Şekil dosyası pakete "
                 "girmez; öğrenci makaleyi ekleyince kendi bilgisayarında çizilir.")
@@ -2669,6 +3615,8 @@ ISLEYICILER = {"egitmen_hazirla": ar_egitmen_hazirla, "kayit_oku": ar_kayit_oku,
                "kayit_anonim_aktar": ar_kayit_anonim_aktar, "makaleler": ar_makaleler,
                "makale_bul": ar_makale_bul, "makale_ekle": ar_makale_ekle,
                "sihirbaz_oku": ar_sihirbaz_oku, "sihirbaz_oner": ar_sihirbaz_oner,
+               "sihirbaz_taslak_ac": ar_sihirbaz_taslak_ac, "sihirbaz_not_ekle": ar_sihirbaz_not_ekle,
+               "anlatimi_kaydet": ar_anlatimi_kaydet,
                "ders_bitir": ar_ders_bitir, "program_onerisi": ar_program_onerisi,
                "calisma_secimi": ar_calisma_secimi, "sablon_bilgisi": ar_sablon_bilgisi, "degerlendirme_notu": ar_degerlendirme_notu,
                "degerlendirme_ozeti": ar_degerlendirme_ozeti,
@@ -2676,6 +3624,7 @@ ISLEYICILER = {"egitmen_hazirla": ar_egitmen_hazirla, "kayit_oku": ar_kayit_oku,
                "eski_surumler": ar_eski_surumler, "ortak_klasor": ar_ortak_klasor, "eski_surumleri_sil": ar_eski_surumleri_sil,
                "ders_arsivle": ar_ders_arsivle, "ders_paketi_ekle": ar_ders_paketi_ekle,
                "ses_yeniden_baslat": ar_ses_yeniden_baslat, "arsivden_geri_yukle": ar_arsivden_geri_yukle}
+ISLEYICILER = {ad: kuralli(ad, f) for ad, f in ISLEYICILER.items()}  # kural tablosu: araçlar buradan geçer
 
 
 def metin(veri, hata=False):
@@ -2834,25 +3783,26 @@ def isle(m):
             raise LookupError("Bilinmeyen araç: %s" % p.get("name"))
         arg = p.get("arguments") or {}
         if arg.get("ogrenci") and arg.get("ders"):
-            _AKTIF.update(ogrenci=arg["ogrenci"], ders=arg["ders"])
+            OTURUM.aktif.update(ogrenci=arg["ogrenci"], ders=arg["ders"])
+        etkin_ornekle()
         try:
             return f(arg)
         except Exception as e:
             _hatayi_forma_yaz(p.get("name"), e)
             return metin("Hata: %s" % e, hata=True)
+        finally:
+            etkin_ornekle()
     if yontem in ("resources/list", "prompts/list"):
         return {yontem.split("/")[0]: []}
     raise NotImplementedError(yontem)
 
 
-_AKTIF = {}  # son çalışılan öğrenci + ders: araç hataları o dersin değerlendirme formuna kendiliğinden yazılır
-
-
+# OTURUM.aktif (son çalışılan öğrenci + ders): araç hataları o dersin değerlendirme formuna kendiliğinden yazılır.
 def _hatayi_forma_yaz(arac, hata):
-    if not _AKTIF.get("ders") or arac in ("degerlendirme_notu", "degerlendirme_ozeti"):
+    if not OTURUM.aktif.get("ders") or arac in ("degerlendirme_notu", "degerlendirme_ozeti"):
         return
     try:
-        degerlendirme.otomatik_not(ogrenci_kimligi(_AKTIF["ogrenci"]), _AKTIF["ders"],
+        degerlendirme.otomatik_not(ogrenci_kimligi(OTURUM.aktif["ogrenci"]), OTURUM.aktif["ders"],
                                    {"tur": "teknik", "ayrinti": "%s aracı hata verdi: %s" % (arac, str(hata)[:300])})
     except Exception:
         pass

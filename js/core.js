@@ -19,6 +19,28 @@
     set: (k, v) => store('at:pref:' + k, v)
   };
 
+  // ---- Sürüm karşılaştırma (tools/surum.py yeni_mi ile aynı kural) ----
+  // Ders dosyası gereken_surum taşıyorsa ve program ondan eskiyse ders yine açılır; uygulama uyarı gösterir.
+  const surumSayilari = (s) => {
+    const out = String(s == null ? '' : s).trim().split('.').map((p) => parseInt(p.replace(/\D/g, ''), 10) || 0);
+    while (out.length < 3) out.push(0);
+    return out;
+  };
+  AT.surumYeniMi = (aday, simdiki) => {
+    const a = surumSayilari(aday), b = surumSayilari(simdiki);
+    for (let i = 0; i < Math.max(a.length, b.length); i++) {
+      if ((a[i] || 0) !== (b[i] || 0)) return (a[i] || 0) > (b[i] || 0);
+    }
+    return false;
+  };
+  AT.dersSurumUyarisi = (lesson) => {
+    const g = lesson && typeof lesson.gereken_surum === 'string' ? lesson.gereken_surum.trim() : '';
+    const simdiki = AT.config && AT.config.version;
+    return g && simdiki && AT.surumYeniMi(g, simdiki)
+      ? 'Bu ders KlinikKoç ' + g + ' ya da sonrası ister; önce programı güncelleyin. Güncellenene kadar bazı çizimler eksik görünebilir.'
+      : '';
+  };
+
   // ---- Ders yükleme ----
   // http(s) üzerinden JSON okunur. Dosya doğrudan açıldıysa (file://) tarayıcı
   // fetch'e izin vermez; o zaman tools/paketle.mjs'in ürettiği .js kopyaları yüklenir.

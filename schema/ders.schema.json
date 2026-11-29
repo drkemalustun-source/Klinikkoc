@@ -1,7 +1,7 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://akilli-tahta.local/schema/ders.schema.json",
-  "title": "Akıllı Tahta ders dosyası",
+  "title": "KlinikKoç ders dosyası",
   "description": "Bir dersin anlatım metnini, tahta komutlarını ve sorularını tanımlar. Oynatıcıdan bağımsızdır.",
   "type": "object",
   "required": [
@@ -21,6 +21,11 @@
       "type": "string",
       "pattern": "^[a-z0-9-]+$",
       "description": "Klasör adıyla aynı kısa kimlik."
+    },
+    "gereken_surum": {
+      "type": "string",
+      "pattern": "^[0-9]+(\\.[0-9]+)*$",
+      "description": "Bu dersi eksiksiz gösterebilen en eski program sürümü (ör. 4.1.3). Ders, yeni bir şekil ya da alan (kutu, draw.ekle, draw.sil) kullanıyorsa üretici yazar (tools/komut_denetle.py surum_damgala); yoksa alan bulunmaz ve ders her sürümde açılır."
     },
     "title": {
       "type": "string"
@@ -202,6 +207,24 @@
         "license": {
           "type": "string",
           "description": "Görselin lisansı (ör. CC BY 4.0)."
+        },
+        "makaleden": {
+          "type": "object",
+          "description": "Görsel bir makaleden kesilir: dosyası pakete girmez, her bilgisayar kendi PDF'inden çizer. kaynak: makalenin kaynaklar listesindeki kimliği; sayfa: PDF sayfası; bolge: [sol, üst, sağ, alt] 0–1 oran (yoksa bütün sayfa).",
+          "required": [
+            "kaynak"
+          ],
+          "properties": {
+            "kaynak": {
+              "type": "string"
+            },
+            "sayfa": {
+              "type": "integer"
+            },
+            "bolge": {
+              "type": "array"
+            }
+          }
         }
       }
     },
@@ -348,7 +371,8 @@
             "tree",
             "video",
             "video_kontrol",
-            "kaynak"
+            "kaynak",
+            "plan"
           ]
         },
         "cue": {
@@ -524,6 +548,11 @@
                 "required": [
                   "template"
                 ]
+              },
+              {
+                "required": [
+                  "sil"
+                ]
               }
             ]
           }
@@ -553,6 +582,20 @@
           "then": {
             "required": [
               "nodes"
+            ]
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "type": {
+                "const": "plan"
+              }
+            }
+          },
+          "then": {
+            "required": [
+              "bolumler"
             ]
           }
         }

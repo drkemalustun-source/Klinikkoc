@@ -2,11 +2,13 @@
 
 Yalnız Python'un kendi kitaplığını kullanır; anlam araması sahte bir modelle denenir.
 """
+import os
+import sys
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))  # tek dosya çalıştırılırken de yalitim bulunsun
+import yalitim  # noqa: E402,F401  (ilk içe aktarma: test yalıtımı)
 import copy
 import json
-import os
 import subprocess
-import sys
 import tempfile
 import unittest
 import zlib
@@ -1243,10 +1245,10 @@ class IkiKurulum(unittest.TestCase):
         self.m.VARSAYILAN_BEKLEME_SN = 3
         y = json.loads(self.m.ar_dinle({"bekle": 40})["content"][0]["text"])
         self.assertTrue(y["devam"])
-        self.m._sessizlik["bas"] -= self.m.SESSIZ_SINIR_SN
+        self.m.OTURUM.sessizlik_bas -= self.m.SESSIZ_SINIR_SN
         y = json.loads(self.m.ar_dinle({"bekle": 40})["content"][0]["text"])
         self.assertFalse(y["devam"])
-        self.assertIsNone(self.m._sessizlik["bas"])
+        self.assertIsNone(self.m.OTURUM.sessizlik_bas)
 
 
 if __name__ == "__main__":

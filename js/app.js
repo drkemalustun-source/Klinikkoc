@@ -203,6 +203,9 @@
     else if (due) showReviewOffer(player, due);
     else if (dueCases.length) showCaseReviewOffer(player, dueCases);
     else if (last > 0) toast('Kaldığınız yerden devam: ' + (last + 1) + '. adım. Baştan başlamak için İçindekiler\'i kullanın.');
+    // Ders bu programdan yeni bir sürüm istiyorsa (gereken_surum) yine açılır; öğrenci uyarılır.
+    const surumUyarisi = AT.dersSurumUyarisi(lesson);
+    if (surumUyarisi) toast(surumUyarisi, 9000);
   }
 
   const hasProbes = (lesson) => lesson.sections.some((s) => s.steps.some((st) => st.question && st.question.probe));

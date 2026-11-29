@@ -1,10 +1,12 @@
 """Nilgün'ün sınavı: plan denetimi, uyarlamalı sıra, hedef başına puan, araç akışı ve gizlilik.
 Çalıştırma:  python -m unittest discover -s tools/testler -v   (internete çıkmaz)
 """
-import importlib.util
-import json
 import os
 import sys
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))  # tek dosya çalıştırılırken de yalitim bulunsun
+import yalitim  # noqa: E402,F401  (ilk içe aktarma: test yalıtımı)
+import importlib.util
+import json
 import tempfile
 import unittest
 os.environ.setdefault("KLINIK_KOC_ANLAM_KURMA", "1")
@@ -246,6 +248,7 @@ class Araclar(unittest.TestCase):
         tam = self.arac("sinav_hazirla", dersler=[DERS], ogrenci_kimligi=kim, sure="tam")["sinav"]
         self.assertEqual(tam["hedef_sayisi"], 22)
         self.assertIsNone(tam["bu_sinavda_sorulmayan_hedefler"])
+        # 4.1.3: kendi makalelerinden sınav açılabilir ama makale seçimi ister (bkz. test_sinav_kendi.py)
         with self.assertRaises(Exception):
             self.arac("sinav_hazirla", dersler=["kendi-makalelerim"], ogrenci_kimligi=kim)
 
@@ -361,7 +364,9 @@ class Arayuz(unittest.TestCase):
     def test_ana_ekranda_sozlu_sinav_dugmesi(self):
         js = oku("js", "ana.js")
         for parca in ("Sözlü sınav ol", "sinavaBasla", "Sözlü sınav: Nilgün", "Kısa · yaklaşık 15 dk", "Tam · bütün hedefler",
-                      "sonuç yalnız bu bilgisayarda kalır", "sinavDugme.disabled = !secili.dersler.size"):
+                      "sonuç yalnız bu bilgisayarda kalır",
+                      "sinavDugme.disabled = !(secili.dersler.size || secili.pdfler.size)",  # 4.1.3: yalnız PDF ile de
+                      "pdfler: yalnizPdf ? [...secili.pdfler] : []", "hedefleri öğretmen değil, Nilgün belirler"):
             self.assertIn(parca, js)
         self.assertIn(".k-sinav-sure", oku("css", "kil.css"))
 
@@ -383,7 +388,11 @@ class Arayuz(unittest.TestCase):
                 s = A.secim_yaz(["d1"], ["p1"])
                 self.assertIsNone(s["sinav"])
                 self.assertIn("dersini çalışalım", s["claude_cumlesi"])
-                self.assertIsNone(A.secim_yaz([], ["p1"], {"sure": "kisa"})["sinav"])  # ders yoksa sınav da yok
+                # 4.1.3: yalnız PDF işaretliyse sınav öğrencinin kendi makalelerinden yapılır
+                s = A.secim_yaz([], ["p1"], {"sure": "kisa"})
+                self.assertEqual((s["sinav"], s["pdfler"], s["dersler"]), ({"sure": "kisa"}, ["p1"], []))
+                self.assertEqual(s["claude_cumlesi"], "Seçtiğim makalemden kısa bir sözlü sınav olmak istiyorum.")
+                self.assertIsNone(A.secim_yaz([], [], {"sure": "kisa"})["sinav"])  # hiçbir şey işaretli değilse sınav yok
             finally:
                 A.secim_yolu, A.dersler, A.pdfler = eski
 
@@ -401,6 +410,18 @@ class Arayuz(unittest.TestCase):
         self.assertTrue(r["sinav"])
         self.assertIn("sinav_hazirla", r["not"])
         self.assertIn("sure='tam'", r["not"])
+        self.assertNotIn("egitmen_hazirla", r["not"])
+        self.assertNotIn("makaleler=", r["not"])
+        # 4.1.3: yalnız PDF işaretli sınav isteği kendi makalelerinden sınava yönlendirir
+        m.ana_ekran.secim_metni = lambda: {"dersler": [], "pdfler": ["ek-1", "ek-2"], "ders_adlari": [],
+                                           "pdf_adlari": ["Bir", "İki"], "tarih": "2026-11-29 01:00",
+                                           "sinav": {"sure": "kisa"}, "claude_cumlesi": "x"}
+        try:
+            r = json.loads(m.ISLEYICILER["calisma_secimi"]({})["content"][0]["text"])
+        finally:
+            m.ana_ekran.secim_metni = eski
+        self.assertTrue(r["sinav"])
+        self.assertIn("sinav_hazirla(dersler=['kendi-makalelerim'], makaleler=[\"ek-1\", \"ek-2\"], sure='kisa')", r["not"])
         self.assertNotIn("egitmen_hazirla", r["not"])
 
     def test_tahtada_sinav_gorunumu(self):

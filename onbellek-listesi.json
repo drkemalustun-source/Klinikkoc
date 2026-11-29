@@ -1,5 +1,5 @@
 {
-  "version": "5e412e83da62",
+  "version": "a04c85b13a0c",
   "files": [
     "./",
     "index.html",
@@ -11,6 +11,7 @@
     "js/anatomi.js",
     "js/anatomi-bolge.js",
     "js/anatomi-kontur.js",
+    "js/kavram.js",
     "js/board.js",
     "js/player.js",
     "js/karne.js",

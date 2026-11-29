@@ -70,6 +70,11 @@ DUYU_KLASORU = os.path.join(veri_yeri.veri_kok(), "duyu")
 DUYU_PAKET_KLASORU = os.path.join(DUYU_KLASORU, "paketler")
 DUYU_MODEL_KLASORU = os.path.join(DUYU_KLASORU, "model")
 TESLIM_SN = 20.0  # Claude'a verilen söz, tahta aracı onaylamazsa bu kadar saniye sonra kuyruğa geri döner
+BEKLETME_SN = 900.0  # bekletilen anlatım bu kadar saniye içinde anlatima_devam ile oynatılmazsa düşer
+EN_COK_BEKLETILEN = 10  # bundan fazlası bekletilmez; bugünkü ret cevabı verilir
+BEKLETME_NOTU = ("Komut bekletildi: atılmadı, yeniden gönderme. Kullanıcı konuşmuş; önce ona cevap ver (tahta aracıyla sesli "
+                 "ya da sohbette). Sonra anlatima_devam çağır: yarıda kalan anlatım varsa sürer, bekletilen komut onun "
+                 "ardından sırayla oynar. Bekletileni oynatmayacaksan anlatima_devam(birak=true) çağır.")
 PARCA_SN = 24.0  # uzun konuşma bu süreyi aşmayan parçalara, sessiz yerlerden bölünerek yazıya çevrilir
 
 
@@ -264,6 +269,16 @@ class Canli:
         # Claude'un son araç etkinliği (herhangi bir araç çağrısı): otomatik uyandırma Claude'un sırası bitti mi diye bakar.
         self.son_arac = 0.0
         self.uyandirma = {}  # son otomatik uyandırmanın durumu (sayfa gösterir)
+        # Bekletme (4.1.3): öğrencinin cevaplanmamış sözü varken gelen anlatım reddedilmez, burada bekletilir; Claude
+        # öğrenciye cevap verdikten sonra anlatima_devam ile sırayla oynar (bkz. gonder, bitti). Bekletilen komutun
+        # numarası yoktur (jetonu vardır): numarayı tahtaya gönderilirken alır, çünkü sayfa yalnız son gördüğünden
+        # büyük numaraları alır.
+        self.bekletilen = []  # [{"jeton", "komut", "t"}]
+        self.bekletme_sayac = 0
+        self.devam_komutlari = {}  # devam komutunun no'su → birak mı (bitince bekletilenler oynatılır ya da atılır)
+        # Öğrencinin sözü Claude'a verildi ve Claude henüz bir komut göndermedi: sıradaki komut büyük olasılıkla o söze
+        # cevaptır. Cevap bekletilmez (yoksa cevap, anlatima_devam'a kadar tahtaya çıkmazdı).
+        self.cevap_bekleniyor = False
 
     def bagli(self):
         return self.bekleyen_sayfa > 0 or time.time() - self.son_gorulme < 6
@@ -281,6 +296,7 @@ class Canli:
                  "bekleyen": [k["no"] for k in self.kuyruk],
                  "konusma_bekleyen": len(self.konusmalar),
                  "duraklatildi": self.duraklatildi,
+                 "bekletilen": len(self.bekletilen),
                  "claude_dinliyor": self.dinliyor(),
                  "ses": self.ses_durumu(),
                  "kok": KOK, "surum": degerlendirme.program_surumu()}  # hangi kurulumdan çalıştığı: tahta aracı kendi klasörüyle karşılaştırır
@@ -306,6 +322,8 @@ class Canli:
         silinmez, ayrılır: döner (parçalar, teslim no). Onay gelmezse TESLIM_SN sonra kuyruğa geri döner."""
         parcalar = self.konusmalar
         self.konusmalar = []
+        if parcalar:
+            self.cevap_bekleniyor = True
         tno = None
         if teslim and parcalar:
             self.teslim_sayac += 1
@@ -317,6 +335,7 @@ class Canli:
         x = self.ayrilan.pop(tno, None)
         if x:
             self.konusmalar = x["parcalar"] + self.konusmalar
+            self.cevap_bekleniyor = False  # söz Claude'a ulaşmadı: sıradaki komut ona cevap olamaz
             self.kosul.notify_all()
         return bool(x)
 
@@ -326,6 +345,8 @@ class Canli:
             self._geri_koy(tno)
         for b in [b for b, t in self.iptaller.items() if simdi - t > 120]:
             del self.iptaller[b]
+        # Çok beklemiş komut oynatılmaz: Claude anlatima_devam'ı hiç çağırmadıysa bayat bölüm sonradan ortaya çıkmasın.
+        self.bekletilen = [b for b in self.bekletilen if simdi - b["t"] <= BEKLETME_SN]
 
     def teslim_et(self, tno, onay):
         """Tahta aracı: onay=True sözü Claude'a yazdı (silinir); onay=False yazamadı (kuyruğa geri konur)."""
@@ -448,6 +469,7 @@ class Canli:
                             and simdi - self.konusmalar[-1].get("t", 0) >= 0.8:
                         parcalar = self.konusmalar
                         self.konusmalar = []
+                        self.cevap_bekleniyor = True
                         self.kosul.notify_all()
                         return self._ham_ekle({"durum": "konustu", "metin": " ".join(x["metin"] for x in parcalar),
                                                "sayfa": self.sayfa_durumu}, parcalar)
@@ -484,33 +506,79 @@ class Canli:
                 self.dinleyen -= 1
                 self.kosul.notify_all()  # sayfa "dinliyorum" işaretini söndürsün
 
-    def gonder(self, komut, sure, bekleme=None, teslim=False):
+    def gonder(self, komut, sure, bekleme=None, teslim=False, bekletir=False):
+        """bekletir: tahta aracı bekletmeyi biliyor (4.1.3). Eski araç süreci bunu söylemez ve bugünkü ret cevabını
+        alır; yoksa bekletilen bölümü kendisi de yeniden gönderir ve bölüm iki kez oynardı."""
         with self.kosul:
             if not self.bagli():
                 return {"durum": "bağlı değil",
                         "hata": "Tahta sayfası açık değil. tahtayi_ac aracını çağırın ya da "
                                 "tarayıcıda http://localhost:8810/canli.html adresini açın."}
-            if self.konusmalar and komut.get("tur") not in ("dur", "devam", "goruntu", "sinav"):
+            tur = komut.get("tur")
+            if self.konusmalar and tur not in ("dur", "devam", "goruntu", "sinav"):
                 # Kullanıcının cevaplanmamış sözü var: yeni anlatım onu ezmesin, önce o cevaplansın.
+                self._sureleri_denetle()
+                if bekletir and tur == "adimlar" and not self.cevap_bekleniyor and len(self.bekletilen) < EN_COK_BEKLETILEN:
+                    # Anlatım atılmaz, bekletilir: Claude aynı yükü yeniden yazmak zorunda kalmaz.
+                    self.bekletme_sayac += 1
+                    self.bekletilen.append({"jeton": self.bekletme_sayac, "komut": dict(komut), "t": time.time()})
+                    return self._konusma_ekle({"durum": "bekletildi", "bekletme": self.bekletme_sayac,
+                                               "not": BEKLETME_NOTU}, teslim)
                 return self._konusma_ekle({
                     "durum": "kullanici_konustu", "gonderilmedi": True,
                     "not": "Komut tahtaya gönderilmedi; kullanıcı konuşmuş. Önce ona cevap ver, sonra komutu yeniden gönder."},
                     teslim)
+            if tur in ("adimlar", "soru"):
+                self.cevap_bekleniyor = False
+                # Bekletilen bir anlatımın aynısı yeniden gönderildiyse bekletilen kopya düşer (iki kez oynamasın).
+                self.bekletilen = [b for b in self.bekletilen if b["komut"] != komut]
             self.sayac += 1
             no = self.sayac
-            self.turler[no] = komut.get("tur")
-            if komut.get("tur") == "dur":
-                # Durdurma sıradakileri de iptal eder; sayfa hemen uygular.
+            self.turler[no] = tur
+            if tur == "dur":
+                # Durdurma sıradakileri de iptal eder; sayfa hemen uygular. Bekletilenler de atılır.
                 for k in self.kuyruk:
                     self.sonuclar[k["no"]] = {"durum": "iptal"}
                 self.kuyruk = []
+                self.bekletilen = []
+                self.cevap_bekleniyor = False
+            if tur == "devam":
+                self.cevap_bekleniyor = False
+                self.devam_komutlari[no] = komut.get("birak") is True
             self.kuyruk.append(dict(komut, no=no))
             self.kosul.notify_all()
-            if komut.get("tur") == "sinav":
+            if tur == "sinav":
                 # Sınav görünümü (Nilgün) yalnız bir görünüm komutudur: sonucu beklenmez ve kullanıcının bekleyen
                 # sözüne dokunulmaz (söz Claude'a bekle aracıyla gider; burada alınsaydı kaybolurdu).
                 return {"durum": "gonderildi", "no": no}
             return self._bekle(no, sure, bekleme, teslim)
+
+    def _bekletilenleri_coz(self, no, sonuc):
+        """'devam' komutu (no) tahtada uygulandı. birak değilse bekletilen anlatımlar şimdi numara alır ve sırayla
+        tahtaya gider (askıdaki anlatım sürüyorsa onun ardına girerler); birak ise atılırlar. Sonuca işlenir."""
+        birak = self.devam_komutlari.pop(no, None)
+        for eski in [n for n in self.devam_komutlari if n < no - 200]:
+            del self.devam_komutlari[eski]
+        if birak is None or not self.bekletilen:
+            return sonuc
+        sonuc = dict(sonuc or {"durum": "bitti"})
+        bekletilen, self.bekletilen = self.bekletilen, []
+        if birak:
+            sonuc["birakilan_bekletme"] = [b["jeton"] for b in bekletilen]
+            return sonuc
+        sonuc["bekletilen"] = []
+        for b in bekletilen:
+            self.sayac += 1
+            self.turler[self.sayac] = "adimlar"
+            # bekletilmis: sayfa bu komutu araya girmiş cevap saymaz, her zaman sıranın sonuna koyar.
+            self.kuyruk.append(dict(b["komut"], no=self.sayac, bekletilmis=True))
+            sonuc["bekletilen"].append({"bekletme": b["jeton"], "no": self.sayac})
+        return sonuc
+
+    def sonuclar_ver(self, nolar):
+        """Verilen komutların bilinen sonuçları; beklemez ve öğrencinin bekleyen sözüne dokunmaz."""
+        with self.kosul:
+            return {"sonuclar": {str(n): self.sonuclar[n] for n in nolar if n in self.sonuclar}}
 
     def sonuc(self, no, sure, bekleme=None, teslim=False):
         with self.kosul:
@@ -558,9 +626,7 @@ class Canli:
             return False
 
     def uyandirma_ayarla(self, acik):
-        a = ders_sonu.ayarlar()
-        a["otomatik_uyandirma"] = bool(acik)
-        ders_sonu._json_yaz(ders_sonu.ayar_yolu(), a)
+        ders_sonu.ayar_guncelle(lambda a: a.update(otomatik_uyandirma=bool(acik)))
         with self.kosul:
             self.uyandirma = dict(self.uyandirma, acik=self.uyandirma_acik())
             self.kosul.notify_all()
@@ -574,7 +640,9 @@ class Canli:
             return None
         # Aynı söz için yalnız bir kez denenir: gönderilemediyse (Claude kapalı, izin yok) yeni bir söz gelene
         # kadar yeniden denenmez. Yoksa her 25 saniyede Claude penceresi öne gelir.
-        if self.konusmalar[-1].get("t") == getattr(self, "uyandirma_olmadi_t", None):
+        # Söz, zamanı ve metniyle tanınır (Windows'ta saat çözünürlüğü kaba: iki söz aynı t'yi alabilir).
+        son = self.konusmalar[-1]
+        if (son.get("t"), son.get("metin")) == getattr(self, "uyandirma_olmadi", None):
             return None
         if simdi - self.konusmalar[-1].get("t", simdi) < self.UYANDIR_SOZ_SN:
             return None
@@ -598,7 +666,7 @@ class Canli:
                 self.ayrilan.pop(tno, None)  # söz sohbete gitti; Claude onu bir araçtan ikinci kez almasın
             else:
                 self._geri_koy(tno)
-                self.uyandirma_olmadi_t = parcalar[-1].get("t") if parcalar else None
+                self.uyandirma_olmadi = (parcalar[-1].get("t"), parcalar[-1].get("metin")) if parcalar else None
             self.uyandirma = {"durum": "gonderildi" if ok else "olmadi", "neden": neden, "t": time.time(),
                               "saat": time.strftime("%H:%M:%S"), "acik": True}
             if ok:
@@ -640,8 +708,8 @@ class Canli:
 
     def bitti(self, no, sonuc, durum):
         with self.kosul:
-            self.sonuclar[no] = sonuc or {"durum": "bitti"}
             self.kuyruk = [k for k in self.kuyruk if k["no"] != no]
+            self.sonuclar[no] = self._bekletilenleri_coz(no, sonuc) or {"durum": "bitti"}
             if durum:
                 self.sayfa_durumu = durum
             self.son_gorulme = time.time()
@@ -934,7 +1002,10 @@ class Isleyici(http.server.SimpleHTTPRequestHandler):
             if yol == "ilerleme":  # tahtadaki İlerleme paneli
                 return self._json(200, ders_ilerlemesi(q.get("ders", "")))
             if yol == "gonder":
-                return self._json(200, CANLI.gonder(veri.get("komut") or {}, float(veri.get("bekle", 50)), bekleme, teslim))
+                return self._json(200, CANLI.gonder(veri.get("komut") or {}, float(veri.get("bekle", 50)), bekleme, teslim,
+                                                    bekletir=veri.get("bekletir") is True))
+            if yol == "sonuclar":
+                return self._json(200, CANLI.sonuclar_ver([int(x) for x in (q.get("no") or "").split(",") if x.isdigit()]))
             if yol == "sonuc":
                 return self._json(200, CANLI.sonuc(int(q.get("no", 0)), float(q.get("bekle", 50)), bekleme, teslim))
             if yol == "teslim":
@@ -1137,6 +1208,7 @@ class Isleyici(http.server.SimpleHTTPRequestHandler):
         if S is None or not surum_.ogretmen_mi():
             return self._json(404, {"hata": "Ders hazırlama yalnız öğretmen sürümünde vardır."})
         ogretmen_profili_isaretle()
+        aractan = bool(self.headers.get("X-KlinikKoc-Arac"))  # Claude'un araç süreci (tahta-mcp.py) böyle tanınır
         try:
             if yol == "liste":
                 return self._json(200, {"taslaklar": S.liste(), "kademeler": S.KADEME_ADI, "bloom": S.BLOOM})
@@ -1150,7 +1222,9 @@ class Isleyici(http.server.SimpleHTTPRequestHandler):
                 return self._json(405, {"hata": "POST gerekli"})
             ders = q.get("ders", "")
             if yol == "not":
-                return self._json(200, S.not_ekle(ders, govde, q.get("ad") or "not.docx", q.get("kademe") or "fakulte"))
+                # Araç sürecinden (Claude) gelen not onay bekler; tarayıcıdan gelen not öğretmenin kendi eklediğidir.
+                return self._json(200, S.not_ekle(ders, govde, q.get("ad") or "not.docx", q.get("kademe") or "fakulte",
+                                                  ekleyen="claude" if aractan or q.get("ekleyen") == "claude" else None))
             if yol == "video":
                 return self._json(200, S.video_ekle(ders, govde, q.get("ad") or "video.mp4", q.get("kademe") or "fakulte"))
             if yol == "vaka":
@@ -1167,6 +1241,24 @@ class Isleyici(http.server.SimpleHTTPRequestHandler):
                 return self._json(200, S.kunyeleri_yenile(ders))
             if yol == "ana":
                 return self._json(200, S.ana_kaynak(ders, str(v.get("id", ""))))
+            if yol in ("not_onayla", "cizim_onayla", "gorsel_onayla", "bolum_kabul", "bolum_guncelle", "taslaga_al") and aractan:  # onayı yalnız öğretmen verir (sihirbaz sayfasından)
+                return self._json(403, {"hata": "Bunu yalnız öğretmen, sihirbaz sayfasında onaylar."})
+            if yol == "not_onayla":
+                return self._json(200, S.not_onayla(ders, str(v.get("id", "")), str(v.get("kademe", ""))))
+            if yol == "cizim_onayla":
+                S.cizim_onayla(ders, str(v.get("id", "")))
+                return self._json(200, S.taslak_oku(ders))
+            if yol == "gorsel_onayla":
+                S.gorsel_onayla(ders, str(v.get("id", "")))
+                return self._json(200, S.taslak_oku(ders))
+            if yol == "bolum_kabul":
+                S.bolum_kabul(ders, str(v.get("oneri_id", "")), v.get("duzeltme") or None)
+                return self._json(200, S.taslak_oku(ders))
+            if yol == "taslaga_al":
+                return self._json(200, S.ders_json_ice_al(ders))
+            if yol == "bolum_guncelle":
+                S.bolum_guncelle(ders, str(v.get("id", "")), v.get("alanlar") or {})
+                return self._json(200, S.taslak_oku(ders))
             if yol == "oge":
                 return self._json(200, S.oge_kaydet(ders, str(v.get("liste", "")), v.get("oge") or {}))
             if yol == "sil":
@@ -1365,10 +1457,11 @@ def ogretmen_profili_isaretle():
     """Ders sihirbazını açan kişi öğretmendir: Claude'a öğretmen araçları da gösterilsin (ayarlar.json "profil").
     Elle "ogrenci" yazılmışsa dokunulmaz. Claude'un yeni araç listesini görmesi için bir kez yeniden açılması gerekir."""
     try:
-        a = ders_sonu.ayarlar()
-        if not a.get("profil"):
-            a["profil"] = "ogretmen"
-            ders_sonu._json_yaz(ders_sonu.ayar_yolu(), a)
+        def isaretle(a):
+            if not a.get("profil"):
+                a["profil"] = "ogretmen"
+        if not ders_sonu.ayarlar().get("profil"):
+            ders_sonu.ayar_guncelle(isaretle)
     except Exception:
         pass
 

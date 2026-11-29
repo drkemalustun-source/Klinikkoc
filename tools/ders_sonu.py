@@ -36,6 +36,8 @@ import zipfile
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import bilgi_bankasi  # noqa: E402
+import depo_json  # noqa: E402
+import ders_modeli  # noqa: E402
 import ders_paketi  # noqa: E402
 import karne as karne_  # noqa: E402
 import kayit_deposu as kd  # noqa: E402
@@ -47,19 +49,13 @@ EN_COK_KART = 10
 KART_GUN = {1: 3, 2: 7, 3: 21, 4: 60}  # kart kutusu → sonraki tekrara kadar gün
 ARSIV_SURUM = 1
 ARSIVE_GIRMEYEN = ("makale-metin", "audio", "videolar")  # bu bilgisayarda üretilen ya da büyük olanlar
+# Makaleden kesilen görseller de arşive girmez (ders paketindeki kuralın aynısı: telifli şekil zip'le dolaşmasın).
+# Geri yüklemede makaleler yeniden hazırlanırken öğrencinin PDF'inden yeniden çizilirler; PDF yoksa şekil eksik kalır.
 KART_DOSYASI = os.path.join("tekrar", "kartlar.json")  # alt klasörde: ders kaydı (*.json) sanılmasın
 
 
-def _json_oku(yol, varsayilan=None):
-    try:
-        with open(yol, encoding="utf-8") as f:
-            return json.load(f)
-    except (OSError, ValueError):
-        return varsayilan
-
-
-def _json_yaz(yol, veri):
-    kd.atomik_yaz(yol, veri, yedekle=False)
+from depo_json import oku as _json_oku  # noqa: E402  (tek okuyucu: dosya yoksa ya da bozuksa varsayılan)
+from depo_json import yaz as _json_yaz  # noqa: E402  (tek yazar: atomik)
 
 
 def bugun():
@@ -93,6 +89,16 @@ def ayarlar():
     return a if isinstance(a, dict) else {}
 
 
+def ayar_guncelle(degistir):
+    """ayarlar.json'ın tek yazarı: degistir(ayarlar) kilit altında çağrılır ve sonuç yazılır. Dosyaya hem yerel sunucu
+    hem Claude'un araç süreci yazar; ikisi aynı anda değiştirirse birinin ayarı kaybolmasın."""
+    def islem(a):
+        a = a if isinstance(a, dict) else {}
+        degistir(a)
+        return a
+    return depo_json.guncelle(ayar_yolu(), islem, {})
+
+
 def sinir_gb():
     try:
         g = float(ayarlar().get("depolama_siniri_gb", VARSAYILAN_SINIR_GB))
@@ -108,9 +114,7 @@ def sinir_ayarla(gb):
         raise ValueError("Sınır bir sayı olmalı (GB).")
     if not 0.1 <= gb <= 2000:
         raise ValueError("Sınır 0,1 ile 2000 GB arasında olmalı.")
-    a = ayarlar()
-    a["depolama_siniri_gb"] = gb
-    _json_yaz(ayar_yolu(), a)
+    ayar_guncelle(lambda a: a.update(depolama_siniri_gb=gb))
     return gb
 
 
@@ -350,7 +354,7 @@ def kartlari_guncelle(kimlik, ders, kayit, klasor):
         if kid not in {x["id"] for x in yeni} and not k.get("ogrenildi"):
             yeni.append(k)
     d["kartlar"][ders] = yeni[:EN_COK_KART]
-    _json_yaz(kart_yolu(kimlik), d)
+    _json_yaz(kart_yolu(kimlik), d, ozel=True)
     return d["kartlar"][ders]
 
 
@@ -382,7 +386,7 @@ def sinav_kartlari_ekle(kimlik, ders, sorular):
         eklenen.append(kart)
     if eklenen:
         d["kartlar"][ders] = liste
-        _json_yaz(kart_yolu(kimlik), d)
+        _json_yaz(kart_yolu(kimlik), d, ozel=True)
     return eklenen
 
 
@@ -417,7 +421,7 @@ def kart_sonucu(kimlik, ders, kart_id, dogru):
         kart.pop("ogrenildi", None)
     kart["kutu"] = kutu
     kart["sonuclar"] = (kart.get("sonuclar") or [])[-9:] + [{"tarih": b, "dogru": bool(dogru)}]
-    _json_yaz(kart_yolu(kimlik), d)
+    _json_yaz(kart_yolu(kimlik), d, ozel=True)
     return kart
 
 
@@ -427,6 +431,27 @@ def _sure_metni(oturumlar):
     if not dk:
         return None
     return "%d saat %d dakika" % divmod(int(round(dk)), 60) if dk >= 60 else "%d dakika" % round(dk)
+
+
+def gosterilmeyen_sekiller(klasor, k):
+    """Dersin makaleden şekillerinden bu öğrenciye tahtada hiç gösterilmeyenler: [{ad, baslik, kaynak, sayfa}].
+    Kayıtta gosterilen_gorseller alanı yoksa (4.1.3 öncesi kayıt) gösterilenler bilinmiyordur: None döner ve rapor
+    bu bölümü hiç yazmaz. Şeklin kendisi pakette yoktur; yalnız adı, başlığı ve makaledeki yeri yazılır."""
+    gosterilen = k.get("gosterilen_gorseller")
+    if not isinstance(gosterilen, dict):
+        return None
+    try:
+        m = ders_modeli.oku(klasor, kati=False)
+        gorseller, kisa = m.gorseller(), {str(x.get("id")): x.get("kisa") for x in m.kaynaklar() if isinstance(x, dict)}
+    except Exception:
+        return None
+    out = []
+    for ad, g in gorseller.items():
+        yer = g.get("makaleden")
+        if isinstance(yer, dict) and yer.get("kaynak") and ad not in gosterilen:
+            out.append({"ad": ad, "baslik": g.get("baslik") or ad, "aciklama": g.get("aciklama"),
+                        "kaynak": kisa.get(str(yer["kaynak"])) or str(yer["kaynak"]), "sayfa": yer.get("sayfa")})
+    return out
 
 
 def tamamlama_raporu(kimlik, ders, ogrenci_notu=None, isaretle=True):
@@ -485,6 +510,11 @@ def tamamlama_raporu(kimlik, ders, ogrenci_notu=None, isaretle=True):
                                           if v.get("yeniden_anlatilan_bolumler") else ""))
         if kr["tehlikeli_secimler"]:
             y.append("- Hastaya zarar verebilecek seçim: %d kez" % len(kr["tehlikeli_secimler"]))
+    gosterilmeyen = gosterilmeyen_sekiller(klasor, k) or []
+    if gosterilmeyen:
+        y += ["", "## Gösterilmeyen şekiller", "", "Makalenin şu şekilleri bu derste tahtada gösterilmedi:", ""]
+        y += ["- %s%s (%s%s)" % (g["baslik"], (": " + g["aciklama"]) if g.get("aciklama") else "", g["kaynak"],
+                                (", s. %s" % g["sayfa"]) if g.get("sayfa") else "") for g in gosterilmeyen]
     if k.get("sorular"):
         y += ["", "## Sorduğun sorular", ""]
         y += ["- %s%s" % (s.get("soru", ""), " (kaynakta yok)" if s.get("kaynakta_yok") else "") for s in k["sorular"][-15:]]
@@ -503,7 +533,9 @@ def tamamlama_raporu(kimlik, ders, ogrenci_notu=None, isaretle=True):
     k["tamamlama_raporu"] = bugun()
     dp.yaz(kimlik, ders, k)
     return {"dosya": yol, "kart_sayisi": len(kartlar), "genel_basari": kr["genel_oran"],
-            "gelistirilecek": kr["gelistirilecek"], "yoklanmayan": kr["yoklanmayan"]}
+            "gelistirilecek": kr["gelistirilecek"], "yoklanmayan": kr["yoklanmayan"],
+            "gosterilmeyen_sekiller": [g["baslik"] if g["baslik"] == g["ad"] else "%s (%s)" % (g["baslik"], g["ad"])
+                                       for g in gosterilmeyen]}
 
 
 # ---------- Arşiv ----------
@@ -543,8 +575,27 @@ Dersi geri getirmek için: KlinikKoç'ta "Makaleler ve ders paketleri" sayfasın
 zip'i bırakın. KlinikKoç PDF'leri önce o klasörde arar, bulamadıklarını yeniden indirmeyi dener; ilerlemeniz
 kaldığı yerden sürer.
 
+Makaleden kesilen şekiller telif nedeniyle bu arşivde yoktur; arşivi geri yüklediğinizde kendi PDF'inizden
+yeniden çizilir.
+
 Arşivlenme tarihi: {tarih}
 """
+
+
+def _arsive_girecekler(klasor):
+    """Ders klasöründen arşive girecek dosyalar: [(tam yol, göreli yol)]. Bu bilgisayarda üretilen klasörler ve
+    makaleden kesilen görseller dışarıda kalır."""
+    makaleden = ders_paketi.makaleden_gorseller(klasor)
+    out = []
+    for kok, klasorler, dosyalar in os.walk(klasor):
+        if os.path.relpath(kok, klasor) == ".":
+            klasorler[:] = [x for x in klasorler if x not in ARSIVE_GIRMEYEN]
+        for ad in dosyalar:
+            tam = os.path.join(kok, ad)
+            rel = os.path.relpath(tam, klasor).replace(os.sep, "/")
+            if rel not in makaleden:
+                out.append((tam, rel))
+    return out
 
 
 def arsivle(ders, cikis=None):
@@ -586,13 +637,8 @@ def arsivle(ders, cikis=None):
         with zipfile.ZipFile(gecici, "w", zipfile.ZIP_DEFLATED) as z:
             z.writestr("arsiv.json", json.dumps(manifest, ensure_ascii=False, indent=1))
             z.writestr("BENIOKU.txt", BENIOKU.format(baslik=baslik, makale_klasoru=makale_klasoru, tarih=manifest["tarih"]))
-            for kok, klasorler, dosyalar in os.walk(klasor):
-                rel = os.path.relpath(kok, klasor)
-                if rel == ".":
-                    klasorler[:] = [x for x in klasorler if x not in ARSIVE_GIRMEYEN]
-                for ad in dosyalar:
-                    tam = os.path.join(kok, ad)
-                    z.write(tam, "ders/%s/%s" % (ders, os.path.relpath(tam, klasor).replace(os.sep, "/")))
+            for tam, rel in _arsive_girecekler(klasor):
+                z.write(tam, "ders/%s/%s" % (ders, rel))
             kkok = veri_yeri.kayit_kok()
             for kimlik in ogrenciler:
                 z.write(os.path.join(kkok, kimlik, ders + ".json"), "kayitlar/%s/%s.json" % (kimlik, ders))
@@ -608,13 +654,9 @@ def arsivle(ders, cikis=None):
             if z.testzip() is not None:
                 raise RuntimeError("Arşiv zip'i bozuk çıktı; ders silinmedi.")
             adlar = set(z.namelist())
-            for kok, klasorler, dosyalar in os.walk(klasor):
-                if os.path.relpath(kok, klasor) == ".":
-                    klasorler[:] = [x for x in klasorler if x not in ARSIVE_GIRMEYEN]
-                for ad in dosyalar:
-                    rel = os.path.relpath(os.path.join(kok, ad), klasor).replace(os.sep, "/")
-                    if "ders/%s/%s" % (ders, rel) not in adlar:
-                        raise RuntimeError("Arşivde eksik dosya var (%s); ders silinmedi." % rel)
+            for _, rel in _arsive_girecekler(klasor):
+                if "ders/%s/%s" % (ders, rel) not in adlar:
+                    raise RuntimeError("Arşivde eksik dosya var (%s); ders silinmedi." % rel)
         os.replace(gecici, zip_yolu)
     except BaseException:
         if os.path.exists(gecici):
@@ -677,9 +719,14 @@ def geri_yukle(zip_yolu, makale_ara=True):
                 with zipfile.ZipFile(paket, "w", zipfile.ZIP_DEFLATED) as p:
                     for a in dosyalar:
                         p.writestr(ders + "/" + a[len(on):], z.read(a))
-                ders_paketi.yukle(paket)
+                # Arşiv öğrencinin kendi dersi ve kayıtlarıdır: ders bu programdan yeni bir sürüm istese de geri
+                # yüklenir (yoksa kayıtlar da gelmezdi); yalnız uyarı verilir.
+                ders_paketi.yukle(paket, surum_denetimi=False)
             finally:
                 os.remove(paket)
+            uyari = ders_paketi.kurulu_dersin_surum_uyarisi(ders)
+            if uyari:
+                sonuc["uyarilar"].append(uyari + " Güncellenene kadar dersteki bazı çizimler eksik görünebilir.")
         # 2) Öğrenci kayıtları
         dp = depo()
         dp.hazirla()

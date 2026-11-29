@@ -53,9 +53,7 @@ def _metin_oku(yol):
         return f.read()
 
 
-def _json_oku(yol):
-    with open(yol, encoding="utf-8") as f:
-        return json.load(f)
+from depo_json import oku_kati as _json_oku  # noqa: E402  (tek okuyucu: dosya yoksa ya da bozuksa hata)
 
 
 KOK = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))

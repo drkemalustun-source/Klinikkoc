@@ -69,6 +69,8 @@ görünüyorsa ya da cümle anlamsızsa öğrenciye ne demek istediğini kısaca
   yazarsa tahta_durumu'nu (no'suz) çağır: bekleyen sözü döndürür.
 - tahta, soru_sor ve tahta_durumu sonuçlarında 'kullanici_konustu' alanı varsa kullanıcı o sırada
   konuşmuştur; önce ona cevap ver.
+- Bir araç sonucunda 'hatirlatma' alanı varsa program eğitmen kurallarından birini hatırlatıyordur; ona uy,
+  öğrenciye okuma.
 - Claude Code'da kanal açıksa (tahta-mcp.py --kanal) sen dinlemezken söylenenler sohbete <channel
   source="klinik-koc"> iletisi olarak düşer; ona da tahtada cevap ver.
 - Öğrenci "dur", "bekle", "ara verelim" derse beklemeyi de bırak.
@@ -88,10 +90,11 @@ KOMUT_SEMASI = {
                    "unhighlight{id?} | zoom{region} | unzoom | table{title?,headers[],rows[][],caption?,secenekler?{'satır,sütun':[..]},sutun_secenekleri?{'sütun':[..]},dogru?{'satır,sütun':'seçenek'}} (hücreye yalnız '?' yazarsan öğrenci dokunup seçenekten seçer ya da yazar; seçimi sana söz olarak gelir) | "
                    "flow{title?,nodes[],direction?:row|column} | compare{title?,columns[{title,items?[],asset?,caption?,color?}]} "
                    "(asset verilen sütunda o ders görseli gösterilir: iki fotoğrafı yan yana karşılaştırmak için) | "
-                   "draw{title?,viewBox?='0 0 160 90',shapes[{kind:line|arrow|rect|ellipse|path|text, ...}]} "
+                   "draw{title?,viewBox?='0 0 160 90',shapes[{kind:line|arrow|rect|ellipse|path|text|kutu, ...}]} "
                    "(şekil alanları, koordinatlar viewBox biriminde (160×90, sol üst 0,0): line ve arrow{x1,y1,x2,y2} "
                    "(arrow ucu x2,y2'dedir) | rect{x,y,w,h,r?} | ellipse{cx,cy,rx,ry?} | path{d} (SVG yol: M,L,Q,C,Z) | "
-                   "text{x,y,text,size?=5,anchor?:start|middle|end}; hepsinde isteğe bağlı id, color, fill, opacity, stroke, "
+                   "text{x,y,text,size?=5,anchor?:start|middle|end; varsayılan middle (yazı x'e ortalanır), soldan hizalı yazıda anchor:start}"
+                   " | kutu{x,y,w,text,h?,size?=4,align?:center|left,pad?,r?} (yazılı kutu: yazı w genişliğine kendiliğinden satırlara bölünür, kutu yazıya göre uzar, h en az yüksekliktir; içinde yazı olan kutuda rect+text yerine bunu kullan); hepsinde isteğe bağlı id, color, fill, opacity, stroke, "
                    "width, dashed. Bunların dışındaki alanlar yok sayılır ve sonuçta cizim_uyarilari olarak döner. "
                    "Şekil renkleri: color = çizgi/yazı rengi, fill = true | renk, opacity = dolgu saydamlığı 0–1, "
                    "stroke = çizgi rengi ya da 'none', width = çizgi kalınlığı. Renk: tahta adları chalk|accent|ok|warn|info|muted, "
@@ -100,10 +103,16 @@ KOMUT_SEMASI = {
                    "Serbest şekillerde de gecis çalışır: şekle id ver (ör. id:'cep'), sonraki draw'da aynı id'li şekli yeni "
                    "konum/boyut/renkle ve gecis:<sn> ile gönder; şekil akarak değişir (aynı viewBox gerekir). Eğri (path) "
                    "ancak komut yapısı aynıysa (aynı harfler, aynı sayıda nokta) akar; değilse eskisi solar, yenisi belirir. "
-                   "Yeni çizimde olmayan id'li şekiller solar) | "
+                   "Yeni çizimde olmayan id'li şekiller solar"
+                   ". ekle:true verirsen tahtadaki çizim yerinde kalır: yalnız gönderdiğin şekiller eklenir, aynı id'li şekil güncellenir, sil:[id] ile verilenler kalkar; adım adım büyüyen çizimde bütün şekilleri yeniden gönderme (template ile birlikte verilmez)) | "
                    "tree{title?,nodes[{id,text,parent?,edge?,state?:ok|warn|accent|danger|dim}],path?[id],caption?} "
                    "(klinik karar ağacı: kök düğümün parent'ı yok; edge dala yazılan koşuldur, ör. 'ateş var'; path öğrencinin "
                    "seçtiği yolu vurgular. Aynı title ile düğüm ekleyerek yeniden gönderirsen ağaç adım adım büyür). "
+                   "KAVRAMSAL ŞABLON (veriyle beslenen): draw{title?,template:orman-grafigi,veri:{olcu:RR|OR|HR|MD|SMD,"
+                   "calismalar[{ad,etki,alt,ust,agirlik?}],ozet?{etki,alt,ust,etiket?},sol_etiket?,sag_etiket?,baslik?,"
+                   "kaynak?{makale,sayfa}}} (orman grafiğini shapes ile çizme: eksen, kareler, elmas ve sayı sütunu veriden "
+                   "hesaplanır, koordinat yazılmaz; kaynak dersin bir makalesini göstermiyorsa grafik 'Taslak' notuyla çizilir; "
+                   "ayrıntı: sablon_bilgisi). "
                    "ANATOMİK ŞABLON (diş/implant çizimi için serbest çizim yerine bunu kullan): "
                    "draw{title?,template:dis|implant|sinus|mandibula|furkasyon,variant?,labels?[{part,text?,side?:sol|sag,color?}] ya da 'hepsi',"
                    "highlight?[part],probe?:true,shapes?[ek şekiller, aynı 160x90 tuvalde]}. Bukkal solda, ~3,4 birim = 1 mm. "
@@ -167,10 +176,14 @@ KOMUT_SEMASI = {
                    "video_kontrol{eylem:oynat|duraklat|git, saniye?} tahtadaki videoyu yönetir. "
                    "KAYNAK: kaynak{text:'Su ve ark. 2010, s. 8', makale?:makaleler aracındaki id ya da kısa ad, sayfa:PDF sayfa "
                    "sırası} tahtaya dokunulabilir bir kaynak yazar; öğrenci dokununca o sayfa kendi PDF'inden büyük açılır. "
-                   "Sayfa numarası verdiğin her yerde bunu kullan (yalnız yazıyla 's. 336' deme).",
+                   "Sayfa numarası verdiğin her yerde bunu kullan (yalnız yazıyla 's. 336' deme)."
+                   " BÖLÜM PLANI: plan{bolumler:[{id?,baslik}],aktif?} tahtaya bir şey çizmez; üst çubukta bölüm sayacını "
+                   "('2 / 6 · başlık') ve Ders akışı panelinde bölüm listesini kurar. Planı bir kez gönder; sonra tahta "
+                   "çağrılarında anlattığın bölümü bolum ile ver. aktif ve bolum: tam sayı 1'den başlayan sıra, yazı bölümün "
+                   "id'si. Boş bolumler planı kaldırır.",
     "properties": {"type": {"type": "string", "enum": [
         "clear", "title", "bullets", "point", "text", "term", "image", "highlight", "unhighlight",
-        "zoom", "unzoom", "table", "flow", "compare", "draw", "tree", "video", "video_kontrol", "kaynak"]}},
+        "zoom", "unzoom", "table", "flow", "compare", "draw", "tree", "video", "video_kontrol", "kaynak", "plan"]}},
     "required": ["type"],
     "additionalProperties": True,
 }
@@ -181,7 +194,8 @@ ARACLAR = [
         "description": "Bir dersi öğretmeden önce ilk çağrılacak araç. Dersin eğitmenini (İnci: lisans, Mercan: uzmanlık), "
                        "öğretim kurallarını, hedefleri ve Bloom hedef düzeylerini, öğretmen notlarını, bilinen yanılgıları "
                        "ve ogrenci verilirse öğrencinin kaydını (tekrar zamanı gelen hedefler, mola noktası) döndürür. "
-                       "Dönen kurallara bütün oturum boyunca uy.",
+                       "Dönen kurallara bütün oturum boyunca uy."
+                       " Derste bölümler varsa ders.bolum_plani de döner.",
         "inputSchema": {"type": "object", "properties": {
             "ders": {"type": "string"},
             "ogrenci": {"type": "string", "description": "öğrencinin adı (ya da daha önce dönen kimliği). Kayıt yalnız "
@@ -297,7 +311,8 @@ ARACLAR = [
         "name": "sihirbaz_oner",
         "description": "Öğretmen için: ders taslağına öneri yazar (hedefler + Bloom düzeyi, terimler, soru taslakları, "
                        "yanılgılar, önemli noktalar, tahta çizimleri ve canlandırma tarifleri). Öneriler öğretmen sihirbaz sayfasında kabul etmeden derse girmez. Biçim için "
-                       "sihirbaz_oku'nun talimatına uy. Yalnız gönderdiğin türler değişir.",
+                       "sihirbaz_oku'nun talimatına uy. Yalnız gönderdiğin türler değişir."
+                       " Yeni öneriler bekleyenlerin sonuna eklenir; bekleyen öneriler öğretmen kabul edene ya da silene kadar kalır.",
         "inputSchema": {"type": "object", "properties": {
             "ders": {"type": "string"},
             "hedefler": {"type": "array", "items": {"type": "object"}},
@@ -308,6 +323,50 @@ ARACLAR = [
             "cizimler": {"type": "array", "items": {"type": "object"},
                          "description": "hazır anatomik çizim ve canlandırma (animasyon) önerileri"},
             "ac": {"type": "boolean", "description": "sihirbaz sayfasını tarayıcıda aç"}},
+            "required": ["ders"]},
+    },
+    {
+        "name": "sihirbaz_taslak_ac",
+        "description": "Öğretmen için: ders hazırlama sihirbazında yeni, boş bir ders taslağı açar (yalnız ders kartı: başlık, "
+                       "düzey, eğitmen). İçerik eklemez; hedef, soru ve öteki öneriler için sihirbaz_oku ve sihirbaz_oner "
+                       "kullanılır, hepsi öğretmenin onayını bekler. Aynı kimlikle taslak varsa açmaz.",
+        "inputSchema": {"type": "object", "properties": {
+            "ders": {"type": "string", "description": "taslağın kısa kimliği: küçük harf, rakam, tire (ör. akut-periodontal-lezyonlar)"},
+            "baslik": {"type": "string", "description": "dersin başlığı"},
+            "duzey": {"type": "string", "enum": ["Lisans", "Uzmanlık"]},
+            "egitmen": {"type": "string", "enum": ["inci", "mercan"], "description": "inci: lisans, mercan: uzmanlık"}},
+            "required": ["ders", "baslik"]},
+    },
+    {
+        "name": "sihirbaz_not_ekle",
+        "description": "Öğretmen için: öğretmenin bu bilgisayarda GÖSTERDİĞİ ders notu dosyasını (.docx, .pdf, .txt, .md) taslağa "
+                       "ekler. Yalnız öğretmenin dosyası eklenir: kendi yazdığın ya da özetlediğin metni not olarak ekleme (not, "
+                       "eğitmenin bilimsel dayanağıdır). Not 'Claude ekledi, öğretmen onayı bekliyor' diye işaretlenir, 'Hiç "
+                       "paylaşılmaz' başlar ve öğretmen sihirbazın 3. adımında onaylayıp paylaşım kademesini seçene kadar hiçbir "
+                       "pakete girmez. Ekledikten sonra öğretmene bunu söyle.",
+        "inputSchema": {"type": "object", "properties": {
+            "ders": {"type": "string", "description": "taslağın kimliği"},
+            "dosya": {"type": "string", "description": "notun bu bilgisayardaki tam yolu"},
+            "kademe": {"type": "string", "enum": ["fakulte", "acik", "paylasilmaz"],
+                       "description": "öğretmenin istediği paylaşım kademesi; yalnız öneri olarak saklanır, kademeyi öğretmen onaylarken seçer"}},
+            "required": ["ders", "dosya"]},
+    },
+    {
+        "name": "anlatimi_kaydet",
+        "description": "Öğretmen için: tahtada anlattığın bir konuyu dersin hazır bölümü olarak ÖNERİR. Önce cagrilar vermeden "
+                       "çağır: bu derste tahtada biten tahta çağrılarının listesi (sıra, saat, ilk cümle) döner. Sonra bölüme "
+                       "girecek çağrıları sırasıyla cagrilar ile, başlığı baslik ile ver. Araç adımları bölüme çevirir (anlat → "
+                       "okunacak metin, komutlar → tahta), komutları ve görsel kimliklerini denetler, oynatıcının yapamadığı canlı "
+                       "özellikleri (gecis, isaretle, etiket_surukle, tabloda '?', video bitince anlatım) 'yalnız canlı' diye "
+                       "işaretler ve bölümü sihirbazda öğretmenin onayına bırakır; öğretmen önizleyip onaylamadan pakete girmez. "
+                       "Yalnız sihirbazla hazırlanmış derste çalışır. Bölüme makale metni ya da görselin kendisi girmez (yalnız "
+                       "görsel kimliği ve kaynak komutu); ses üretilmez.",
+        "inputSchema": {"type": "object", "properties": {
+            "ders": {"type": "string", "description": "ders kimliği"},
+            "baslik": {"type": "string", "description": "bölümün başlığı"},
+            "hedef": {"type": "string", "description": "bölümün işlediği hedef kimlikleri, virgülle (verilmezse çağrıların hedefleri)"},
+            "cagrilar": {"type": "array", "items": {"type": "integer"},
+                         "description": "bölüme girecek tahta çağrılarının sıra numaraları, anlatım sırasıyla"}},
             "required": ["ders"]},
     },
     {
@@ -359,7 +418,8 @@ ARACLAR = [
         "description": "Hazır anatomik şablonların (draw.template) güncel bilgisi: varyantlar, parça kimlikleri ve tahtada "
                        "görünen adları, hangi parçanın yalnız hangi varyantta bulunduğu. template verilmezse bütün şablonların "
                        "listesi döner. Bir şablonu ilk kez kullanmadan, labels/highlight/isaretle/etiket_surukle için parça adı "
-                       "yazmadan önce çağır; adları tahmin etme (bilinmeyen ad çizilmez, tahta aracı uyarı döndürür).",
+                       "yazmadan önce çağır; adları tahmin etme (bilinmeyen ad çizilmez, tahta aracı uyarı döndürür)."
+                       " Kavramsal şablonda (ör. orman-grafigi) veri alanlarını, kurallarını ve örnek komutu verir.",
         "inputSchema": {"type": "object", "properties": {
             "template": {"type": "string", "description": "şablon adı, ör. kontur-fasiyal, papil, dis, implant"},
             "variant": {"type": "string", "description": "verilirse o varyantta bulunan parçalar da listelenir"}}},
@@ -386,7 +446,8 @@ ARACLAR = [
             "ders": {"type": "string"}, "ad": {"type": "string", "description": "görsel adı, ör. sekil1"},
             "kaynak": {"type": "string"}, "sayfa": {"type": "integer"},
             "bolge": {"type": "array", "items": {"type": "number"}, "description": "[sol, üst, sağ, alt] 0–1"},
-            "baslik": {"type": "string", "description": "ör. Şekil 1"}, "aciklama": {"type": "string"}},
+            "baslik": {"type": "string", "description": "ör. Şekil 1"}, "aciklama": {"type": "string"},
+            "hedef": {"type": "string", "description": "şeklin bağlı olduğu hedef kimliği (isteğe bağlı), ör. H2"}},
             "required": ["ders", "ad", "kaynak", "sayfa"]},
     },
     {
@@ -496,9 +557,14 @@ ARACLAR = [
         "description": "Nilgün'ün sınavını hazırlamaya başlar. YALNIZ öğrenci isteyince çağır (\"sınav olmak istiyorum\", "
                        "\"sözlü yap\", \"sınav provası\" ya da ana ekrandaki Sözlü sınav ol düğmesi); kendin sınav önerme. "
                        "Nilgün'ün kurallarını, sorulacak hedefleri (Bloom düzeyleriyle), öğretmenin onayladığı soruları ve "
-                       "hazırlık adımlarını verir. Sınav öğrencinin kendisi içindir; sonuç bu bilgisayarda kalır.",
+                       "hazırlık adımlarını verir. Sınav öğrencinin kendisi içindir; sonuç bu bilgisayarda kalır. "
+                       "Öğrencinin kendi makalelerinden sınav için dersler=['kendi-makalelerim'] ve makaleler ver; o "
+                       "sınavda hedefleri Nilgün önerir.",
         "inputSchema": {"type": "object", "properties": {
             "dersler": {"type": "array", "items": {"type": "string"}, "description": "sınavın yapılacağı ders kimlikleri"},
+            "makaleler": {"type": "array", "items": {"type": "string"},
+                          "description": "yalnız dersler=['kendi-makalelerim'] iken: sınavın yapılacağı makalelerin "
+                                         "kimlikleri (makaleler aracındaki id)"},
             "sure": {"type": "string", "enum": ["kisa", "tam"],
                      "description": "kisa: yaklaşık 15 dk, 6 hedef; tam: bütün hedefler. Öğrenci söylemediyse sor."},
             "ogrenci": {"type": "string"}, "ogrenci_kimligi": {"type": "string"}, "ayirt": {"type": "string"},
@@ -510,7 +576,8 @@ ARACLAR = [
         "description": "Nilgün'ün hazırladığı soruları, cevap anahtarını ve ölçütleri sınav başlamadan kaydeder; sonra "
                        "değiştirilemez. Program her soruyu denetler: anahtarın kaynakta dayanağı zayıfsa, sayfası yoksa ya "
                        "da soru pilot ölçme sorusuna benziyorsa soruyu reddeder. Her hedefin hedef düzeyinde kabul edilmiş "
-                       "bir sorusu olmadan plan kaydedilmez.",
+                       "bir sorusu olmadan plan kaydedilmez. Öğrencinin kendi makalelerinden yapılan sınavda dayanağı "
+                       "zayıf soru reddedilmez, 'program doğrulayamadı' diye işaretlenir; hedefler de bu çağrıyla gönderilir.",
         "inputSchema": {"type": "object", "properties": {
             "ogrenci": {"type": "string"}, "sinav": {"type": "string", "description": "sinav_hazirla'nın verdiği sınav numarası"},
             "sorular": {"type": "array", "items": {"type": "object", "properties": {
@@ -526,7 +593,13 @@ ARACLAR = [
                 "required": ["ders", "hedef", "duzey", "soru", "anahtar", "olcutler"]}},
             "cikarilan_hedefler": {"type": "array", "items": {"type": "object", "properties": {
                 "ders": {"type": "string"}, "hedef": {"type": "string"}, "neden": {"type": "string"}}},
-                "description": "kaynağa dayanan soru kurulamadığı için sorulmayacak hedefler; raporda görünür"}},
+                "description": "kaynağa dayanan soru kurulamadığı için sorulmayacak hedefler; raporda görünür"},
+            "hedefler": {"type": "array", "items": {"type": "object", "properties": {
+                "id": {"type": "string"}, "makale": {"type": "string"}, "baslik": {"type": "string"},
+                "bloom": {"type": "string"}, "sayfalar": {"type": "array", "items": {"type": "integer"}}},
+                "required": ["id", "makale", "baslik", "bloom", "sayfalar"]},
+                "description": "yalnız kendi makalelerinden sınavda: Nilgün'ün önerdiği hedefler; sayfalar o makalede "
+                               "metni olan sayfalar olmalı"}},
             "required": ["ogrenci", "sinav", "sorular"]},
     },
     {
@@ -704,14 +777,23 @@ ARACLAR = [
                        "metinlerinde geçen {1}, {2} işaretleri ve komutlardaki cue alanı oynatıcı içindir: tahta {n}'yi sesli "
                        "okumaz, cue'yu yok sayar ve bir adımın bütün komutlarını adımın başında çizer. Bir görselin belirli bir "
                        "cümlede gelmesini istiyorsan onu ayrı bir adıma koy. Diş, dişeti, kemik, implant, papil ya da kontur "
-                       "çizeceksen önce hazır şablonu (draw template) kullan; serbest çizimi yalnız uyan şablon yoksa yap.",
+                       "çizeceksen önce hazır şablonu (draw template) kullan; serbest çizimi yalnız uyan şablon yoksa yap. "
+                       "SIRA: bekle:false ile gönderilen tahta çağrıları sıraya girer ve önceki anlatım bitince sırayla "
+                       "oynar; uzun derste sonraki bölümü önceki anlatılırken bekle:false ile gönder (tahta susmaz), sonra "
+                       "son komutun numarasını bekle(no) ile bekle. YERLEŞİM: bir adımda çizimle birlikte başka bir blok "
+                       "(text, bullets, term...) varsa tahta iki sütuna geçer ve çizim yarı genişliğe küçülür; çizim büyük "
+                       "kalsın istiyorsan kısa notu çizimin içine text şekli olarak koy ya da ayrı adımda gönder.",
         "inputSchema": {"type": "object", "properties": {
             "ders": {"type": "string", "description": "image komutu kullanılacaksa görsellerin alınacağı ders"},
             "adimlar": {"type": "array", "minItems": 1, "maxItems": 12, "items": {
                 "type": "object", "properties": {
                     "komutlar": {"type": "array", "items": KOMUT_SEMASI},
                     "anlat": {"type": "string", "description": "bu adımda sesli okunacak metin"}}}},
-            "bekle": {"type": "boolean", "description": "anlatımın bitmesini bekle (varsayılan: evet)"}},
+            "bekle": {"type": "boolean", "description": "anlatımın bitmesini bekle (varsayılan: evet)"},
+            "hedef": {"type": "string", "description": "bu anlatımın ait olduğu ders hedefi, ör. 'H3' (birden çoksa "
+                      "virgülle). Ver: 'önce anlat' kipinde soru_sor bu hedefin anlatıldığını buradan bilir."},
+            "bolum": {"type": "string", "description": "plan komutu gönderildiyse bu anlatımın bölümü: bölümün "
+                      "id'si ya da 1'den başlayan sırası. Anlatım başlayınca tahtadaki bölüm sayacı o bölüme geçer."}},
             "required": ["adimlar"]},
     },
     {
@@ -729,7 +811,11 @@ ARACLAR = [
             "dogru": {"type": "integer", "description": "doğru seçeneğin sırası, 0'dan başlar (isteğe bağlı)"},
             "aciklama": {"type": "string", "description": "cevaptan sonra kartta görünecek kısa açıklama"},
             "anlat": {"type": "string", "description": "soruyu sesli okumak için metin (isteğe bağlı)"},
-            "etiket": {"type": "string", "description": "kartın üstündeki küçük etiket, ör. 'Ön test · 3/12'"}},
+            "etiket": {"type": "string", "description": "kartın üstündeki küçük etiket, ör. 'Ön test · 3/12'"},
+            "hedef": {"type": "string", "description": "sorunun yokladığı ders hedefi, ör. 'H3'. 'Önce anlat' kipinde "
+                      "(varsayılan) bu oturumda anlatılmamış ve daha önce hiç çalışılmamış bir hedefin sorusu tahtaya "
+                      "gönderilmez, 'gonderilmedi' döner: önce anlat (tahta'ya aynı hedefi ver), sonra yeniden sor."},
+            "ders": {"type": "string", "description": "dersin kimliği (verilmezse son kayit_oku/kayit_yaz'daki ders)"}},
             "required": ["soru", "secenekler"]},
     },
     {

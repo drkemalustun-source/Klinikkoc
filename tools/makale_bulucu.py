@@ -44,6 +44,7 @@ import urllib.parse
 import urllib.request
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import ortak  # noqa: E402
 import veri_yeri  # noqa: E402
 
 KOK = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -59,21 +60,8 @@ _KILIT = threading.Lock()
 
 
 # ---------- Küçük yardımcılar ----------
-def _json_oku(yol, varsayilan=None):
-    try:
-        with open(yol, encoding="utf-8") as f:
-            return json.load(f)
-    except (OSError, ValueError):
-        return varsayilan
-
-
-def _json_yaz(yol, veri):
-    """Atomik yazma: yarıda kesilen yazma eski dosyayı bozmasın."""
-    os.makedirs(os.path.dirname(yol), exist_ok=True)
-    fd, gecici = tempfile.mkstemp(dir=os.path.dirname(yol), suffix=".tmp")
-    with os.fdopen(fd, "w", encoding="utf-8") as f:
-        json.dump(veri, f, ensure_ascii=False, indent=1)
-    os.replace(gecici, yol)
+from depo_json import oku as _json_oku  # noqa: E402  (tek okuyucu: dosya yoksa ya da bozuksa varsayılan)
+from depo_json import yaz as _json_yaz  # noqa: E402  (tek yazar: atomik)
 
 
 def _metin_yaz(yol, metin):
@@ -98,7 +86,7 @@ def guvenli_ad(s, uzunluk=90):
 
 
 def ders_gecerli(ders):
-    if not ders or not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_-]{0,80}", ders):
+    if not ortak.ders_kimligi_mi(ders):
         raise ValueError("Geçersiz ders kimliği: %r" % ders)
     return ders
 
@@ -254,6 +242,20 @@ class Ag:
         except urllib.error.HTTPError:
             self.ulasildi = True   # site yanıt verdi (ör. 403, 404): internet var
             raise
+
+    def neden(self, hata):
+        """Bir bağlantı hatasının kullanıcıya söylenecek nedeni. Her hatayı "internet yok" saymamak için
+        (Kanıta dayalı diş hekimliği raporu, 28 Kasım 2026: internet varken 13 DOI "internet yok" dedi)."""
+        metin = "%s %s" % (type(hata).__name__, hata)
+        if "CERTIFICATE_VERIFY_FAILED" in metin or "SSLCertVerificationError" in metin:
+            ek = (" Mac'te Uygulamalar › Python 3.x klasöründeki 'Install Certificates' dosyasına çift tıklayıp yeniden deneyin."
+                  if sys.platform == "darwin" else " Bilgisayarın tarih ve saatini ve güvenlik yazılımını denetleyin.")
+            return "güvenli bağlantı (SSL sertifikası) doğrulanamadı." + ek
+        if isinstance(hata, urllib.error.HTTPError):
+            return "site yanıt verdi ama kayıt bulunamadı (HTTP %s)" % hata.code
+        if not self.ulasildi:
+            return "siteye ulaşılamadı (internet bağlantısı, ağ engeli ya da sitenin kendisi)"
+        return "bağlantı hatası (%s)" % type(hata).__name__
 
     def json(self, url):
         govde, _, _ = self.al(url, "application/json", 5 * 1024 * 1024)
