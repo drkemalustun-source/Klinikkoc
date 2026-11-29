@@ -956,6 +956,29 @@ KURALLAR = kurallar_.Tablo([
 ], ayar_oku=lambda anahtar, varsayilan=None: _ayar(anahtar, varsayilan))
 
 
+def tahta_etkin_mi():
+    """Tahta sayfası bağlı VE mola verilmemiş mi? Sunucunun bildiği iki şey: sayfa bağlı mı (bagli) ve sayfanın son
+    bildirdiği durumda mola var mı (sayfa.mola). Sunucu kapalıysa ya da ikisinden biri bilinmiyorsa etkin sayılmaz.
+    Yalnız okur: bekleyen sözü almaz (durum?al=1 değil)."""
+    try:
+        d = _ham_istek("durum", zaman=2)
+    except Exception:
+        return False
+    sayfa = d.get("sayfa") if isinstance(d, dict) else None
+    return isinstance(sayfa, dict) and d.get("bagli") is True and sayfa.get("mola") is False
+
+
+def etkin_ornekle():
+    """Etkin süre için bir örnek alır (tools/oturum.py, "Etkin süre nasıl ölçülür"). Her araç çağrısının başında ve
+    sonunda, ayrıca hatırlatma kurallarına bakılmadan hemen önce çağrılır. Oturum açık değilse sunucuya sorulmaz."""
+    if not OTURUM.ders:
+        return
+    try:
+        OTURUM.ornek(tahta_etkin_mi())
+    except Exception:
+        pass  # süre ölçülemese de ders sürer
+
+
 def _sonuc_sozlugu(r):
     """Araç sonucunun (metin() çıktısı) taşıdığı sözlük; sonuç tek bir JSON metin parçası değilse ya da hataysa None."""
     try:
@@ -983,6 +1006,7 @@ def kuralli(arac, f):
         veri = _sonuc_sozlugu(r)
         if veri is None:
             return r  # görüntü, düz yazı ya da hata: sonuca dokunulmaz
+        etkin_ornekle()  # uzun süren araçtan (anlatım, bekleme) sonra süre güncel olsun
         hatirlatmalar = hatirlatmalar + KURALLAR.sonra(arac, a, veri)
         if not hatirlatmalar:
             return r
@@ -3428,11 +3452,14 @@ def isle(m):
         arg = p.get("arguments") or {}
         if arg.get("ogrenci") and arg.get("ders"):
             OTURUM.aktif.update(ogrenci=arg["ogrenci"], ders=arg["ders"])
+        etkin_ornekle()
         try:
             return f(arg)
         except Exception as e:
             _hatayi_forma_yaz(p.get("name"), e)
             return metin("Hata: %s" % e, hata=True)
+        finally:
+            etkin_ornekle()
     if yontem in ("resources/list", "prompts/list"):
         return {yontem.split("/")[0]: []}
     raise NotImplementedError(yontem)

@@ -18,6 +18,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import depo_json  # noqa: E402
 import kurallar  # noqa: E402
 import ornek_ders  # noqa: E402
+import oturum  # noqa: E402
 
 DERS = ornek_ders.DERS
 
@@ -55,6 +56,10 @@ class AracTesti(unittest.TestCase):
         self.m.gonder = self.sahte_gonder
         self.m.uzun_bekle = lambda no=None, ilk=None: dict(self.bekleme_sonucu, **({"no": no} if no is not None else {}))
         self.m.sayfayi_ac = lambda adres: None
+        self.simdi = 1000000.0   # etkin süre ve hatırlatmalar bu saate bakar; testler elle ilerletir
+        self.etkin = True        # tahta bağlı ve mola yok
+        self.m.OTURUM.saat = lambda: self.simdi
+        self.m.tahta_etkin_mi = lambda: self.etkin
         self.m.sinav_modu = self.sahte_sinav_modu(self.m.sinav_modu)
 
     def sahte_sinav_modu(self, asil):
@@ -92,6 +97,15 @@ class AracTesti(unittest.TestCase):
 
     def ayar(self, **alanlar):
         depo_json.yaz(self.ayar_dosyasi, alanlar)
+
+    def gecsin(self, dakika, etkin=None):
+        """Saat ilerler; her dakikada bir araç çağrısı olmuş gibi örnek alınır (etkin: o süredeki tahta durumu)."""
+        if etkin is not None:
+            self.etkin = etkin
+        self.m.etkin_ornekle()
+        for _ in range(int(dakika)):
+            self.simdi += 60
+            self.m.etkin_ornekle()
 
 
 class Duzenek(unittest.TestCase):
@@ -139,6 +153,134 @@ class Duzenek(unittest.TestCase):
             kurallar.Kural("x", kurallar.SONRA, ("a",), lambda *x: None, kurallar.DURDUR)
         with self.assertRaises(ValueError):
             kurallar.Tablo([kurallar.Kural("x", kurallar.ONCE, ("a",), lambda *x: None, kurallar.DURDUR)] * 2)
+
+
+class EtkinSure(unittest.TestCase):
+    """Etkin süre = tahta sayfasının bağlı olduğu ve mola verilmediği süre (tools/oturum.py)."""
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.o = self.yeni()
+        self.o.ac(ogrenci="Buse", ders="akut", kimlik="buse-123")
+
+    def yeni(self):
+        o = oturum.Oturum(self.tmp.name)
+        o.saat = lambda: self.t
+        self.t = 5000.0
+        return o
+
+    def tearDown(self):
+        self.tmp.cleanup()
+
+    def ornek(self, sn, etkin):
+        self.t += sn
+        self.o.ornek(etkin)
+
+    def test_iki_etkin_ornek_arasi_sayilir(self):
+        self.o.ornek(True)
+        self.assertEqual(self.o.etkin_sure(), 0)
+        self.ornek(40, True)
+        self.ornek(20, True)
+        self.assertEqual(self.o.etkin_sure(), 60)
+
+    def test_mola_ve_kopukluk_sayilmaz(self):
+        self.o.ornek(True)
+        self.ornek(60, True)        # 60 sn etkin
+        self.ornek(30, False)       # bu aralığın sonunda mola (ya da sayfa kapalı): sayılmaz
+        self.ornek(600, False)      # mola sürüyor
+        self.ornek(10, True)        # moladan dönüş: önceki örnek etkin değildi, sayılmaz
+        self.ornek(45, True)        # 45 sn etkin
+        self.assertEqual(self.o.etkin_sure(), 105)
+
+    def test_tek_araliktan_en_cok_sinir_kadar_sayilir(self):
+        self.o.ornek(True)
+        self.ornek(3 * 3600, True)  # öğrenci mola düğmesine basmadan gitti, üç saat araç çağrılmadı
+        self.assertEqual(self.o.etkin_sure(), oturum.ARALIK_SINIRI_SN)
+
+    def test_oturum_acik_degilse_olculmez(self):
+        o = oturum.Oturum(self.tmp.name)
+        o.ornek(True)
+        o.ornek(True)
+        self.assertEqual(o.etkin_sure(), 0)
+
+    def test_diskte_durur_ve_yeniden_acilinca_surer(self):
+        self.o.ornek(True)
+        self.ornek(200, True)
+        self.ornek(100, True)
+        with open(os.path.join(self.tmp.name, "buse-123", "akut.json"), encoding="utf-8") as f:
+            self.assertEqual(json.load(f)["etkin_sn"], 300)
+        t = self.t
+        self.o = self.yeni()        # Claude yeniden açıldı: araç süreci yeni
+        self.t = t + 5000           # kapalı kaldığı süre sayılmaz
+        self.o.ac(ogrenci="Buse", ders="akut", kimlik="buse-123")
+        self.o.ornek(True)
+        self.assertEqual(self.o.etkin_sure(), 300)
+        self.ornek(30, True)
+        self.assertEqual(self.o.etkin_sure(), 330)
+
+    def test_ogrenci_bilinmeden_bellekte_olculur(self):
+        o = self.yeni()
+        o.ac(ders="akut")
+        o.ornek(True)
+        self.t += 50
+        o.ornek(True)
+        self.assertEqual(o.etkin_sure(), 50)
+        self.assertEqual(os.listdir(self.tmp.name), ["buse-123"], "öğrenci bilinmeden diske yazılmaz")
+
+    def test_suresi_dolan_oturumda_sifirdan_baslar(self):
+        self.o.ornek(True)
+        self.ornek(120, True)
+        yol = os.path.join(self.tmp.name, "buse-123", "akut.json")
+        d = depo_json.oku(yol)
+        d["son_etkinlik_t"] -= oturum.OMUR_SN + 5
+        depo_json.yaz(yol, d)
+        self.o.ac(ogrenci="Buse", ders="akut", kimlik="buse-123")  # yeni oturum
+        self.o.ornek(True)
+        self.assertEqual(self.o.etkin_sure(), 0)
+
+
+class EtkinSureAracta(AracTesti):
+    def test_sunucunun_iki_bilgisi_birlikte_aranir(self):
+        # setUp tahta_etkin_mi'yi taklit etti; asıl işlev için modül yeniden yüklenir.
+        spec = importlib.util.spec_from_file_location("tahta_mcp_etkin", os.path.join(KOK, "tools", "tahta-mcp.py"))
+        m = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(m)
+        istekler = []
+        for durum, beklenen in (({"bagli": True, "sayfa": {"mola": False}}, True),
+                                ({"bagli": True, "sayfa": {"mola": True}}, False),
+                                ({"bagli": False, "sayfa": {"mola": False}}, False),
+                                ({"bagli": True, "sayfa": {}}, False),      # sayfa durumunu henüz bildirmedi
+                                ({"bagli": True}, False), ("bozuk", False)):
+            m._ham_istek = lambda yol, govde=None, zaman=60, d=durum: (istekler.append(yol), d)[1]
+            self.assertEqual(m.tahta_etkin_mi(), beklenen, durum)
+
+        def kapali(*a, **k):
+            raise OSError("sunucu kapalı")
+        m._ham_istek = kapali
+        self.assertFalse(m.tahta_etkin_mi())
+        self.assertEqual(set(istekler), {"durum"}, "yalnız okur: bekleyen sözü almayan durum isteği")
+
+    def test_arac_cagrilari_ornek_alir_ve_mola_sayilmaz(self):
+        self.arac("kayit_oku", ogrenci="Buse", ders=DERS)
+
+        def cagir():  # gerçek yol: tools/call → isle (başta ve sonda örnek alır)
+            self.m.isle({"jsonrpc": "2.0", "id": 1, "method": "tools/call",
+                         "params": {"name": "tahta_durumu", "arguments": {"no": 1}}})
+        cagir()
+        self.simdi += 100
+        cagir()
+        self.assertEqual(self.m.OTURUM.etkin_sure(), 100)
+        self.etkin = False          # öğrenci ⚙'den mola verdi
+        self.simdi += 400
+        cagir()
+        self.simdi += 400
+        cagir()
+        self.etkin = True           # döndü
+        self.simdi += 5
+        cagir()
+        self.simdi += 20
+        cagir()
+        self.assertEqual(self.m.OTURUM.etkin_sure(), 120)
 
 
 class OnceAnlatTabloda(AracTesti):
