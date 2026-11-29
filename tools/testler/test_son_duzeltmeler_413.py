@@ -256,6 +256,25 @@ class TaslagaAlinanGorseller(Temel):
         self.assertEqual([x["id"] for x in dj["sections"]], ["s1"])
         self.assertTrue(self.yerelde_var(d, GIZLI_IZI), "öğretmenin dersinde durur")
 
+    def test_ust_bilginin_yapi_alanlari_da_denetlenir(self):
+        # Düzey, ses bildiriminin yolu gibi yapı alanları öğrenciye okunmaz ama ders.json'a aynen girer: tek tek aranır.
+        d = self.taslak()
+        self.ice_al(d, say="Kendi cümlem.")
+        g = " ".join(yt.IN_GIZLI_CUMLE.split()[:14])
+        t = sh.taslak_oku(d)
+        t["ders_iskeleti"].update(level=g, audio={"manifest": g})
+        sh.taslak_yaz(d, t)
+        sh.gorsel_onayla(d, "fig2")
+        den = sh.denetle(d)
+        self.assertEqual(sorted(x["id"] for x in den["yerel_kalanlar"] if x["tur"] == "iskelet"), ["audio.manifest", "level"])
+        sh.paketle(d, cikis=self.cikis)
+        for paket, baytlar in self.tum_baytlar().items():
+            self.assertFalse(GIZLI_IZI.encode() in baytlar, paket)
+        dj = yt.json.loads(self.paket_dosyalari()["fakulte"]["ozel-akut/ders.json"])
+        self.assertEqual((dj["level"], dj["audio"]["manifest"], dj["id"]), (YER, YER, "ozel-akut"))
+        self.assertEqual(yt.sema_hatalari(dj), [])
+        self.assertEqual(self.oku(self.kurulu(d, "ders.json"))["level"], g, "öğretmenin dersinde aynen durur")
+
     def test_ust_bilgiye_bolunmus_alinti(self):
         d = self.taslak()
         self.ice_al(d, say="Kendi cümlem.")

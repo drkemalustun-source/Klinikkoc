@@ -1486,6 +1486,23 @@ def _iskelet_yazilari(x, yol=""):
     return out
 
 
+def _iskelet_yapi_yazilari(x, yol="", yapi=False):
+    """Üst bilginin yapı alanlarındaki yazılar (kimlik, düzey, dosya yolu...): [(yol, yazı)]. Öğrenciye okunmazlar ama
+    ders.json'a aynen girerler: her biri tek başına aranır (bölümlerdeki yapı alanları gibi)."""
+    out = []
+    if isinstance(x, dict):
+        for k, v in x.items():
+            if not yol and k == "sections":
+                continue
+            out += _iskelet_yapi_yazilari(v, "%s.%s" % (yol, k) if yol else str(k), yapi or k in _ISKELET_YAPI)
+    elif isinstance(x, list):
+        for i, v in enumerate(x):
+            out += _iskelet_yapi_yazilari(v, "%s[%d]" % (yol, i), yapi)
+    elif yapi and isinstance(x, str) and x.strip():
+        out.append((yol, x))
+    return out
+
+
 def _iskelet_sorunlari(t):
     """Üst bilginin alıntı taşıyan yazıları: {yol: [(tür, cümle)]}. Her yazı tek başına; ayrıca bütün yazılar okuma
     sırasıyla birleşince aynen alıntı çıkıyorsa (alıntı alanlara bölünmüş) bütün yazılar."""
@@ -1505,13 +1522,18 @@ def _iskelet_sorunlari(t):
         b = icerik_sorunlari(t, {"izsiz": "", "tam": tam, "adimlar": [], "yapi": []}, "fakulte", "Üst bilgi", kademesiz=True)
         if b:
             out = {yol: b for yol, _ in yazilar}
+    for yol, s in _iskelet_yapi_yazilari(isk):
+        b = icerik_sorunlari(t, {"izsiz": "", "tam": "", "adimlar": [], "yapi": [s]}, "fakulte", "Üst bilgi (%s)" % yol,
+                             kademesiz=True)
+        if b:
+            out[yol] = b
     return out
 
 
 def _iskelete_yer_tutucu(x, sorunlu, yol=""):
     """Üst bilginin (ya da bir parçasının) kopyası; sorunlu yollardaki yazıların yerinde YER_TUTUCU."""
     if isinstance(x, dict):
-        return {k: (v if k in _ISKELET_YAPI else _iskelete_yer_tutucu(v, sorunlu, "%s.%s" % (yol, k) if yol else str(k)))
+        return {k: (v if not yol and k == "sections" else _iskelete_yer_tutucu(v, sorunlu, "%s.%s" % (yol, k) if yol else str(k)))
                 for k, v in x.items()}
     if isinstance(x, list):
         return [_iskelete_yer_tutucu(v, sorunlu, "%s[%d]" % (yol, i)) for i, v in enumerate(x)]

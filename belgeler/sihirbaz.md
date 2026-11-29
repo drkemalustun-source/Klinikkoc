@@ -160,7 +160,8 @@ Taslağa alınan dersin bölümleri "Yalnız fakülte" kademesinde gelir ve öte
 paketine** ve bu bilgisayardaki derse girer. Üst bilgi de kopya denetiminden geçer ("Yalnız fakülte" içerik gibi):
 makale metninden, "Hiç paylaşılmaz" ya da onay bekleyen nottan alıntı taşıyan yazısının yerinde fakülte paketinde
 "(metin öğretmenin bilgisayarında)" yazar (üst bilgi çıkarılmaz; bölümler hedeflere ve görsellere bağlıdır); bu
-bilgisayardaki derste yazı olduğu gibi durur.
+bilgisayardaki derste yazı olduğu gibi durur. Öğrenciye okunmayan yapı alanlarındaki yazılar da (kimlik, düzey, ses
+bildiriminin yolu...) tek tek aranır.
 
 **Taslağa alınan görseller** (son denetim, 29 Kasım 2026): elle yazılmış dersin görsel dosyaları (ör. `assets/fig2.jpg`)
 kopya denetiminden geçemez; makaleden kesilmiş bir şekil olabilir. Bu yüzden 9. adımda "Taslağa alınan görseller"
@@ -176,7 +177,7 @@ tanımı girer. Onayı yalnız öğretmen verir (Claude'un araç süreci veremez
 Açık paketin `ders.json`'ı yalnız sihirbazın kendi alanlarından (başlık, düzey, süre, sihirbazdaki hedefler, makale şekilleri) ve
 kademesi "Herkese açık" olan onaylı bölümlerden kurulur. Taslağa alınmış bir bölümü öğretmen 8. adımda tek tek
 "Herkese açık" yapabilir; bölüm elle yazılmış dersin hedefine ya da elle eklenmiş görseline bağlıysa denetim durdurur.
-Taslağa alınmayan ders eskisi gibi kalır. Taslağı olmayan derslerde (betikle üretilenler, "Kendi makalelerim")
+Taslağa alınmayan elle yazılmış ders bu bilgisayarda olduğu gibi kalır; hiçbir pakete girmez. Taslağı olmayan derslerde (betikle üretilenler, "Kendi makalelerim")
 anlatım bölüm olarak kaydedilemez.
 
 Claude yeniden öneri gönderdiğinde ya da "Hızlı öneriler"e basıldığında bekleyen öneriler silinmez; yenileri sona eklenir.
