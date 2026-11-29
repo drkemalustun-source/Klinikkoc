@@ -69,6 +69,70 @@ class Temel(unittest.TestCase):
         return out
 
 
+class UzunIsKilidinDisinda(Temel):
+    """İnceleme Ö3: büyük dosya yazma, not dönüştürme ve vaka zip'i açma taslağın kilidi dışında yapılır; o sırada
+    başka bir yazar (ör. Claude'un önerisi) beklemeden yazar ve iki değişiklik de kalır."""
+
+    def kilit_yolu(self, d):
+        return sh.taslak_yolu(d) + sh.depo_json.KILIT_EKI
+
+    def test_not_donusturulurken_taslak_kilitli_degildir(self):
+        d = self.taslak(notlu=False)
+        asil, gorulen = sh.notu_donustur, []
+
+        def yavas(yol):
+            gorulen.append(os.path.exists(self.kilit_yolu(d)))
+            sh.kart_guncelle(d, {"baslik": "Dönüştürme sürerken değişen başlık"})  # öteki yazar: beklemeden yazar
+            return asil(yol)
+        sh.notu_donustur = yavas
+        try:
+            n = sh.not_ekle(d, NOT_METNI, "not.md", "fakulte")
+        finally:
+            sh.notu_donustur = asil
+        self.assertEqual(gorulen, [False], "dönüştürme sırasında taslağın kilidi tutulmaz")
+        t = sh.taslak_oku(d)
+        self.assertEqual((t["baslik"], [x["id"] for x in t["notlar"]]), ("Dönüştürme sürerken değişen başlık", [n["id"]]))
+        self.assertEqual(len(sh.not_bolumleri(d, n["id"])), n["bolum_sayisi"])
+        notlar = os.path.join(sh.dosya_klasoru(d), "notlar")
+        self.assertEqual(sorted(os.listdir(notlar)), [n["id"]], "geçici klasör kalmaz")
+        self.assertEqual(sorted(os.listdir(os.path.join(notlar, n["id"]))), ["bolumler.json", "not.md"])
+        # Dönüştürülemeyen not: taslak değişmez, geçici klasör kalmaz.
+        with self.assertRaises(ValueError):
+            sh.not_ekle(d, b"kisa", "bos.md", "fakulte")
+        self.assertEqual(sorted(os.listdir(notlar)), [n["id"]])
+        self.assertEqual(len(sh.taslak_oku(d)["notlar"]), 1)
+
+    def test_video_ve_vaka_yerine_kilit_altinda_konur_hazirlik_disarida(self):
+        d = self.taslak()
+        asil_yer, asil_koy, olaylar = sh._hazirlik_yeri, sh.depo_json.yerine_koy, []
+
+        def yer(klasor):
+            olaylar.append(("hazirlik", os.path.exists(self.kilit_yolu(d))))
+            return asil_yer(klasor)
+
+        def koy(kaynak, hedef):
+            if os.path.basename(kaynak).startswith(".ekleniyor-"):
+                olaylar.append(("yerine", os.path.exists(self.kilit_yolu(d))))
+            return asil_koy(kaynak, hedef)
+        sh._hazirlik_yeri, sh.depo_json.yerine_koy = yer, koy
+        try:
+            v = sh.video_ekle(d, b"\x00\x00\x00\x18ftypmp42" + b"0" * 1000, "Ameliyat Kaydı.mp4")
+            sh.video_ekle(d, b"\x00\x00\x00\x18ftypmp42" + b"1" * 2000, "Ameliyat Kaydı.mp4", "acik")  # aynı ad: yenilenir
+            kart = {"id": "vaka-bir", "baslik": "Vaka", "kurgusal": True}
+            sh.vaka_ekle(d, json.dumps(kart).encode("utf-8"), "vaka-bir.json")
+            sh.vaka_ekle(d, json.dumps(dict(kart, baslik="Vaka 2")).encode("utf-8"), "vaka-bir.json")
+        finally:
+            sh._hazirlik_yeri, sh.depo_json.yerine_koy = asil_yer, asil_koy
+        self.assertEqual(olaylar, [("hazirlik", False), ("yerine", True)] * 4)
+        t = sh.taslak_oku(d)
+        self.assertEqual([(x["dosya"], x["kademe"], x["boyut"]) for x in t["videolar"]], [(v["dosya"], "acik", 2012)])
+        self.assertEqual(sorted(os.listdir(os.path.join(sh.dosya_klasoru(d), "videolar"))), [v["dosya"]])
+        self.assertEqual(os.path.getsize(os.path.join(sh.dosya_klasoru(d), "videolar", v["dosya"])), 2012)
+        self.assertEqual([(x["id"], x["baslik"]) for x in t["vakalar"]], [("vaka-bir", "Vaka 2")])
+        self.assertEqual(sorted(os.listdir(os.path.join(sh.dosya_klasoru(d), "vakalar"))), ["vaka-bir"])
+        self.assertFalse(os.path.exists(self.kilit_yolu(d)))
+
+
 class OnerilerEklenir(Temel):
     """S6: oneri_yaz bekleyen önerileri silmez; yenileri sona ekler, kimlikler çakışmaz."""
 

@@ -81,7 +81,7 @@ class DepoJson(unittest.TestCase):
                 self.assertTrue(os.path.exists(self.yol + depo_json.KILIT_EKI))
             self.assertTrue(os.path.exists(self.yol + depo_json.KILIT_EKI), "iç kilit dıştakini bırakmaz")
         self.assertFalse(os.path.exists(self.yol + depo_json.KILIT_EKI))
-        # Çökmüş süreçten kalan kilit: bayatsa hemen, değilse kısa bekleyişten sonra devralınır; işlem yine yapılır.
+        # Çökmüş süreçten kalan kilit: bayatsa hemen devralınır; işlem yine yapılır.
         with open(self.yol + depo_json.KILIT_EKI, "w"):
             pass
         eski = time.time() - depo_json.KILIT_BAYAT_SN - 5
@@ -89,14 +89,77 @@ class DepoJson(unittest.TestCase):
         bas = time.time()
         depo_json.guncelle(self.yol, lambda a: a.update(x=1), {})
         self.assertLess(time.time() - bas, 1.0)
+        self.assertFalse(os.path.exists(self.yol + depo_json.KILIT_EKI))
+        # Bayat olmayan kilit devralınmaz: bayatlayana kadar beklenir (burada 0,4 sn), sonra devralınır.
         with open(self.yol + depo_json.KILIT_EKI, "w"):
             pass
-        with depo_json.kilit(self.yol, bekleme_sn=0.2):
-            pass
+        bas = time.time()
+        with depo_json.kilit(self.yol, bekleme_sn=0.1, bayat_sn=0.4) as k:
+            self.assertTrue(k.benim)
+            self.assertGreaterEqual(time.time() - bas, 0.35)
         self.assertEqual(depo_json.oku_kati(self.yol), {"x": 1})
         # Klasör yoksa kilit hata vermez (asıl işlem kendi hatasını verir).
         with depo_json.kilit(os.path.join(self.tmp.name, "yok", "x.json")):
             pass
+
+    def test_canli_yazarin_kilidi_devralinmaz(self):
+        # İnceleme Ö3 (kilit_dene.py): A kilidi 7 sn tutar (başta okur, sonda yazar); B 1. saniyede yazmak ister.
+        # Eskiden B 5 sn sonra kilidi devralıp yazıyor, A eski kopyasını yazınca B'nin yazdığı kayboluyordu.
+        depo_json.yaz(self.yol, {"ilk": 1})
+        betik = ("import sys, time; sys.path.insert(0, %r); import depo_json\n"
+                 "yol = %r\n"
+                 "if sys.argv[1] == 'A':\n"
+                 "    with depo_json.kilit(yol):\n"
+                 "        t = depo_json.oku(yol, {})\n"
+                 "        time.sleep(7)\n"
+                 "        t['A'] = 'video eklendi'\n"
+                 "        depo_json.yaz(yol, t)\n"
+                 "else:\n"
+                 "    time.sleep(1)\n"
+                 "    depo_json.guncelle(yol, lambda d: d.update(B='claude önerisi') or d, {})\n"
+                 % (os.path.join(KOK, "tools"), self.yol))
+        surecler = [subprocess.Popen([sys.executable, "-c", betik, o]) for o in "AB"]
+        for p in surecler:
+            self.assertEqual(p.wait(60), 0)
+        self.assertEqual(depo_json.oku_kati(self.yol), {"ilk": 1, "A": "video eklendi", "B": "claude önerisi"})
+        self.assertFalse(os.path.exists(self.yol + depo_json.KILIT_EKI))
+
+    def test_devralinan_kilidin_eski_sahibi_yeni_kilidi_silmez(self):
+        depo_json.yaz(self.yol, {})
+        kilit_yolu = self.yol + depo_json.KILIT_EKI
+        a = depo_json.kilit(self.yol)
+        sonuc = {}
+
+        def b_isi():  # başka iş parçacığı: A'nın kilidi bayatlayınca devralır ve bir süre tutar
+            with depo_json.kilit(self.yol, bayat_sn=0.3) as b:
+                sonuc["b_aldi"] = b.benim
+                sonuc["jeton"] = b.jeton
+                time.sleep(0.6)
+                sonuc["b_cikarken_kilit_duruyor"] = os.path.exists(kilit_yolu)
+        with a:
+            self.assertTrue(a.benim)
+            with open(kilit_yolu, encoding="ascii") as f:
+                self.assertEqual(f.read(), a.jeton, "kilit dosyasında sahibinin jetonu yazar")
+            t = threading.Thread(target=b_isi)
+            t.start()
+            time.sleep(0.6)  # A "çöktü": kilidi bayatladı, B devraldı
+            with open(kilit_yolu, encoding="ascii") as f:
+                self.assertEqual(f.read(), sonuc["jeton"])
+        # A çıktı: B'nin kilidine dokunmadı.
+        self.assertTrue(os.path.exists(kilit_yolu), "eski sahip, devralanın kilidini silmez")
+        t.join()
+        self.assertEqual((sonuc["b_aldi"], sonuc["b_cikarken_kilit_duruyor"]), (True, True))
+        self.assertFalse(os.path.exists(kilit_yolu))
+
+    def test_kilit_dosyasi_olusturulamiyorsa_kisa_bekleyip_surer(self):
+        # Yazılamayan klasör (Windows'ta PermissionError): kilit bayatlama süresi kadar değil, kısa süre beklenir.
+        depo_json.yaz(self.yol, {})
+        k = depo_json.kilit(self.yol, bekleme_sn=0.2)
+        k._al = lambda: False
+        bas = time.time()
+        with k:
+            self.assertFalse(k.benim)
+        self.assertLess(time.time() - bas, 1.5)
 
     def test_ayarlarin_tek_yazari(self):
         eski = os.environ.get("KLINIK_KOC_VERI")

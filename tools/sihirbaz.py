@@ -41,6 +41,7 @@ import sys
 import tempfile
 import time
 import urllib.parse
+import uuid
 import zipfile
 from xml.etree import ElementTree as ET
 
@@ -153,6 +154,14 @@ def _tek_yazar(f):
         with depo_json.kilit(taslak_yolu(ders)):
             return f(ders, *a, **k)
     return kilitli
+
+
+def _hazirlik_yeri(klasor):
+    """Uzun süren dosya işi (büyük video yazma, not dönüştürme, vaka zip'i açma) için hedefin yanında geçici bir ad.
+    İş taslağın kilidi DIŞINDA burada yapılır; kilit altında yalnız yerine taşınır ve taslak güncellenir. (Kilidi
+    uzun tutan yazar ötekileri bekletir; bkz. depo_json.kilit.) Hedefle aynı klasörde olduğu için taşıma anlıktır."""
+    os.makedirs(klasor, exist_ok=True)
+    return os.path.join(klasor, ".ekleniyor-%s" % uuid.uuid4().hex)
 
 
 def yeni(ders, baslik=""):
@@ -392,9 +401,9 @@ def saniye(deger):
     return max(0, int(sn))
 
 
-@_tek_yazar
 def video_ekle(ders, veri, ad, kademe="fakulte"):
-    """Öğretmenin kendi video dosyası: taslağa kopyalanır. Büyük olduğu için varsayılan olarak yalnız fakülte paketine girer."""
+    """Öğretmenin kendi video dosyası: taslağa kopyalanır. Büyük olduğu için varsayılan olarak yalnız fakülte paketine girer.
+    Dosya (yüzlerce MB olabilir) taslağın kilidi dışında yazılır; kilit altında yalnız yerine konur ve taslak güncellenir."""
     if kademe not in KADEMELER:
         raise ValueError("Kademe fakulte, acik ya da paylasilmaz olmalı.")
     ad = os.path.basename(str(ad or "video.mp4").replace("\\", "/"))
@@ -402,18 +411,25 @@ def video_ekle(ders, veri, ad, kademe="fakulte"):
         raise ValueError("Video dosyası mp4, m4v, webm, ogv ya da mov olmalı.")
     taban, uz = os.path.splitext(ad)
     ad = (kimlik_yap(taban) or "video") + uz.lower()
+    taslak_oku(ders)  # taslak yoksa dosya yazılmadan hata
     klasor = os.path.join(dosya_klasoru(ders), "videolar")
-    os.makedirs(klasor, exist_ok=True)
-    with open(os.path.join(klasor, ad), "wb") as f:
-        f.write(veri)
-    t = taslak_oku(ders)
-    var = next((v for v in t.setdefault("videolar", []) if v.get("dosya") == ad), None)
-    if var:
-        var.update(kademe=kademe, boyut=len(veri))
-        taslak_yaz(ders, t)
-        return var
-    oge_kaydet(ders, "videolar", {"tur": "dosya", "dosya": ad, "baslik": taban, "kademe": kademe, "boyut": len(veri)})
-    return taslak_oku(ders)["videolar"][-1]
+    gecici = _hazirlik_yeri(klasor)
+    try:
+        with open(gecici, "wb") as f:
+            f.write(veri)
+        with depo_json.kilit(taslak_yolu(ders)):
+            depo_json.yerine_koy(gecici, os.path.join(klasor, ad))
+            t = taslak_oku(ders)
+            var = next((v for v in t.setdefault("videolar", []) if v.get("dosya") == ad), None)
+            if var:
+                var.update(kademe=kademe, boyut=len(veri))
+                taslak_yaz(ders, t)
+                return var
+            oge_kaydet(ders, "videolar", {"tur": "dosya", "dosya": ad, "baslik": taban, "kademe": kademe, "boyut": len(veri)})
+            return taslak_oku(ders)["videolar"][-1]
+    finally:
+        if os.path.exists(gecici):
+            os.remove(gecici)
 
 
 @_tek_yazar
@@ -736,43 +752,48 @@ def not_girer(n, kademeler):
     return not n.get("onay_bekliyor") and n.get("kademe") in kademeler
 
 
-@_tek_yazar
 def not_ekle(ders, veri, ad, kademe="fakulte", ekleyen=None):
     """ekleyen="claude": notu öğretmenin gösterdiği dosyadan Claude'un aracı ekledi. Not "Claude ekledi, öğretmen onayı
     bekliyor" diye işaretlenir, kademesi "Hiç paylaşılmaz" olur (istenen kademe yalnız öneri olarak saklanır) ve öğretmen
-    sihirbazda onaylayıp kademesini seçene kadar hiçbir pakete girmez (bkz. not_onayla, not_girer)."""
+    sihirbazda onaylayıp kademesini seçene kadar hiçbir pakete girmez (bkz. not_onayla, not_girer).
+    Dosyanın yazılması ve dönüştürülmesi (büyük PDF ya da DOCX uzun sürebilir) taslağın kilidi dışında, geçici bir
+    klasörde yapılır; kilit altında yalnız notun kimliği belirlenir, klasör yerine taşınır ve taslak güncellenir."""
     if kademe not in KADEMELER:
         raise ValueError("Kademe fakulte, acik ya da paylasilmaz olmalı.")
-    t = taslak_oku(ders)
-    nid = kimlik_yap(os.path.splitext(ad)[0], "not-") or "not-%d" % (len(t["notlar"]) + 1)
-    var = {n["id"] for n in t["notlar"]}
-    n, taban = 2, nid
-    while nid in var:
-        nid, n = "%s-%d" % (taban, n), n + 1
-    klasor = os.path.join(dosya_klasoru(ders), "notlar", nid)
-    os.makedirs(klasor, exist_ok=True)
-    yol = os.path.join(klasor, mb.guvenli_ad(ad, 120))
-    with open(yol, "wb") as f:
-        f.write(veri)
+    taslak_oku(ders)  # taslak yoksa dosya yazılmadan hata
+    notlar = os.path.join(dosya_klasoru(ders), "notlar")
+    gecici = _hazirlik_yeri(notlar)
     try:
+        os.mkdir(gecici)
+        yol = os.path.join(gecici, mb.guvenli_ad(ad, 120))
+        with open(yol, "wb") as f:
+            f.write(veri)
         bolumler = notu_donustur(yol)
-    except Exception:
-        shutil.rmtree(klasor, ignore_errors=True)
-        raise
-    if not bolumler or sum(len(b["metin"]) for b in bolumler) < 50:
-        shutil.rmtree(klasor, ignore_errors=True)
-        raise ValueError("Bu dosyadan metin çıkmadı (taranmış PDF ya da boş belge olabilir).")
-    _json_yaz(os.path.join(klasor, "bolumler.json"), bolumler)
-    izler = yayin_izi(bolumler)
-    t["notlar"].append({"id": nid, "ad": ad, "kademe": kademe, "bolum_sayisi": len(bolumler),
-                        "basliklar": [b["baslik"] for b in bolumler],
-                        "sozcuk": sum(len(b["metin"].split()) for b in bolumler)})
-    if len(izler) >= 2:  # tek iz (ör. kaynakçadaki bir DOI) kendi notunda da olur
-        t["notlar"][-1]["yayin_izi"] = izler
-    if ekleyen == "claude":
-        t["notlar"][-1].update(kademe="paylasilmaz", ekleyen="claude", onay_bekliyor=True, onerilen_kademe=kademe)
-    taslak_yaz(ders, t)
-    return t["notlar"][-1]
+        if not bolumler or sum(len(b["metin"]) for b in bolumler) < 50:
+            raise ValueError("Bu dosyadan metin çıkmadı (taranmış PDF ya da boş belge olabilir).")
+        _json_yaz(os.path.join(gecici, "bolumler.json"), bolumler)
+        izler = yayin_izi(bolumler)
+        with depo_json.kilit(taslak_yolu(ders)):
+            t = taslak_oku(ders)
+            nid = kimlik_yap(os.path.splitext(ad)[0], "not-") or "not-%d" % (len(t["notlar"]) + 1)
+            var = {n["id"] for n in t["notlar"]}
+            n, taban = 2, nid
+            while nid in var:
+                nid, n = "%s-%d" % (taban, n), n + 1
+            klasor = os.path.join(notlar, nid)
+            shutil.rmtree(klasor, ignore_errors=True)  # taslakta olmayan bir kimliğin artık klasörü kalmış olabilir
+            depo_json.yerine_koy(gecici, klasor)
+            t["notlar"].append({"id": nid, "ad": ad, "kademe": kademe, "bolum_sayisi": len(bolumler),
+                                "basliklar": [b["baslik"] for b in bolumler],
+                                "sozcuk": sum(len(b["metin"].split()) for b in bolumler)})
+            if len(izler) >= 2:  # tek iz (ör. kaynakçadaki bir DOI) kendi notunda da olur
+                t["notlar"][-1]["yayin_izi"] = izler
+            if ekleyen == "claude":
+                t["notlar"][-1].update(kademe="paylasilmaz", ekleyen="claude", onay_bekliyor=True, onerilen_kademe=kademe)
+            taslak_yaz(ders, t)
+            return t["notlar"][-1]
+    finally:
+        shutil.rmtree(gecici, ignore_errors=True)
 
 
 @_tek_yazar
@@ -811,14 +832,17 @@ def tum_bolumler(t):
 
 
 # ---------- Vaka kartları ----------
-@_tek_yazar
 def vaka_ekle(ders, veri, ad, kademe="fakulte"):
-    """Vaka kartı JSON'u ya da bir vaka klasörünün zip'i (kart + görseller)."""
+    """Vaka kartı JSON'u ya da bir vaka klasörünün zip'i (kart + görseller). Zip'in açılması, kartın denetimi ve
+    görsellerin kopyalanması taslağın kilidi dışında, geçici klasörlerde yapılır; kilit altında yalnız vaka klasörü
+    yerine taşınır ve taslak güncellenir."""
     if kademe not in KADEMELER:
         raise ValueError("Kademe fakulte, acik ya da paylasilmaz olmalı.")
     import vaka_denetle
-    t = taslak_oku(ders)
+    taslak_oku(ders)  # taslak yoksa hiçbir şey yazılmadan hata
     gecici = tempfile.mkdtemp()
+    vakalar = os.path.join(dosya_klasoru(ders), "vakalar")
+    klasor = _hazirlik_yeri(vakalar)
     try:
         if ad.lower().endswith(".zip"):
             with zipfile.ZipFile(_bayt_dosya(veri, gecici, "v.zip")) as z:
@@ -855,9 +879,7 @@ def vaka_ekle(ders, veri, ad, kademe="fakulte"):
             uyarilar = [u for u in uyarilar if not any(x in str(u) for x in DERSE_BAGLI)]
         except Exception as e:  # denetleyicinin arayüzü değişirse kartı yine al, uyar
             uyarilar = ["Vaka denetlenemedi: %s" % e]
-        klasor = os.path.join(dosya_klasoru(ders), "vakalar", vid)
-        shutil.rmtree(klasor, ignore_errors=True)
-        os.makedirs(klasor)
+        os.mkdir(klasor)
         _json_yaz(os.path.join(klasor, "kart.json"), kart)
         if gorsel_kok:
             for yol in glob.glob(os.path.join(gorsel_kok, "**", "*"), recursive=True):
@@ -866,13 +888,18 @@ def vaka_ekle(ders, veri, ad, kademe="fakulte"):
                     hedef = os.path.join(klasor, "gorseller", mb.guvenli_ad(os.path.basename(yol), 120))
                     os.makedirs(os.path.dirname(hedef), exist_ok=True)
                     shutil.copy2(yol, hedef)
+        with depo_json.kilit(taslak_yolu(ders)):
+            shutil.rmtree(os.path.join(vakalar, vid), ignore_errors=True)
+            depo_json.yerine_koy(klasor, os.path.join(vakalar, vid))
+            t = taslak_oku(ders)
+            t["vakalar"] = [v for v in t["vakalar"] if v["id"] != vid] + [{
+                "id": vid, "baslik": kart.get("baslik") or vid, "kademe": kademe, "kurgusal": kart.get("kurgusal"),
+                "hata": [str(h) for h in hatalar][:10], "uyari": [str(u) for u in uyarilar][:10]}]
+            taslak_yaz(ders, t)
+            return t["vakalar"][-1]
     finally:
         shutil.rmtree(gecici, ignore_errors=True)
-    t["vakalar"] = [v for v in t["vakalar"] if v["id"] != vid] + [{
-        "id": vid, "baslik": kart.get("baslik") or vid, "kademe": kademe, "kurgusal": kart.get("kurgusal"),
-        "hata": [str(h) for h in hatalar][:10], "uyari": [str(u) for u in uyarilar][:10]}]
-    taslak_yaz(ders, t)
-    return t["vakalar"][-1]
+        shutil.rmtree(klasor, ignore_errors=True)
 
 
 # Ders henüz kurulmadan anlamsız olan denetimler (paketlemeden sonra kurulan derste yeniden denetlenir).
