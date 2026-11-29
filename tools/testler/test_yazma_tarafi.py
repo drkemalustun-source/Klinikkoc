@@ -264,6 +264,13 @@ SERBEST = {"type": "draw", "title": "Cep oluşumu", "shapes": [
     {"kind": "text", "x": 14, "y": 28, "text": "Alveol kemiği"}]}
 
 
+# Uydurma veri (örnek); hiçbir makaleden alınmadı.
+ORMAN = {"type": "draw", "template": "orman-grafigi", "veri": {"olcu": "RR", "baslik": "Örnek veri (uydurma)", "calismalar": [
+    {"ad": "Örnek A 2001", "etki": 0.72, "alt": 0.51, "ust": 1.02, "agirlik": 40},
+    {"ad": "Örnek B 2004", "etki": 0.9, "alt": 0.7, "ust": 1.16, "agirlik": 60}],
+    "ozet": {"etki": 0.83, "alt": 0.68, "ust": 1.01}}}
+
+
 class SerbestCizim(Temel):
     """4d: çizim öğesinin türü (sablon | serbest | kavram). Serbest çizim öğretmen onayıyla pakete girer."""
 
@@ -356,6 +363,83 @@ class SerbestCizim(Temel):
         self.assertTrue(t["cizimler"][0]["uyarilar"])
         with self.assertRaises(ValueError):
             sh.cizim_onayla(d, "C1")
+
+    def test_orman_grafigi_onayla_pakete_girer_gereken_surum_tasir(self):
+        """Kavramsal çizim serbest çizimle aynı onay düzeninden geçer: onaysız hiçbir pakete girmez."""
+        d = self.taslak()
+        t = sh.oge_kaydet(d, "cizimler", {"tur": "kavram", "baslik": "Orman grafiği (örnek)", "komut": ORMAN, "hedef": "H1"})
+        c = t["cizimler"][0]
+        self.assertEqual((c["tur"], c["uyarilar"], c.get("onay")), ("kavram", [], None), "kaynaksız grafik uyarı değildir")
+        self.assertTrue(any("C1" in u and "onayınızı bekliyor" in u for u in sh.denetle(d)["uyarilar"]))
+        sh.paketle(d, cikis=self.cikis)
+        for paket in ("acik", "fakulte"):
+            self.assertNotIn("cizimler", self.egitmen_json(paket))
+        ham = json.dumps(self.paket_dosyalari(), default=lambda b: b.decode("utf-8", "replace"), ensure_ascii=False)
+        self.assertNotIn("Örnek A 2001", ham)
+        sh.cizim_onayla(d, "C1")
+        self.assertEqual(sh.denetle(d)["hatalar"], [])
+        sh.paketle(d, cikis=self.cikis)
+        for paket in ("acik", "fakulte"):
+            eg = self.egitmen_json(paket)
+            self.assertEqual(eg["cizimler"], [{"id": "C1", "baslik": "Orman grafiği (örnek)", "tur": "kavram", "komut": ORMAN, "hedef": "H1"}])
+            self.assertEqual(eg["gereken_surum"], "4.1.3")
+
+    def test_orman_grafigi_verisi_degisince_onay_duser(self):
+        d = self.taslak()
+        sh.oge_kaydet(d, "cizimler", {"tur": "kavram", "komut": ORMAN})
+        sh.cizim_onayla(d, "C1")
+        t = sh.oge_kaydet(d, "cizimler", {"id": "C1", "baslik": "Yalnız adı değişti", "komut": json.loads(json.dumps(ORMAN))})
+        self.assertIn("onay", t["cizimler"][0], "aynı veri yeniden kaydedilirse onay kalır")
+        yeni = json.loads(json.dumps(ORMAN))
+        yeni["veri"]["calismalar"][0]["etki"] = 0.6
+        t = sh.oge_kaydet(d, "cizimler", {"id": "C1", "komut": yeni})
+        self.assertNotIn("onay", t["cizimler"][0])
+
+    def test_orman_grafigi_uyarisi_varsa_onaylanamaz(self):
+        d = self.taslak()
+        cok = json.loads(json.dumps(ORMAN))
+        cok["veri"]["calismalar"] = [{"ad": "Örnek %d" % i, "etki": 0.8, "alt": 0.6, "ust": 1.1} for i in range(16)]
+        sira = json.loads(json.dumps(ORMAN))
+        sira["veri"]["calismalar"][0].update(alt=2, ust=1)
+        for i, (komut, parca) in enumerate(((cok, "16 çalışma var"), (sira, "alt ≤ etki ≤ ust")), 1):
+            t = sh.oge_kaydet(d, "cizimler", {"tur": "kavram", "komut": komut})
+            self.assertIn(parca, " ".join(t["cizimler"][-1]["uyarilar"]))
+            with self.assertRaises(ValueError):
+                sh.cizim_onayla(d, "C%d" % i)
+
+    def test_orman_grafiginin_kaynagi_taslagin_makalesi_olmali(self):
+        d = self.taslak()
+        t = sh.taslak_oku(d)
+        t["kaynaklar"] = [{"id": "ornek-2020", "kisa": "Örnek ve ark. 2020", "doi": "10.0000/ornek", "rol": "ana"}]
+        sh.taslak_yaz(d, t)
+        kaynakli = json.loads(json.dumps(ORMAN))
+        kaynakli["veri"]["kaynak"] = {"makale": "ornek-2020", "sayfa": 7, "ad": "Elle yazılmış ad"}
+        t = sh.oge_kaydet(d, "cizimler", {"tur": "kavram", "komut": kaynakli})
+        c = t["cizimler"][0]
+        self.assertEqual(c["uyarilar"], [])
+        self.assertEqual(c["komut"]["veri"]["kaynak"], {"makale": "ornek-2020", "sayfa": 7, "ad": "Örnek ve ark. 2020"},
+                         "makalenin kısa adını program yazar")
+        self.assertEqual(kaynakli["veri"]["kaynak"]["ad"], "Elle yazılmış ad", "çağıranın nesnesi değişmez")
+        sh.cizim_onayla(d, "C1")
+        baska = json.loads(json.dumps(ORMAN))
+        baska["veri"]["kaynak"] = {"makale": "yok-2021", "sayfa": 3, "ad": "Var olmayan makale"}
+        t = sh.oge_kaydet(d, "cizimler", {"tur": "kavram", "komut": baska})
+        self.assertIn("'yok-2021' bu dersin makaleleri arasında yok", t["cizimler"][1]["uyarilar"][0])
+        self.assertNotIn("ad", t["cizimler"][1]["komut"]["veri"]["kaynak"])
+        with self.assertRaises(ValueError):
+            sh.cizim_onayla(d, "C2")
+        sh.oge_sil(d, "cizimler", "C2")
+        # Onaydan sonra makale taslaktan çıkarılırsa paketleme durur (grafik var olmayan bir kaynağı gösteremez).
+        t = sh.taslak_oku(d)
+        t["kaynaklar"] = []
+        sh.taslak_yaz(d, t)
+        self.assertTrue(any("Çizim C1" in h and "ornek-2020" in h for h in sh.denetle(d)["hatalar"]))
+
+    def test_claude_un_onerdigi_orman_grafigi_onaysiz_gelir(self):
+        d = self.taslak()
+        o = sh.oneri_yaz(d, {"cizimler": [{"baslik": "Orman grafiği (örnek)", "tur": "kavram", "komut": ORMAN, "onay": {"tarih": "x"}}]})
+        x = o["oneriler"]["cizimler"][0] if "oneriler" in o else sh.taslak_oku(d)["oneriler"]["cizimler"][0]
+        self.assertEqual((x["uyarilar"], x.get("onay")), ([], None))
 
     def test_yeni_sekil_kullanan_cizim_gereken_surumu_tasir(self):
         d = self.taslak()
@@ -955,6 +1039,93 @@ class SihirbazSayfasi(SunucudaNotOnayi):
         for parca in ("Claude ekledi, öğretmen onayı bekliyor", "not_onayla", "cizim_onayla", "bolum_kabul", "bolum_guncelle",
                       "taslaga_al", "Önizledim, onayla", "Yalnız canlı tahtada"):
             self.assertIn(parca, js)
+        # Kavramsal çizim (Aşama 7): orman grafiği kartı; önizleme tahtanın kendi şablonuyla.
+        self.assertIn('id="ormanEkle"', html)
+        self.assertIn('src="js/kavram.js"', html)
+        for parca in ("ormanKarti", "template: 'orman-grafigi'", "Kaydediliyor…", "TASLAK_YAZISI"):
+            self.assertIn(parca, js)
+
+    def test_tarayicida_orman_grafigi_karti(self):
+        """Gerçek sayfa, gerçek sunucu: ekle → tabloyu doldur (canlı önizleme; alan değişince kaydedilir) → onayla."""
+        import tarayici
+        if not tarayici.var():
+            self.skipTest("Playwright / Chromium yok")
+        from playwright.sync_api import sync_playwright
+        d = self.taslak()
+        t = sh.taslak_oku(d)
+        t["kaynaklar"] = [{"id": "ornek-2020", "kisa": "Örnek ve ark. 2020 (uydurma)", "doi": "10.0000/ornek", "rol": "ana"}]
+        sh.taslak_yaz(d, t)
+        kok = self.adres.replace("/api/sihirbaz/", "/")
+        with sync_playwright() as p:
+            b = p.chromium.launch()
+            try:
+                s = b.new_page(viewport={"width": 1280, "height": 1000})
+                hatalar = []
+                s.on("pageerror", lambda e: hatalar.append(str(e)))
+                s.goto(kok + "sihirbaz.html?ders=akut#a5")
+                s.wait_for_selector("#ormanEkle")
+                s.click("#ormanEkle")
+                kart = s.locator("#cizimListe .sh-kavram")
+                kart.wait_for(state="visible")
+                c = sh.taslak_oku(d)["cizimler"][0]
+                self.assertEqual((c["tur"], c["komut"]["template"], c.get("onay")), ("kavram", "orman-grafigi", None))
+                onay = kart.get_by_role("button", name="Önizledim, onayla")
+                self.assertTrue(onay.is_disabled(), "boş grafik onaylanamaz")
+                self.assertIn("Taslak: veriler kaynaktan doğrulanmadı", kart.inner_text())
+                # Tabloyu doldur: Türkçe ondalık virgül de kabul edilir; önizleme yazdıkça çizilir.
+                satirlar = kart.locator(".sh-veri-tablo tbody tr")
+                self.assertEqual(satirlar.count(), 3)
+                for i, deger in enumerate((("Örnek A 2001", "0,72", "0,51", "1,02", "40"), ("Örnek B 2004", "0.9", "0.7", "1.16", "60"))):
+                    for j, yazi in enumerate(deger):
+                        satirlar.nth(i).locator("input").nth(j).fill(yazi)
+                kart.get_by_label("Özet etki").fill("0,83")
+                kart.get_by_label("Özet alt sınır").fill("0,68")
+                kart.get_by_label("Özet üst sınır").type("1,0")
+                onizleme = kart.locator(".sh-tahta-kap")
+                self.assertEqual(onizleme.locator(".kv-sablon rect").count(), 2, "yazarken önizlenir")
+                self.assertIn("0,83 [0,68; 1,00]", onizleme.inner_text())
+                self.assertIsNone(sh.taslak_oku(d)["cizimler"][0]["komut"]["veri"]["ozet"]["ust"], "yazılmakta olan alan henüz kaydedilmedi")
+                self.assertTrue(onay.is_disabled(), "kaydedilmemiş grafik onaylanamaz")
+                kart.get_by_label("Özet üst sınır").type("1")
+                self.assertEqual(s.evaluate("() => document.activeElement.getAttribute('aria-label')"), "Özet üst sınır",
+                                 "kayıt sırasında kart yeniden kurulmaz: imleç yazılan alanda kalır")
+                yazi = onizleme.inner_text()
+                for parca in ("Örnek A 2001", "0,72 [0,51; 1,02]", "0,90 [0,70; 1,16]", "Taslak: veriler kaynaktan doğrulanmadı"):
+                    self.assertIn(parca, yazi)
+                s.keyboard.press("Tab")  # alandan çıkınca kendiliğinden kaydedilir
+                s.wait_for_function("() => { const b = [...document.querySelectorAll('#cizimListe .sh-kavram button')]"
+                                    ".find((x) => x.textContent === 'Önizledim, onayla'); return b && !b.disabled; }")
+                c = sh.taslak_oku(d)["cizimler"][0]
+                self.assertEqual(c["komut"]["veri"]["calismalar"], [
+                    {"ad": "Örnek A 2001", "etki": 0.72, "alt": 0.51, "ust": 1.02, "agirlik": 40},
+                    {"ad": "Örnek B 2004", "etki": 0.9, "alt": 0.7, "ust": 1.16, "agirlik": 60}], "boş satır yazılmaz; virgüllü sayı sayıya çevrilir")
+                self.assertEqual(c["komut"]["veri"]["ozet"], {"etki": 0.83, "alt": 0.68, "ust": 1.01})
+                self.assertEqual((c["uyarilar"], c.get("onay")), ([], None))
+                # Kaynak seçilince taslak notu yerine kaynak satırı; kısa adı program yazar.
+                kart.get_by_label("Verinin kaynağı").select_option("ornek-2020")
+                kart.get_by_label("Makalenin sayfası").fill("7")
+                self.assertIn("Kaynak: Örnek ve ark. 2020 (uydurma), s. 7", kart.locator(".sh-tahta-kap").inner_text())
+                self.assertNotIn("Taslak:", kart.locator(".sh-tahta-kap").inner_text())
+                s.keyboard.press("Tab")
+                s.wait_for_function("() => { const b = [...document.querySelectorAll('#cizimListe .sh-kavram button')]"
+                                    ".find((x) => x.textContent === 'Önizledim, onayla'); return b && !b.disabled; }")
+                self.assertEqual(sh.taslak_oku(d)["cizimler"][0]["komut"]["veri"]["kaynak"],
+                                 {"makale": "ornek-2020", "sayfa": 7, "ad": "Örnek ve ark. 2020 (uydurma)"})
+                s.locator("#cizimListe .sh-kavram").get_by_role("button", name="Önizledim, onayla").click()
+                s.wait_for_selector("#cizimListe .sh-kavram .sh-onayli")
+                self.assertIn("onay", sh.taslak_oku(d)["cizimler"][0])
+                # Sorunlu veri: kaydedilir, uyarısı kartta görünür, onay düşer ve yeniden onaylanamaz.
+                kart = s.locator("#cizimListe .sh-kavram")
+                kart.locator(".sh-veri-tablo tbody tr").nth(0).locator("input").nth(2).fill("2")
+                s.keyboard.press("Tab")
+                s.wait_for_selector("#cizimListe .sh-kavram .sh-hata")
+                c = sh.taslak_oku(d)["cizimler"][0]
+                self.assertNotIn("onay", c)
+                self.assertIn("alt ≤ etki ≤ ust", s.inner_text("#cizimListe .sh-kavram"))
+                self.assertTrue(s.locator("#cizimListe .sh-kavram").get_by_role("button", name="Önizledim, onayla").is_disabled())
+                self.assertEqual(hatalar, [])
+            finally:
+                b.close()
 
     def test_tarayicida_onay_akisi(self):
         import tarayici

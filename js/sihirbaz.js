@@ -524,12 +524,145 @@
     cizim(bas);
     kareler.set(svg, requestAnimationFrame(kare));
   }
+  // Kavramsal çizim (4.1.3, Aşama 7): orman grafiği. Öğretmen küçük bir tabloyu doldurur; grafik veriden çizilir
+  // (js/kavram.js), koordinat yazılmaz. Yazdıkça soldaki küçük tahtada önizlenir, alan değişince taslağa yazılır;
+  // "Önizledim, onayla" ile pakete girebilir duruma gelir (serbest çizimle aynı onay düzeni). Veri değişirse onay düşer.
+  const OLCU_ADI = { RR: 'RR · göreli risk', OR: 'OR · odds oranı', HR: 'HR · hazard oranı', MD: 'MD · ortalama farkı', SMD: 'SMD · standart ortalama farkı' };
+  const sayiGoster = (v) => (v === null || v === undefined ? '' : String(v).replace('.', ','));
+  // "0,85" de "0.85" de sayıdır; sayıya çevrilemeyen yazı olduğu gibi kalır (denetim uyarır, satır çizilmez).
+  const sayiOku = (yazi) => { const t = String(yazi).trim().replace(',', '.'); if (!t) return null; const n = Number(t); return Number.isFinite(n) ? n : String(yazi).trim(); };
+  function ormanKarti(c) {
+    const K = window.AT && window.AT.kavram;
+    const veri0 = (c.komut && c.komut.veri && typeof c.komut.veri === 'object') ? c.komut.veri : {};
+    const tahta = kucukTahta();
+    const kucuk = (deger, etiket, yerTutucu) => el('input', { value: sayiGoster(deger), 'aria-label': etiket, placeholder: yerTutucu || '', inputmode: 'decimal' });
+    const ad = el('input', { value: c.baslik || '', placeholder: 'Çizimin adı (ör. Orman grafiği: A ile B)' });
+    const tarif = el('textarea', { rows: 2, placeholder: 'Eğitmen bu grafikte neyi göstersin? (isteğe bağlı)' });
+    tarif.value = c.tarif || '';
+    const hedef = hedefSecimi(c.hedef);
+    const olculer = (K && K.OLCULER) || Object.keys(OLCU_ADI);
+    const olcu = secim(olculer.includes(veri0.olcu) ? veri0.olcu : olculer[0], olculer, OLCU_ADI);
+    const baslik = el('input', { value: veri0.baslik || '', placeholder: 'Grafiğin başlığı (isteğe bağlı)' });
+    const sol = el('input', { value: veri0.sol_etiket || '', placeholder: 'ör. Deney lehine', 'aria-label': 'Çizginin solundaki yazı' });
+    const sag = el('input', { value: veri0.sag_etiket || '', placeholder: 'ör. Kontrol lehine', 'aria-label': 'Çizginin sağındaki yazı' });
+    const govde = el('tbody', {});
+    const satirEkle = (x) => {
+      const y = x || {};
+      const tr = el('tr', {}, el('td', {}, el('input', { value: y.ad || '', 'aria-label': 'Çalışma', placeholder: 'ör. Yazar 2020' })),
+        el('td', {}, kucuk(y.etki, 'Etki')), el('td', {}, kucuk(y.alt, 'Alt sınır')), el('td', {}, kucuk(y.ust, 'Üst sınır')), el('td', {}, kucuk(y.agirlik, 'Ağırlık')),
+        el('td', {}, el('button', { class: 'btn small ghost', type: 'button', title: 'Satırı sil', 'aria-label': 'Satırı sil', onclick: () => { tr.remove(); degisti(true); } }, '×')));
+      govde.append(tr);
+    };
+    const eski = Array.isArray(veri0.calismalar) ? veri0.calismalar.filter((x) => x && typeof x === 'object') : [];
+    (eski.length ? eski : [null, null, null]).forEach(satirEkle);
+    const oz0 = veri0.ozet && typeof veri0.ozet === 'object' ? veri0.ozet : {};
+    const ozet = { etki: kucuk(oz0.etki, 'Özet etki', 'etki'), alt: kucuk(oz0.alt, 'Özet alt sınır', 'alt'), ust: kucuk(oz0.ust, 'Özet üst sınır', 'üst'),
+      etiket: el('input', { value: oz0.etiket || '', placeholder: 'Özet', 'aria-label': 'Özet satırının adı' }) };
+    const ky0 = veri0.kaynak && typeof veri0.kaynak === 'object' ? veri0.kaynak : {};
+    const makaleler = (T.kaynaklar || []).filter((k) => k && k.id);
+    const makale = el('select', { 'aria-label': 'Verinin kaynağı' }, el('option', { value: '' }, 'kaynak yok (taslak notu yazılır)'));
+    for (const k of makaleler) makale.append(el('option', { value: k.id }, String(k.kisa || k.baslik || k.id).slice(0, 60)));
+    if (ky0.makale && !makaleler.some((k) => String(k.id) === String(ky0.makale))) makale.append(el('option', { value: ky0.makale }, ky0.makale + ' (bu derste yok)'));
+    makale.value = ky0.makale ? String(ky0.makale) : '';
+    const sayfa = el('input', { type: 'number', min: 1, value: ky0.sayfa || '', placeholder: 'sayfa', 'aria-label': 'Makalenin sayfası' });
+
+    const veriKur = () => {
+      const v = {};
+      for (const k of ['log_olcek', 'etkisizlik']) if (veri0[k] !== undefined && veri0[k] !== null) v[k] = veri0[k]; // ince ayarlar (Claude önerdiyse) korunur
+      v.olcu = olcu.value;
+      if (baslik.value.trim()) v.baslik = baslik.value.trim();
+      v.calismalar = [];
+      for (const tr of govde.children) {
+        const g = [...tr.querySelectorAll('input')].map((i) => i.value);
+        if (!g.some((x) => x.trim())) continue; // boş satır
+        const x = { ad: g[0].trim(), etki: sayiOku(g[1]), alt: sayiOku(g[2]), ust: sayiOku(g[3]) };
+        if (sayiOku(g[4]) !== null) x.agirlik = sayiOku(g[4]);
+        v.calismalar.push(x);
+      }
+      if ([ozet.etki, ozet.alt, ozet.ust].some((i) => i.value.trim())) {
+        v.ozet = { etki: sayiOku(ozet.etki.value), alt: sayiOku(ozet.alt.value), ust: sayiOku(ozet.ust.value) };
+        if (ozet.etiket.value.trim()) v.ozet.etiket = ozet.etiket.value.trim();
+      }
+      if (sol.value.trim()) v.sol_etiket = sol.value.trim();
+      if (sag.value.trim()) v.sag_etiket = sag.value.trim();
+      if (makale.value) {
+        v.kaynak = { makale: makale.value };
+        if (sayfa.value.trim()) v.kaynak.sayfa = sayiOku(sayfa.value);
+        const k = makaleler.find((m) => String(m.id) === makale.value);
+        if (k) v.kaynak.ad = k.kisa || k.baslik || k.id; // önizleme için; kaydederken kısa adı program yazar
+      }
+      return v;
+    };
+    const komutKur = () => ({ type: 'draw', template: c.komut.template, veri: veriKur() });
+    // Sihirbazın öteki alanları gibi kendiliğinden kaydedilir (alan değişince), ama kart yeniden kurulmaz: tabloda
+    // yazarken imleç yerinde kalır. Sunucunun cevabıyla yalnız durum bölümü (uyarılar, onay) yenilenir.
+    const etiket = el('span', {});
+    const durum = el('p', { class: 'mk-ince', 'aria-live': 'polite' });
+    const uyariKutu = el('div', {});
+    const kaynakNotu = el('p', { class: 'mk-ince' });
+    const onay = el('button', { class: 'btn small primary', type: 'button', onclick: () => degistir('cizim_onayla', { ders, id: c.id }) }, 'Önizledim, onayla');
+    const kart = el('div', { class: 'sh-cizim sh-kavram' });
+    let kirli = false, sira = 0;
+    const durumCiz = () => {
+      const uyarilar = c.uyarilar || [];
+      const bos = !((c.komut.veri || {}).calismalar || []).length;
+      etiket.className = 'sh-etiket ' + (c.onay ? 'sh-onayli' : 'sh-bekliyor');
+      etiket.textContent = c.onay ? 'onaylı' + (c.onay.tarih ? ' · ' + c.onay.tarih : '') : 'onayınızı bekliyor';
+      kart.classList.toggle('sh-bolum-oneri', !c.onay);
+      onay.hidden = !!c.onay;
+      onay.disabled = kirli || uyarilar.length > 0;
+      durum.textContent = kirli ? 'Kaydediliyor…'
+        : c.onay ? 'Veriyi değiştirirseniz onay düşer; yeniden önizleyip onaylarsınız.'
+          : bos ? 'Tabloyu doldurun; grafik yazdıkça soldaki küçük tahtada çizilir. Sayıları makaledeki gibi yazın (0,85 ya da 0.85).'
+            : uyarilar.length ? 'Bu grafik denetimden geçmedi; aşağıdaki sorunları düzeltin.'
+              : 'Grafiği soldaki küçük tahtada inceleyin. Onaylamadığınız çizim pakete girmez.';
+      uyariKutu.replaceChildren(...(bos || kirli ? [] : uyarilar.map((u) => el('div', { class: 'sh-gerekce sh-hata' }, u))));
+    };
+    const onizle = () => {
+      tahta.ciz([komutKur()]);
+      kaynakNotu.textContent = makale.value && sayfa.value.trim() ? '' : `Kaynak ve sayfa seçilmezse grafiğin altına “${(K && K.TASLAK_YAZISI) || 'Taslak'}” yazılır.`;
+    };
+    const kaydet = async () => {
+      const bu = ++sira;
+      try {
+        const r = await api('oge', { ders, liste: 'cizimler', oge: { id: c.id, baslik: ad.value, tarif: tarif.value, hedef: hedef.value, komut: komutKur() } });
+        if (bu !== sira) return; // arkadan yeni bir kayıt gitti; onun cevabı geçerli
+        if (r && r.ders === ders && r.kaynaklar) T = r;
+        const guncel = (T.cizimler || []).find((x) => x.id === c.id);
+        if (guncel) c = guncel;
+        kirli = false;
+        durumCiz();
+        denetle();
+      } catch (e) { if (bu === sira) { kirli = false; durumCiz(); hata('#genelMesaj')(e); } }
+    };
+    function degisti(hemenKaydet) { kirli = true; durumCiz(); onizle(); if (hemenKaydet) kaydet(); }
+    const tablo = el('table', { class: 'sh-veri-tablo' }, el('thead', {}, el('tr', {}, ['Çalışma', 'Etki', 'Alt', 'Üst', 'Ağırlık', ''].map((b) => el('th', { scope: 'col' }, b)))), govde);
+    const form = el('div', { class: 'sh-form' },
+      el('div', { class: 'sh-kim' }, 'Kavramsal çizim · orman grafiği', etiket),
+      ad,
+      el('div', { class: 'sh-satir' }, el('label', {}, 'Etki ölçüsü ', olcu), el('label', {}, 'Grafiğin başlığı ', baslik)),
+      tablo,
+      el('div', { class: 'sh-satir' }, el('button', { class: 'btn small', type: 'button', onclick: () => satirEkle() }, '＋ Çalışma ekle')),
+      el('div', { class: 'sh-satir sh-ozet-satir' }, el('span', { class: 'sh-ozet-ad' }, 'Özet (elmas)'), ozet.etiket, ozet.etki, ozet.alt, ozet.ust),
+      el('div', { class: 'sh-satir' }, el('label', {}, 'Çizginin solu ', sol), el('label', {}, 'Çizginin sağı ', sag)),
+      el('div', { class: 'sh-satir' }, el('label', {}, 'Verinin kaynağı ', makale), el('label', { class: 'sh-dar' }, 'Sayfa ', sayfa)),
+      kaynakNotu, tarif, durum, uyariKutu,
+      el('div', { class: 'sh-satir' }, hedef, onay, el('button', { class: 'btn small ghost', type: 'button', onclick: () => sil('cizimler', c.id) }, 'Sil')));
+    form.addEventListener('input', () => degisti(false));   // yazarken: önizleme
+    form.addEventListener('change', () => degisti(true));   // alan bitince: taslağa yazılır
+    durumCiz();
+    onizle();
+    kart.append(el('div', { class: 'sh-cizim-sol' }, tahta.kap), form);
+    return kart;
+  }
+
   function cizimleriCiz() {
     const kutu = $('#cizimListe'); kutu.innerHTML = '';
     if (!A) { kutu.append(el('p', { class: 'sh-hata' }, 'Şablonlar yüklenemedi.')); return; }
     const sablonlar = Object.keys(A.SABLONLAR);
     for (const c of T.cizimler || []) {
       const kaydet = (alan) => degistir('oge', { ders, liste: 'cizimler', oge: Object.assign({ id: c.id }, alan) });
+      if (c.tur === 'kavram' && c.komut && c.komut.template === 'orman-grafigi') { kutu.append(ormanKarti(c)); continue; }
       if (c.tur === 'serbest' || c.tur === 'kavram') {
         // Serbest (ya da kavramsal) çizim: canlı tahtadaki hâliyle önizlenir; öğretmen onaylamadan pakete girmez.
         const tahta = kucukTahta();
@@ -591,6 +724,9 @@
     const ilk = Object.keys(A.SABLONLAR)[0];
     degistir('oge', { ders, liste: 'cizimler', oge: { sablon: ilk, varyant: A.SABLONLAR[ilk].varyantlar[0], baslik: '' } });
   });
+
+  $('#ormanEkle').addEventListener('click', () => degistir('oge', { ders, liste: 'cizimler',
+    oge: { tur: 'kavram', baslik: 'Orman grafiği', komut: { type: 'draw', template: 'orman-grafigi', veri: { olcu: 'RR', calismalar: [] } } } }));
 
   // ---------- 6. Videolar ----------
   const ytKimlik = (a) => { const m = /(?:youtu\.be\/|youtube(?:-nocookie)?\.com\/(?:watch\?(?:.*&)?v=|embed\/|shorts\/|live\/))([A-Za-z0-9_-]{11})/.exec(a || ''); return m ? m[1] : null; };
