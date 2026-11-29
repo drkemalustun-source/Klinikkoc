@@ -780,6 +780,27 @@ class PaketteBolumler(Temel):
         for paket, dosyalar in self.paket_dosyalari().items():
             self.assertFalse([n for n, v in dosyalar.items() if iz in v], paket)
 
+    def test_taslakta_tanimsiz_gorselli_bolum_paketlenmez(self):
+        """Görsel yalnız kurulu derste tanımlıysa (taslakta yoksa) üretilen ders.json'da tanımsız kalırdı: paketleme durur."""
+        d = self.taslak()
+        self.bolum(d)
+        sh.paketle(d, cikis=self.cikis)
+        sh.oge_sil(d, "gorseller", "sekil1")  # kurulu derste hâlâ tanımlı, taslakta artık yok
+        h = sh.denetle(d)["hatalar"]
+        self.assertTrue(any("sekil1" in x and "taslakta tanımlı değil" in x for x in h), h)
+        with self.assertRaises(ValueError):
+            sh.paketle(d, cikis=self.cikis)
+
+    def test_silinen_bolumun_kimligi_yeniden_kullanilmaz(self):
+        d = self.taslak()
+        self.bolum(d, "Bir")
+        self.bolum(d, "İki")
+        sh.oge_sil(d, "bolumler", "B2")
+        self.assertEqual(self.bolum(d, "Üç")["id"], "B3")
+        sh.oge_sil(d, "bolumler", "B1")
+        sh.oge_sil(d, "bolumler", "B3")
+        self.assertEqual(self.bolum(d, "Dört")["id"], "B4")
+
     def test_acik_bolum_elle_eklenen_gorseli_gosteremez(self):
         d, asil = self.elle_yazilmis_ders()
         sh.ders_json_ice_al(d)

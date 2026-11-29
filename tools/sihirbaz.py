@@ -1197,9 +1197,12 @@ def bolum_kabul(ders, oneri_id, duzeltme=None):
         raise ValueError(ICE_ALMA_UYARISI)  # yoksa Paketle elle yazılmış dersi yalnız yeni bölümle değiştirirdi
     bolumler = t.setdefault("bolumler", [])
     kullanilan = {y.get("id") for y in bolumler} | {a.get("id") for y in bolumler for a in y.get("adimlar") or []}
-    n = len(bolumler) + 1
+    # Kimlik taslaktaki sayaçtan gelir ve yeniden kullanılmaz (silinen bölümün kimliği yeni bölüme verilmez: adım
+    # kimlikleri hazır sesin ve öğrenci kaydının anahtarıdır).
+    n = max(int(t.get("bolum_sayaci") or 0), len(bolumler)) + 1
     while "B%d" % n in kullanilan or any(str(k).startswith("B%d-" % n) for k in kullanilan):
         n += 1
+    t["bolum_sayaci"] = n
     b["id"] = "B%d" % n
     for i, a in enumerate(b["adimlar"], 1):  # adım kimlikleri ders içinde benzersiz ve kalıcıdır
         a["id"] = "%s-a%d" % (b["id"], i)
@@ -1506,8 +1509,15 @@ def denetle(ders):
         hatalar += ["%s: %s" % (ad, h) for h in _bolumu_denetle(t, copy.deepcopy(b))]
         hatalar += icerik_sorunlari(t, "%s \n%s" % (b.get("baslik") or "", anlatim_kaydi.bolum_metni(b.get("adimlar"))),
                                     b.get("kademe", "fakulte"), ad)
-        if b.get("kademe") == "acik":
-            acikta_yok = [g for g in anlatim_kaydi.gorsel_kimlikleri(b.get("adimlar")) if g not in ders_gorselleri(t, ("acik",))]
+        # Bölümün gösterdiği her görsel, üretilecek ders.json'ın görsel listesinde olmalı (yoksa tanımsız görselli ders çıkar).
+        gosterilen = anlatim_kaydi.gorsel_kimlikleri(b.get("adimlar"))
+        tanimsiz = [g for g in gosterilen if g not in ders_gorselleri(t, KADEMELER)]
+        if tanimsiz:
+            hatalar.append("%s şu görselleri gösteriyor ama taslakta tanımlı değiller: %s. Görseli taslağa ekleyin (makale şekli "
+                           "için Claude'a 'makalenin şeklini derse ekle' deyin) ya da o adımı bölümden çıkarın."
+                           % (ad, ", ".join(tanimsiz)))
+        elif b.get("kademe") == "acik":
+            acikta_yok = [g for g in gosterilen if g not in ders_gorselleri(t, ("acik",))]
             if acikta_yok:
                 hatalar.append("%s herkese açık işaretli ama şu görseller açık pakete girmiyor: %s (elle eklenen görsel "
                                "yalnız fakülte paketine girer). Bölümü 'Yalnız fakülte' yapın." % (ad, ", ".join(acikta_yok)))
