@@ -815,8 +815,34 @@
           if (confirm('ders.json taslağa alınsın mı? Bu işlem bir kez yapılır.')) degistir('taslaga_al', { ders }, '#paketMesaj');
         } }, 'Taslağa al')));
     }
+    iceAlinanGorseller(k, d.ice_alinan_gorseller);
     elleKalanlar(k, d.elle_kalanlar);
     $('#paketDugme').disabled = d.hatalar.length > 0;
+  }
+  // Taslağa alınan dersin görselleri: öğretmen her birini görüp onaylayana kadar hiçbir pakete girmez (Claude'un eklediği
+  // not ve serbest çizimle aynı düzen). Makaleden kesildiği bilinen görsel onaylanamaz, yalnız bu bilgisayarda kalır.
+  function iceAlinanGorseller(kap, liste) {
+    if (!(liste || []).length) return;
+    const ol = el('ol', { class: 'mk-liste sh-ice-gorseller' });
+    for (const g of liste) {
+      const ad = el('div', { class: 'mk-ad' }, g.id, el('span', { class: 'mk-rol' }, g.src));
+      const li = el('li', { class: g.durum === 'bekliyor' ? 'sh-bekleyen-not sh-bolum-oneri' : null }, ad,
+        el('img', { class: 'sh-ice-gorsel', src: `lessons/ozel-${ders}/${g.src}`, alt: g.id }));
+      if (g.durum === 'bekliyor') {
+        ad.append(el('span', { class: 'sh-etiket sh-bekliyor' }, 'onayınızı bekliyor'));
+        li.append(el('div', { class: 'mk-not sh-onay-kutu' },
+          el('p', {}, 'Bu görsel elle yazılmış dersten taslağa alındı. Siz görüp onaylayana kadar hiçbir pakete girmez; onaylarsanız yalnız fakülte paketine girer. Makaleden kesilmiş ya da paylaşma hakkınız olmayan bir görseli onaylamayın.'),
+          el('div', { class: 'sh-satir' }, el('button', { class: 'btn small primary', type: 'button',
+            onclick: () => degistir('gorsel_onayla', { ders, id: g.id }, '#paketMesaj') }, 'Önizledim, onayla'))));
+      } else if (g.durum === 'onayli') {
+        ad.append(el('span', { class: 'sh-etiket sh-onayli' }, 'onaylı' + (g.tarih ? ' · ' + g.tarih : '')));
+      } else {
+        ad.append(el('span', { class: 'sh-etiket sh-bekliyor' }, 'makaleden · yalnız bu bilgisayarda'));
+        li.append(el('p', { class: 'mk-ince' }, 'Bu görsel makaleden kesilmiş; onaylanamaz, hiçbir pakete girmez.'));
+      }
+      ol.append(li);
+    }
+    kap.append(el('h3', {}, 'Taslağa alınan görseller'), ol);
   }
   // Kurulu derse elle eklenen dosyalar (elle yazılmış ders.json, yan dosyaları, görseller): bu bilgisayarda kalır,
   // hiçbir pakete girmez. Cümle sunucudan gelir (sihirbaz.ELLE_NOTU).

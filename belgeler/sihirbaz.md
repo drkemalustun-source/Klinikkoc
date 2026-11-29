@@ -125,8 +125,7 @@ yerinde "(metin öğretmenin bilgisayarında)" yazar; o bölüm pakete girmiyors
 bilgisayardaki ders değişmez. Hiçbir vakanın göstermediği, pakete girmeyen yanılgı pakette hiç bulunmaz.
 
 Denetimden geçmeyen alanlar: terimler (tek sözcük ya da kısa söz), video başlığı ve dersin başlığı (kısa adlar; 10
-sözcüklük bir alıntı beklenmez, makalenin başlığı ise künyedir), makalenin künyesi, taslağa alınmış elle yazılmış dersin
-üst bilgisi (yalnız fakülte paketine girer).
+sözcüklük bir alıntı beklenmez, makalenin başlığı ise künyedir), makalenin künyesi.
 
 Alıntı denetimi (kopya denetimi) şöyle çalışır:
 
@@ -144,9 +143,25 @@ Alıntı denetimi (kopya denetimi) şöyle çalışır:
 
 Derste **elle yazılmış bir `ders.json`** varsa 9. adımda "Taslağa al" görünür. Bir kez yapılır: bölümler taslağa
 geçer, özgün dosyanın kopyası taslak klasöründe saklanır, sonraki paketlemelerde `ders.json` taslaktan üretilir.
-Taslağa alınan dersin bölümleri "Yalnız fakülte" kademesinde gelir; üst bilgisi (künye, hedefler, yanılgılar, yazarlar,
-dilimler, ses bildirimi, görsel tanımları) **yalnız fakülte paketine** ve bu bilgisayardaki derse girer. Açık paketin
-`ders.json`'ı yalnız sihirbazın kendi alanlarından (başlık, düzey, süre, sihirbazdaki hedefler, makale şekilleri) ve
+Taslağa alınan dersin bölümleri "Yalnız fakülte" kademesinde gelir ve öteki bölümler gibi kopya denetiminden geçer;
+üst bilgisi (künye, hedefler, yanılgılar, yazarlar, dilimler, ses bildirimi, görsel tanımları) **yalnız fakülte
+paketine** ve bu bilgisayardaki derse girer. Üst bilgi de kopya denetiminden geçer ("Yalnız fakülte" içerik gibi):
+makale metninden, "Hiç paylaşılmaz" ya da onay bekleyen nottan alıntı taşıyan yazısının yerinde fakülte paketinde
+"(metin öğretmenin bilgisayarında)" yazar (üst bilgi çıkarılmaz; bölümler hedeflere ve görsellere bağlıdır); bu
+bilgisayardaki derste yazı olduğu gibi durur.
+
+**Taslağa alınan görseller** (son denetim, 29 Kasım 2026): elle yazılmış dersin görsel dosyaları (ör. `assets/fig2.jpg`)
+kopya denetiminden geçemez; makaleden kesilmiş bir şekil olabilir. Bu yüzden 9. adımda "Taslağa alınan görseller"
+listesinde her biri "onayınızı bekliyor" diye görünür (Claude'un eklediği not ve serbest çizimle aynı düzen). Öğretmen
+görseli görüp **Önizledim, onayla** diyene kadar görsel hiçbir pakete girmez; onu gösteren bölüm de yalnız bu
+bilgisayarda kalır ("Bu bölümde onayınızı bekleyen bir görsel var (…); görseli 9. adımda onaylayana kadar yalnız sizin
+bilgisayarınızda kullanılır, paketlere girmez."). Onaylanan görsel yalnız fakülte paketine girer. Onay dosyanın
+özetine bağlıdır: dosya değişirse onay düşer. Makaleden kesildiği bilinen görsel (tanımında `makaleden` var, Paketle'nin
+makaleden çizdiği dosya ya da taslaktaki bir makale şekliyle aynı kimlik) "makaleden · yalnız bu bilgisayarda" diye
+görünür, onaylanamaz ve hiçbir pakete girmez; makale şekliyle aynı kimliği taşıyorsa pakete sihirbazın (makaleden)
+tanımı girer. Onayı yalnız öğretmen verir (Claude'un araç süreci veremez).
+
+Açık paketin `ders.json`'ı yalnız sihirbazın kendi alanlarından (başlık, düzey, süre, sihirbazdaki hedefler, makale şekilleri) ve
 kademesi "Herkese açık" olan onaylı bölümlerden kurulur. Taslağa alınmış bir bölümü öğretmen 8. adımda tek tek
 "Herkese açık" yapabilir; bölüm elle yazılmış dersin hedefine ya da elle eklenmiş görseline bağlıysa denetim durdurur.
 Taslağa alınmayan ders eskisi gibi kalır. Taslağı olmayan derslerde (betikle üretilenler, "Kendi makalelerim")

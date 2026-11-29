@@ -1241,12 +1241,15 @@ class Isleyici(http.server.SimpleHTTPRequestHandler):
                 return self._json(200, S.kunyeleri_yenile(ders))
             if yol == "ana":
                 return self._json(200, S.ana_kaynak(ders, str(v.get("id", ""))))
-            if yol in ("not_onayla", "cizim_onayla", "bolum_kabul", "bolum_guncelle", "taslaga_al") and aractan:  # onayı yalnız öğretmen verir (sihirbaz sayfasından)
+            if yol in ("not_onayla", "cizim_onayla", "gorsel_onayla", "bolum_kabul", "bolum_guncelle", "taslaga_al") and aractan:  # onayı yalnız öğretmen verir (sihirbaz sayfasından)
                 return self._json(403, {"hata": "Bunu yalnız öğretmen, sihirbaz sayfasında onaylar."})
             if yol == "not_onayla":
                 return self._json(200, S.not_onayla(ders, str(v.get("id", "")), str(v.get("kademe", ""))))
             if yol == "cizim_onayla":
                 S.cizim_onayla(ders, str(v.get("id", "")))
+                return self._json(200, S.taslak_oku(ders))
+            if yol == "gorsel_onayla":
+                S.gorsel_onayla(ders, str(v.get("id", "")))
                 return self._json(200, S.taslak_oku(ders))
             if yol == "bolum_kabul":
                 S.bolum_kabul(ders, str(v.get("oneri_id", "")), v.get("duzeltme") or None)

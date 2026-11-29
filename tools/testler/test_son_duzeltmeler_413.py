@@ -4,6 +4,10 @@ K1: Kurulu derse elle eklenen ders.json ve yan dosyaları (ders.js, kaynak dizin
 görseller) öğretmenin bu bilgisayarındaki derste kalır ama hiçbir pakete ve öğrenci arşivine girmez (Kemal, 29 Kasım:
 "Yalnız benim bilgisayarımda kalsın"). Paketle sonucu ve 9. adım bunları listeler.
 
+"Taslağa al": taslağa alınan görsel dosyaları öğretmen sihirbazda tek tek onaylayana kadar hiçbir pakete girmez
+(onaylanan yalnız fakülte paketine); makaleden kesildiği bilinen görsel hiç onaylanamaz. Taslağa alınan dersin üst
+bilgisi (künye, hedefler, yanılgılar...) fakülte paketine girerken kopya denetiminden geçer.
+
 Çalıştırma:  python -m unittest discover -s tools/testler
 """
 import os
@@ -20,6 +24,9 @@ sh = yt.sh
 MAKALE_IZI = "critical contour showed a strong association"
 GIZLI_IZI = "hocanın kendi gizli notunda"
 PIKSEL = b"\xff\xd8\xff JPG-MAKALE-SEKLI-PIKSEL"
+# 1x1 piksellik gerçek bir PNG (tarayıcı testi görselin gerçekten görüntülendiğini ölçer)
+PNG = bytes.fromhex("89504e470d0a1a0a0000000d49484452000000010000000108060000001f15c489"
+                    "0000000d49444154789c63f8cfc0f01f0005000201a5f6a8f50000000049454e44ae426082")
 ELLE_CUMLESI = "Elle eklenen dosyalar yalnız bu bilgisayarda kalır; paylaşmak için sihirbazda 'taslağa al' deyin."
 
 
@@ -78,6 +85,11 @@ class Temel(yt.KopyaDenetimiTemeli):
                     os.environ[k] = v
 
 
+YER = sh.YER_TUTUCU if sh else None
+BEKLEYEN_NOTU = ("Bu bölümde onayınızı bekleyen bir görsel var (fig2); görseli 9. adımda onaylayana kadar yalnız sizin "
+                 "bilgisayarınızda kullanılır, paketlere girmez.")
+
+
 class ElleEklenenlerYalnizBuBilgisayarda(Temel):
     """K1: elle yazılmış ders.json ve görselleri fakülte paketine denetimsiz giriyordu (2cf2180)."""
 
@@ -117,6 +129,182 @@ class ElleEklenenlerYalnizBuBilgisayarda(Temel):
         d = self.taslak()
         self.assertNotIn("elle_kalanlar", sh.denetle(d))
         self.assertNotIn("elle_kalanlar", sh.paketle(d, cikis=self.cikis))
+
+
+class TaslagaAlinanGorseller(Temel):
+    """Son denetim R2/S10: taslağa alınmış elle dersin görsel dosyası, hiçbir bölüm göstermese bile fakülte paketine
+    giriyordu. Şimdi her görsel öğretmenin onayını bekler (varsayılan); makaleden kesildiği bilinen görsel onaylanamaz."""
+
+    def ice_al(self, d, **k):
+        ders_ = self.elle_ders_koy(d, **k)
+        sh.ders_json_ice_al(d)
+        return ders_
+
+    def durumlar(self, d):
+        return {g["id"]: g["durum"] for g in sh.denetle(d).get("ice_alinan_gorseller", [])}
+
+    def test_onay_bekleyen_gorsel_hicbir_pakete_girmez_onaylaninca_yalniz_fakulteye(self):
+        d = self.taslak()
+        self.ice_al(d, say="Kendi cümlelerimle bulguyu anlatıyorum.")
+        self.assertEqual(self.durumlar(d), {"fig2": "bekliyor"})
+        # Görseli gösteren bölüm, görsel onaylanana kadar yalnız bu bilgisayarda kalır (sihirbazda bildirimi görünür).
+        b = sh.taslak_oku(d)["bolumler"][0]
+        self.assertEqual(b["yerel"]["not"], BEKLEYEN_NOTU)
+        r = sh.paketle(d, cikis=self.cikis)
+        self.assertEqual([y.split(":")[0] for y in r["yerel_kalanlar"]], ["Bölüm s1 (Bulgu)"])
+        self.assertEqual(r["elle_kalanlar"]["dosyalar"], ["kaynak-dizini.json", "vaka-paketi.json"],
+                         "taslağa alınan görselin kendi (onay) listesi var")
+        for paket, baytlar in self.tum_baytlar().items():
+            self.assertFalse(PIKSEL in baytlar, paket)
+            self.assertFalse(b"Kendi c\xc3\xbcmlelerimle" in baytlar, paket)
+            self.assertFalse(b"assets/fig2.jpg" in baytlar, "%s: onay bekleyen görselin tanımı da girmez" % paket)
+        self.assertTrue(self.yerelde_var(d, "Kendi cümlelerimle"), "öğretmenin dersinde durur")
+        # Araç süreci onaylayamaz; makaleden olmayan görseli öğretmen onaylar.
+        t = sh.gorsel_onayla(d, "fig2")
+        self.assertNotIn("yerel", t["bolumler"][0], "bölümün bildirimi kalkar")
+        g = sh.denetle(d)["ice_alinan_gorseller"][0]
+        self.assertEqual((g["durum"], bool(g["tarih"])), ("onayli", True))
+        sh.paketle(d, cikis=self.cikis)
+        p = self.paket_dosyalari()
+        self.assertEqual(p["fakulte"]["ozel-akut/assets/fig2.jpg"], PIKSEL)
+        self.assertIn("fig2", yt.json.loads(p["fakulte"]["ozel-akut/ders.json"])["assets"])
+        self.assertFalse(PIKSEL in b"".join(p["acik"].values()), "açık pakete girmez")
+        # Dosya değişirse onay düşer.
+        with open(self.kurulu(d, "assets", "fig2.jpg"), "wb") as f:
+            f.write(PIKSEL + b" degisti")
+        self.assertEqual(self.durumlar(d), {"fig2": "bekliyor"})
+        sh.paketle(d, cikis=self.cikis)
+        self.assertFalse([n for n in self.paket_dosyalari()["fakulte"] if n.endswith(".jpg")])
+
+    def test_makaleden_kesilen_gorsel_onaylanamaz(self):
+        # Aynı kimlik (sekil1) taslakta bir makale şekli; bayraksız elle tanım ve Paketle'nin makaleden çizdiği yol.
+        d = self.taslak()
+        os.makedirs(self.kurulu(d, "gorseller"), exist_ok=True)
+        with open(self.kurulu(d, "gorseller", "sekil1.png"), "wb") as f:
+            f.write(b"PNG-OGRETMENIN-PDFINDEN-CIZILEN")
+        self.ice_al(d, say="Kendi cümlem.", gorsel={
+            "fig2": {"src": "assets/fig2.jpg", "makaleden": {"kaynak": "K1", "sayfa": 2}},
+            "sekil1": {"src": "gorseller/sekil1.png", "caption": "Şekil 1"}})
+        self.assertEqual(self.durumlar(d), {"fig2": "makaleden", "sekil1": "makaleden"})
+        for gid in ("fig2", "sekil1"):
+            with self.assertRaises(ValueError):
+                sh.gorsel_onayla(d, gid)
+        sh.paketle(d, cikis=self.cikis)
+        for paket, baytlar in self.tum_baytlar().items():
+            self.assertFalse(PIKSEL in baytlar or b"PNG-OGRETMENIN-PDFINDEN-CIZILEN" in baytlar, paket)
+        dj = yt.json.loads(self.paket_dosyalari()["fakulte"]["ozel-akut/ders.json"])
+        self.assertEqual(dj["assets"]["sekil1"]["makaleden"]["kaynak"], "K1", "pakete sihirbazın (makaleden) tanımı girer")
+        self.assertEqual(dj["assets"]["fig2"], {"src": "assets/fig2.jpg", "makaleden": {"kaynak": "K1", "sayfa": 2}})
+        self.assertEqual(yt.sema_hatalari(dj), [])
+
+    def test_ust_bilgideki_alinti_fakulte_paketinde_yer_tutucu_olur(self):
+        d = self.taslak()
+        ders_ = self.ice_al(d, say="Kendi cümlem.")
+        t = sh.taslak_oku(d)
+        isk = t["ders_iskeleti"]
+        isk["source"]["label"] = yt.IN_MAKALE_CUMLESI  # makale cümlesi künye etiketinde
+        isk["goals"][0]["subgoals"][0]["text"] = yt.IN_GIZLI_CUMLE  # "Hiç paylaşılmaz" not hedefte
+        isk["misconceptions"] = [{"id": "Y1", "goal": "H1", "text": "Yanılgı: " + yt.IN_MAKALE_CUMLESI}]
+        isk["sessions"] = [{"id": "d1", "title": " ".join(yt.IN_MAKALE_CUMLESI.split()[:6]), "sections": ["s1"]}]
+        isk["subtitle"] = " ".join(yt.IN_MAKALE_CUMLESI.split()[6:14])  # alıntı alt başlık ile dilim adına bölünmüş değil
+        sh.taslak_yaz(d, t)
+        sh.gorsel_onayla(d, "fig2")
+        den = sh.denetle(d)
+        self.assertEqual(den["hatalar"], [])
+        iskelet = {x["id"]: x for x in den["yerel_kalanlar"] if x["tur"] == "iskelet"}
+        self.assertEqual(sorted(iskelet), ["goals[0].subgoals[0].text", "misconceptions[0].text", "source.label"])
+        self.assertEqual(iskelet["source.label"]["not"], "Bu üst bilgide makaleden alıntı var; yalnız sizin bilgisayarınızda "
+                                                         "kullanılır, paketlere girmez.")
+        self.assertIn(YER, iskelet["source.label"]["nedenler"][-1])
+        sh.paketle(d, cikis=self.cikis)
+        for paket, baytlar in self.tum_baytlar().items():
+            self.assertFalse(MAKALE_IZI.encode() in baytlar, paket)
+            self.assertFalse(GIZLI_IZI.encode() in baytlar, paket)
+        dj = yt.json.loads(self.paket_dosyalari()["fakulte"]["ozel-akut/ders.json"])
+        self.assertEqual((dj["source"]["label"], dj["goals"][0]["subgoals"][0]["text"], dj["misconceptions"][0]["text"]),
+                         (YER, YER, YER))
+        self.assertEqual(dj["goals"][0]["subgoals"][0]["id"], "H1", "kimlikler kalır")
+        self.assertEqual(dj["subtitle"], isk["subtitle"], "temiz alan kalır")
+        self.assertEqual(yt.sema_hatalari(dj), [])
+        # Öğretmenin bu bilgisayardaki dersinde aynen durur.
+        kurulu = self.oku(self.kurulu(d, "ders.json"))
+        self.assertEqual(kurulu["source"]["label"], yt.IN_MAKALE_CUMLESI)
+        self.assertEqual(kurulu["goals"][0]["subgoals"][0]["text"], yt.IN_GIZLI_CUMLE)
+        self.assertNotEqual(ders_, None)
+
+    def test_ust_bilgiye_bolunmus_alinti(self):
+        d = self.taslak()
+        self.ice_al(d, say="Kendi cümlem.")
+        t = sh.taslak_oku(d)
+        k = yt.IN_MAKALE_CUMLESI.split()
+        isk = t["ders_iskeleti"]
+        # Alıntı, dosyada art arda gelen başlık ve alt başlığa (7'şer sözcük) bölünmüş: tek tek temiz görünürler.
+        t["ders_iskeleti"] = dict([("title", " ".join(k[:7])), ("subtitle", " ".join(k[7:14]))]
+                                  + [(a, v) for a, v in isk.items() if a not in ("title", "subtitle")])
+        sh.taslak_yaz(d, t)
+        sh.gorsel_onayla(d, "fig2")
+        sh.paketle(d, cikis=self.cikis)
+        dj = yt.json.loads(self.paket_dosyalari()["fakulte"]["ozel-akut/ders.json"])
+        self.assertEqual((dj["title"], dj["subtitle"]), (YER, YER))
+        self.assertEqual(yt.sema_hatalari(dj), [])
+
+
+class SunucudaGorselOnayi(yt.SunucudaNotOnayi):
+    kurulu = yt.PaketteBolumler.kurulu
+    elle_ders_koy = Temel.elle_ders_koy
+
+    def test_arac_sureci_gorseli_onaylayamaz(self):
+        d = self.taslak()
+        sh.paketle(d, cikis=self.cikis)
+        self.elle_ders_koy(d, say="Kendi cümlem.")
+        sh.ders_json_ice_al(d)
+        kod, _ = self.iste("gorsel_onayla", {"ders": d, "id": "fig2"}, arac=True)
+        self.assertEqual(kod, 403)
+        self.assertNotIn("gorsel_onaylari", sh.taslak_oku(d))
+        kod, t = self.iste("gorsel_onayla", {"ders": d, "id": "fig2"})
+        self.assertEqual((kod, sorted(t["gorsel_onaylari"])), (200, ["fig2"]))
+
+    def test_tarayicida_gorsel_onayi_ve_elle_eklenenler(self):
+        """9. adım: taslağa alınan görsel "onayınızı bekliyor" etiketiyle ve kendisiyle görünür; "Önizledim, onayla"
+        deyince "onaylı" olur. Elle eklenen dosyalar Kemal'in cümlesiyle listelenir."""
+        import tarayici
+        if not tarayici.var():
+            self.skipTest("Playwright / Chromium yok")
+        from playwright.sync_api import sync_playwright
+        d = self.taslak()
+        sh.paketle(d, cikis=self.cikis)
+        self.elle_ders_koy(d, say="Kendi cümlem.")
+        with open(self.kurulu(d, "assets", "fig2.jpg"), "wb") as f:
+            f.write(PNG)
+        sh.ders_json_ice_al(d)
+        kok = self.adres.replace("/api/sihirbaz/", "/")
+        istenen = []
+
+        def kurulu_ders(route):  # sayfanın gösterdiği görsel, bu bilgisayara kurulu dersten gelir
+            istenen.append(route.request.url)
+            yol = self.kurulu(d, *route.request.url.split("/lessons/ozel-%s/" % d, 1)[1].split("/"))
+            with open(yol, "rb") as f:
+                route.fulfill(status=200, body=f.read(), content_type="image/png")
+        with sync_playwright() as p:
+            b = p.chromium.launch()
+            try:
+                s = b.new_page(viewport={"width": 1280, "height": 1000})
+                s.route("**/lessons/ozel-%s/**" % d, kurulu_ders)
+                s.goto(kok + "sihirbaz.html?ders=%s#a9" % d)
+                li = s.locator("#denetim .sh-ice-gorseller li")
+                li.wait_for(state="visible")
+                self.assertIn("onayınızı bekliyor", li.inner_text())
+                self.assertIn("onaylarsanız yalnız fakülte paketine girer", li.inner_text())
+                s.wait_for_function("() => { const i = document.querySelector('#denetim img.sh-ice-gorsel'); "
+                                    "return i && i.complete && i.naturalWidth > 0; }")
+                self.assertTrue(istenen[0].endswith("/lessons/ozel-%s/assets/fig2.jpg" % d), istenen)
+                self.assertIn(ELLE_CUMLESI, s.locator("#denetim").inner_text())
+                li.get_by_role("button", name="Önizledim, onayla").click()
+                s.wait_for_function("() => /onaylı/.test(document.querySelector('#denetim .sh-ice-gorseller').innerText)")
+                self.assertEqual(s.locator("#denetim .sh-ice-gorseller button").count(), 0)
+                self.assertEqual(sorted(sh.taslak_oku(d)["gorsel_onaylari"]), ["fig2"])
+            finally:
+                b.close()
 
 
 if __name__ == "__main__":

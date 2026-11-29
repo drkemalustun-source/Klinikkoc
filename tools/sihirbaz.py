@@ -32,6 +32,7 @@ import argparse
 import copy
 import functools
 import glob
+import hashlib
 import html
 import json
 import os
@@ -1325,8 +1326,9 @@ ICE_ALMA_UYARISI = ("Bu derste elle yazılmış bir oynatıcı dersi (ders.json)
 @_tek_yazar
 def ders_json_ice_al(ders):
     """Elle yazılmış ders.json'ı BİR KEZ taslağa alır: bölümleri bolumler listesine (onaylı, 'fakulte' kademesinde;
-    bugün de yalnız fakülte paketine giriyor), geri kalanı (hedefler, görsel listesi, dilimler, ses bildirimi...)
-    ders_iskeleti alanına. Özgün dosyanın bir kopyası taslak klasöründe saklanır. Bundan sonra ders.json'ı Paketle
+    öteki bölümler gibi kopya denetiminden geçer), geri kalanı (hedefler, görsel listesi, dilimler, ses bildirimi...)
+    ders_iskeleti alanına (fakülte paketine kopya denetiminden geçerek girer: bkz. paket_iskeleti). Görsel dosyaları
+    öğretmen tek tek onaylayana kadar hiçbir pakete girmez (bkz. ice_alinan_gorseller, gorsel_onayla). Özgün dosyanın bir kopyası taslak klasöründe saklanır. Bundan sonra ders.json'ı Paketle
     taslaktan üretir. İçe alınamayan ders (denetimden geçmeyen bölüm) hiç alınmaz."""
     t = taslak_oku(ders)
     if t.get("ders_iskeleti") or t.get("bolumler"):
@@ -1356,8 +1358,178 @@ def ders_json_ice_al(ders):
     shutil.copy2(yol, os.path.join(dosya_klasoru(ders), "ice-alinan-ders.json"))
     t["bolumler"] = bolumler
     t["ders_iskeleti"] = {k: v for k, v in d.items() if k != "sections"}
+    _bolum_bildirimlerini_yenile(t)  # taslağa alınan görseller onay bekler: onları gösteren bölüm yalnız bu bilgisayarda
     taslak_yaz(ders, t)
     return t
+
+
+def _bolum_bildirimlerini_yenile(t):
+    """Bölümlerde saklanan bildirimleri (yerel, yalniz_fakulte, uyarılar) bugünkü taslağa göre yeniler: bölümün paket
+    kısıtı bölümün dışındaki bir şeye (ör. taslağa alınan görselin onayı) bağlı olabilir."""
+    for b in t.get("bolumler", []):
+        _bolumu_denetle(t, b)
+
+
+# ---------- Taslağa alınan dersin görselleri ve üst bilgisi (son denetim K1, 29 Kasım 2026) ----------
+# Elle yazılmış dersten taslağa alınan görsel DOSYALARI (ör. assets/fig2.jpg) kopya denetiminden geçemez: makaleden
+# kesilmiş bir şekil olabilir. Öğretmen her birini sihirbazda (9. adım) tek tek onaylayana kadar hiçbir pakete girmez
+# ("onayınızı bekliyor"; Claude'un eklediği not ve serbest çizimle aynı düzen). Onaylanan görsel yalnız fakülte paketine
+# girer (iskeletin kuralı). Makaleden kesildiği bilinen görsel (tanımında makaleden var, Paketle'nin makaleden çizdiği
+# dosya ya da taslaktaki bir makale şeklinin kimliği/yolu) onaylanamaz: her zaman yalnız bu bilgisayarda kalır.
+# Onay dosyanın özetine bağlıdır: dosya değişirse onay düşer. Onayı yalnız öğretmen verir (sunucu: gorsel_onayla).
+_OZET_ONBELLEK = {}  # dosya yolu -> (değişme zamanı, boyut, sha256)
+
+
+def _dosya_ozeti(yol):
+    try:
+        st = os.stat(yol)
+    except OSError:
+        return None
+    o = _OZET_ONBELLEK.get(yol)
+    if not o or o[:2] != (st.st_mtime_ns, st.st_size):
+        if len(_OZET_ONBELLEK) > 400:
+            _OZET_ONBELLEK.clear()
+        h = hashlib.sha256()
+        with open(yol, "rb") as f:
+            for parca in iter(lambda: f.read(1 << 20), b""):
+                h.update(parca)
+        _OZET_ONBELLEK[yol] = o = (st.st_mtime_ns, st.st_size, h.hexdigest())
+    return o[2]
+
+
+def _guvenli_goreli(src):
+    if not isinstance(src, str) or not src.strip() or re.match(r"[a-z][a-z0-9+.-]*:", src, re.I):
+        return None
+    rel = os.path.normpath(src).replace(os.sep, "/")
+    return None if rel.startswith("..") or os.path.isabs(rel) else rel
+
+
+def ice_alinan_gorseller(t):
+    """Taslağa alınan dersin görsel listesindeki, bu bilgisayarda dosyası olan görseller:
+    [{"id", "src", "durum": "bekliyor" | "onayli" | "makaleden", "tarih"?}]. "makaleden": makaleden kesildiği bilinen
+    görsel (onaylanamaz, hiçbir pakete girmez)."""
+    isk = (t.get("ders_iskeleti") or {}).get("assets") or {}
+    if not isinstance(isk, dict) or not isk:
+        return []
+    import ders_paketi
+    kurulu = _kurulu_klasor(t["ders"])
+    sekiller = {g.get("id") for g in t.get("gorseller", []) if g.get("id")}
+    makaleden = ders_paketi.makaleden_gorseller(kurulu) | {"gorseller/%s.png" % x for x in sekiller}
+    onaylar = t.get("gorsel_onaylari") or {}
+    out = []
+    for k, v in isk.items():
+        rel = _guvenli_goreli(v.get("src")) if isinstance(v, dict) else None
+        if not rel or not os.path.isfile(os.path.join(kurulu, rel)):
+            continue
+        x = {"id": k, "src": rel}
+        o = onaylar.get(k) if isinstance(onaylar.get(k), dict) else None
+        if v.get("makaleden") or k in sekiller or rel in makaleden:
+            x["durum"] = "makaleden"
+        elif o and o.get("src") == rel and o.get("ozet") == _dosya_ozeti(os.path.join(kurulu, rel)):
+            x.update(durum="onayli", tarih=o.get("tarih"))
+        else:
+            x["durum"] = "bekliyor"
+        out.append(x)
+    return out
+
+
+def _pakete_girmeyen_tanimlar(t):
+    """Taslağa alınan dersin, tanımı da pakete girmeyen görselleri: onay bekleyenler ve makaleden kesildiği bilinen ama
+    tanımında makaleden bayrağı olmayanlar (öğrenci onları kendi PDF'inden çizemez). Taslaktaki bir makale şekliyle aynı
+    kimliği taşıyan görselin yerine sihirbazın tanımı girer (bkz. ders_gorselleri); o sayılmaz."""
+    isk = (t.get("ders_iskeleti") or {}).get("assets") or {}
+    sekiller = {g.get("id") for g in _paket_gorselleri(t)}
+    return {g["id"] for g in ice_alinan_gorseller(t)
+            if g["durum"] == "bekliyor" or (g["durum"] == "makaleden" and g["id"] not in sekiller
+                                            and not (isk.get(g["id"]) or {}).get("makaleden"))}
+
+
+@_tek_yazar
+def gorsel_onayla(ders, gid):
+    """Öğretmen taslağa alınan bir görseli sihirbazda gördü ve paylaşılabilir olduğunu onayladı: görsel fakülte
+    paketine girer. Makaleden kesildiği bilinen görsel onaylanamaz. Yalnız sihirbaz sayfasından çağrılır."""
+    t = taslak_oku(ders)
+    g = next((x for x in ice_alinan_gorseller(t) if x["id"] == gid), None)
+    if not g:
+        raise ValueError("Taslağa alınan görsel bulunamadı: %s" % gid)
+    if g["durum"] == "makaleden":
+        raise ValueError("Bu görsel makaleden kesilmiş; onaylanamaz, yalnız bu bilgisayarda kalır.")
+    t.setdefault("gorsel_onaylari", {})[gid] = {
+        "src": g["src"], "ozet": _dosya_ozeti(os.path.join(_kurulu_klasor(ders), g["src"])),
+        "tarih": time.strftime("%Y-%m-%d %H:%M")}
+    _bolum_bildirimlerini_yenile(t)  # görseli gösteren bölümün "yalnız bu bilgisayarda" bildirimi kalkar
+    return taslak_yaz(ders, t)
+
+
+# Taslağa alınan dersin üst bilgisi (ders_iskeleti: künye, hedefler, yanılgılar, dilimler, görsel tanımları...) yalnız
+# fakülte paketine girer ve "Yalnız fakülte" içerik gibi kopya denetiminden geçer: makale metninden, "Hiç paylaşılmaz"
+# ya da onay bekleyen nottan alıntı taşıyan yazı fakülte paketinde YER_TUTUCU olur (üst bilgi çıkarılmaz: bölümler
+# hedeflere ve görsellere kimlikleriyle bağlıdır). Bu bilgisayardaki derste yazı olduğu gibi durur.
+_ISKELET_YAPI = frozenset(("id", "schemaVersion", "language", "distribution", "src", "manifest", "index", "goal", "bloom",
+                           "sections", "makaleden", "level", "estimatedMinutes", "type", "kind"))
+
+
+def _iskelet_yazilari(x, yol=""):
+    """Üst bilginin okunan yazıları: [(yol, yazı)] (ör. ("goals[0].subgoals[1].text", "...")). Kimlik, dosya yolu, dil,
+    Bloom düzeyi gibi yapı alanları alınmaz."""
+    out = []
+    if isinstance(x, dict):
+        for k, v in x.items():
+            if k in _ISKELET_YAPI or (not yol and k == "sections"):
+                continue
+            out += _iskelet_yazilari(v, "%s.%s" % (yol, k) if yol else str(k))
+    elif isinstance(x, list):
+        for i, v in enumerate(x):
+            out += _iskelet_yazilari(v, "%s[%d]" % (yol, i))
+    elif isinstance(x, str) and x.strip():
+        out.append((yol, x))
+    return out
+
+
+def _iskelet_sorunlari(t):
+    """Üst bilginin alıntı taşıyan yazıları: {yol: [(tür, cümle)]}. Her yazı tek başına; ayrıca bütün yazılar okuma
+    sırasıyla birleşince aynen alıntı çıkıyorsa (alıntı alanlara bölünmüş) bütün yazılar."""
+    isk = t.get("ders_iskeleti")
+    if not isinstance(isk, dict):
+        return {}
+    yazilar = _iskelet_yazilari(isk)
+    out = {}
+    for yol, s in yazilar:
+        # Künye alanlarında (source) yayın izi aranmaz: DOI, dergi ve yayınevi adı orada olağandır.
+        m = {"izsiz": "" if yol.startswith("source") else s, "tam": s, "adimlar": [s], "yapi": []}
+        b = icerik_sorunlari(t, m, "fakulte", "Üst bilgi (%s)" % yol, kademesiz=True)
+        if b:
+            out[yol] = b
+    if not out and len(yazilar) > 1:
+        tam = " \n".join(s for _, s in yazilar)
+        b = icerik_sorunlari(t, {"izsiz": "", "tam": tam, "adimlar": [], "yapi": []}, "fakulte", "Üst bilgi", kademesiz=True)
+        if b:
+            out = {yol: b for yol, _ in yazilar}
+    return out
+
+
+def _iskelete_yer_tutucu(x, sorunlu, yol=""):
+    """Üst bilginin (ya da bir parçasının) kopyası; sorunlu yollardaki yazıların yerinde YER_TUTUCU."""
+    if isinstance(x, dict):
+        return {k: (v if k in _ISKELET_YAPI else _iskelete_yer_tutucu(v, sorunlu, "%s.%s" % (yol, k) if yol else str(k)))
+                for k, v in x.items()}
+    if isinstance(x, list):
+        return [_iskelete_yer_tutucu(v, sorunlu, "%s[%d]" % (yol, i)) for i, v in enumerate(x)]
+    return YER_TUTUCU if isinstance(x, str) and yol in sorunlu else copy.deepcopy(x)
+
+
+def paket_iskeleti(t, kademeler):
+    """Taslağa alınan dersin üst bilgisinin bu kademelerden kurulan pakete giren hâli. Açık pakete hiç girmez (None);
+    fakülte paketinde alıntı taşıyan yazılar YER_TUTUCU olur; bu bilgisayardaki derste aynen durur."""
+    isk = t.get("ders_iskeleti")
+    if not isinstance(isk, dict) or not isk:
+        return None
+    if "paylasilmaz" in kademeler:
+        return copy.deepcopy(isk)
+    if "fakulte" not in kademeler:
+        return None
+    sorunlu = _iskelet_sorunlari(t)
+    return _iskelete_yer_tutucu(isk, sorunlu) if sorunlu else copy.deepcopy(isk)
 
 
 def _gorsel_tanimi(g):
@@ -1369,14 +1541,21 @@ def _gorsel_tanimi(g):
 
 def ders_gorselleri(t, kademeler):
     """Üretilen ders.json'ın görsel listesi. Makale şekillerinin yalnız yeri girer (dosyası pakete girmez). İçe alınmış
-    dersin görsel listesi (elle yazılmış tanımlar: alt yazı, açıklama, emeği geçen...) açık pakete girmez (elle eklenen
-    hiçbir şey açık pakete girmez); açık pakete yalnız sihirbazda tanımlı makale şekilleri girer."""
-    acik_mi = kademeler == ("acik",)
+    dersin görsel listesi (elle yazılmış tanımlar: alt yazı, açıklama, emeği geçen...) açık pakete girmez; açık pakete
+    yalnız sihirbazda tanımlı makale şekilleri girer. Fakülte paketine yalnız tanımı pakete girebilen görseller girer
+    (onay bekleyen ve bayraksız makaleden görsel girmez: bkz. _pakete_girmeyen_tanimlar); alıntı taşıyan yazıları yer
+    tutucu olur (bkz. paket_iskeleti). Bu bilgisayardaki derste hepsi aynen durur."""
+    isk = paket_iskeleti(t, kademeler) or {}
+    yerel_mi = "paylasilmaz" in kademeler
+    girmeyen = set() if yerel_mi else _pakete_girmeyen_tanimlar(t)
+    sekiller = {g["id"] for g in _paket_gorselleri(t)}
     out = {}
-    for k, v in ((t.get("ders_iskeleti") or {}).get("assets") or {}).items() if not acik_mi else ():
-        if not isinstance(v, dict):
-            continue
-        out[k] = copy.deepcopy(v)
+    for k, v in (isk.get("assets") or {}).items():
+        if not isinstance(v, dict) or k in girmeyen:
+            continue  # onay bekleyen görselin tanımı da pakete girmez (gösteren bölüm yalnız bu bilgisayarda kalır)
+        if k in sekiller and not v.get("makaleden") and not yerel_mi:
+            continue  # makale şekliyle aynı kimlik, bayraksız: pakete sihirbazın (makaleden) tanımı girer
+        out[k] = v
     for g in _paket_gorselleri(t):
         # içe alınmış derste aynı kimlik varsa onun tanımı kalır; alıntı taşıyan başlık ve açıklama: bkz. paket_gorseli
         out.setdefault(g["id"], _gorsel_tanimi(paket_gorseli(t, g, kademeler)))
@@ -1394,7 +1573,7 @@ def ders_json_uret(t, kademeler, ders_adi):
     if not bolumler:
         return None
     acik_mi = kademeler == ("acik",)
-    d = {} if acik_mi else copy.deepcopy(t.get("ders_iskeleti") or {})
+    d = paket_iskeleti(t, kademeler) or {}  # açık pakete iskelet girmez; fakültede alıntılı yazılar yer tutucu
     if not d:
         notlu = any(not_girer(n, kademeler) for n in t.get("notlar", []))
         d = {"schemaVersion": 1, "title": t.get("baslik") or ders_adi, "language": "tr-TR",
@@ -1581,17 +1760,27 @@ def _yerel_notu(ne, turler, uzun_etiket=0):
 FAKULTE_NOTU = "Bu öge 'Yalnız fakülte' notunuzdan alıntı; herkese açık pakete girmez."
 
 
-def _kisit(ne, bulunan, uzun_etiket=0, ek_nedenler=()):
+def _bekleyen_gorsel_notu(ne, bekleyen):
+    return ("Bu %s onayınızı bekleyen bir görsel var (%s); görseli 9. adımda onaylayana kadar %s."
+            % (ne, ", ".join(bekleyen), YEREL_SONU))
+
+
+def _kisit(ne, bulunan, uzun_etiket=0, ek_nedenler=(), bekleyen=()):
     """icerik_sorunlari'nın bulduklarından içeriğin paket kısıtı: None (kısıt yok) ya da
     {"paket": "yerel" | "fakulte", "not": bildirim, "nedenler": [...]}. "yerel": yalnız bu bilgisayardaki derse girer;
-    "fakulte": fakülte paketine (ve bu bilgisayara) girer, açık pakete girmez. ne: bildirimdeki yer ("bölümde")."""
-    if not bulunan and not uzun_etiket:
+    "fakulte": fakülte paketine (ve bu bilgisayara) girer, açık pakete girmez. ne: bildirimdeki yer ("bölümde").
+    bekleyen: içeriğin gösterdiği, pakete girmeyen (onay bekleyen) taslağa alınmış görseller: içerik yalnız bu
+    bilgisayarda kalır."""
+    if not bulunan and not uzun_etiket and not bekleyen:
         return None
     turler = {x for x, _ in bulunan}
     nedenler = [c for _, c in bulunan] + list(ek_nedenler)
-    if turler == {"fakulte"} and not uzun_etiket:
+    if turler == {"fakulte"} and not uzun_etiket and not bekleyen:
         return {"paket": "fakulte", "not": FAKULTE_NOTU, "nedenler": nedenler}
-    return {"paket": "yerel", "not": _yerel_notu(ne, turler, uzun_etiket), "nedenler": nedenler}
+    notlar = [_yerel_notu(ne, turler, uzun_etiket)] if bulunan or uzun_etiket else []
+    if bekleyen:
+        notlar.append(_bekleyen_gorsel_notu(ne, bekleyen))
+    return {"paket": "yerel", "not": " ".join(notlar), "nedenler": nedenler}
 
 
 def kisit_girer(kisit, kademeler):
@@ -1614,8 +1803,11 @@ def bolum_kisiti(t, b):
     ad = "Bölüm %s (%s)" % (b.get("id") or "önerisi", b.get("baslik"))
     bulunan = icerik_sorunlari(t, anlatim_kaydi.denetim_metinleri(b.get("adimlar"), b.get("baslik")), kademe, ad)
     uzun = anlatim_kaydi.uzun_kaynak_etiketi(b.get("adimlar"))
+    girmeyen = _pakete_girmeyen_tanimlar(t)
+    bekleyen = [g for g in anlatim_kaydi.gorsel_kimlikleri(b.get("adimlar")) if g in girmeyen] if girmeyen else []
     return _kisit("bölümde", bulunan, uzun,
-                  ["%s: kaynak etiketi %d karakter (en çok %d)." % (ad, uzun, anlatim_kaydi.EN_UZUN_KAYNAK)] if uzun else ())
+                  ["%s: kaynak etiketi %d karakter (en çok %d)." % (ad, uzun, anlatim_kaydi.EN_UZUN_KAYNAK)] if uzun else (),
+                  bekleyen=bekleyen)
 
 
 def bolum_yereli(t, b):
@@ -1654,6 +1846,8 @@ _YERINDE_KALAN = {
     "hedefler": "Hedef pakette kalır (bölümler ve sorular ona bağlıdır); giremediği pakette metninin yerinde \"%s\" yazar." % YER_TUTUCU,
     "gorseller": "Şeklin yeri (makale, sayfa, bölge) pakette kalır; giremediği pakette başlığının ve açıklamasının yerinde "
                  "\"%s\" yazar." % YER_TUTUCU}
+_ISKELET_YERINDE = ("Üst bilgi fakülte paketinde kalır (bölümler ona bağlıdır); fakülte paketinde bu yazının yerinde \"%s\" "
+                    "yazar." % YER_TUTUCU)
 _OGE_YAPI = ("id", "oneri_id", "kademe", "kim", "hedef", "bloom", "tur", "sablon", "varyant", "bitis", "onay", "uyarilar")
 
 
@@ -1808,6 +2002,9 @@ def kisitli_kalanlar(t):
             if y:
                 out.append(dict(y, tur=liste, id=x.get("id"),
                                 ad="%s %s (%s)" % (OGE_LISTELERI[liste][0], x.get("id"), _oge_ozeti(liste, x))))
+    for yol, bulunan in _iskelet_sorunlari(t).items():  # taslağa alınan dersin üst bilgisi (yalnız fakülte paketine girer)
+        y = _kisit("üst bilgide", bulunan, ek_nedenler=[_ISKELET_YERINDE])
+        out.append(dict(y, tur="iskelet", id=yol, ad="Taslağa alınan dersin üst bilgisi (%s)" % yol))
     y = aciklama_kisiti(t)
     if y:
         out.append(dict(y, tur="aciklama", id="", ad="Öğrenciye açıklama"))
@@ -1905,8 +2102,8 @@ def denetle(ders):
                                    % (ad, ", ".join(yok)))
             acikta_yok = [g for g in gosterilen if g not in ders_gorselleri(t, ("acik",))]
             if acikta_yok:
-                hatalar.append("%s herkese açık işaretli ama şu görseller açık pakete girmiyor: %s (elle eklenen görsel "
-                               "yalnız fakülte paketine girer). Bölümü 'Yalnız fakülte' yapın." % (ad, ", ".join(acikta_yok)))
+                hatalar.append("%s herkese açık işaretli ama şu görseller açık pakete girmiyor: %s (taslağa alınan görsel "
+                               "onaylansa da yalnız fakülte paketine girer). Bölümü 'Yalnız fakülte' yapın." % (ad, ", ".join(acikta_yok)))
         if b.get("canli"):
             uyarilar.append("%s: %d adımda yalnız canlı tahtada tam çalışan özellik var; oynatıcıda o adımlar eksik "
                             "görünür (bölümün önizlemesinde işaretli)." % (ad, len(b["canli"])))
@@ -1934,11 +2131,14 @@ def denetle(ders):
     for alan, paket in (("yerel_kalanlar", "yerel"), ("fakulte_kalanlar", "fakulte")):
         if any(y["paket"] == paket for y in kisitli):
             sonuc[alan] = [y for y in kisitli if y["paket"] == paket]
-    uyarilar += ["%s: %s %s" % (y["ad"], y["not"], " ".join(y["nedenler"])) for y in kisitli]
+    uyarilar += [("%s: %s %s" % (y["ad"], y["not"], " ".join(y["nedenler"]))).rstrip() for y in kisitli]
     if elle_ders_json(ders) and not t.get("ders_iskeleti"):
         if any(bolum_onayli(b) for b in t.get("bolumler", [])):
             hatalar.append(ICE_ALMA_UYARISI)
         sonuc["elle_ders_json"] = True  # sihirbaz "Taslağa al" düğmesini gösterir
+    ice = ice_alinan_gorseller(t)
+    if ice:  # taslağa alınan görseller: 9. adımda tek tek onaylanır (onaylanmayan hiçbir pakete girmez)
+        sonuc["ice_alinan_gorseller"] = ice
     elle = elle_kalanlar(ders, t)
     if elle:  # kurulu derste kalan, hiçbir pakete girmeyen elle eklenmiş dosyalar (9. adımda listelenir)
         sonuc["elle_kalanlar"] = {"not": ELLE_NOTU, "dosyalar": elle}
@@ -2151,7 +2351,22 @@ def elle_kalanlar(ders, t=None):
         return []
     t = t if t is not None else taslak_oku(ders)
     koru = _koruyucu(ders, t, None)
-    return sorted(rel for rel in _klasordeki_dosyalar(kurulu) if koru(rel) and _elle_dosyasi_mi(rel))
+    onayli_liste = {g["src"] for g in ice_alinan_gorseller(t)}  # taslağa alınan görseller: kendi onay listeleri var
+    return sorted(rel for rel in _klasordeki_dosyalar(kurulu)
+                  if koru(rel) and _elle_dosyasi_mi(rel) and rel not in onayli_liste)
+
+
+def _onayli_gorselleri_koy(t, klasor):
+    """Taslağa alınan dersin, öğretmenin sihirbazda onayladığı görsel dosyaları (yalnız fakülte paketine; bkz.
+    gorsel_onayla). Onay bekleyen ve makaleden kesildiği bilinen görsel hiçbir pakete girmez. Paketin üretilmiş bir
+    dosyasının üstüne yazılmaz."""
+    kurulu = _kurulu_klasor(t["ders"])
+    for g in ice_alinan_gorseller(t):
+        hedef = os.path.join(klasor, g["src"])
+        if g["durum"] != "onayli" or os.path.exists(hedef):
+            continue
+        os.makedirs(os.path.dirname(hedef), exist_ok=True)
+        shutil.copy2(os.path.join(kurulu, g["src"]), hedef)
 
 
 def _klasordeki_dosyalar(klasor):
@@ -2221,6 +2436,8 @@ def paketle(ders, cikis=None, kur=True):
         for ad, kademeler, ust in (("acik", ("acik",), ders), ("fakulte", ("acik", "fakulte"), ortak.ozel_kimlik(ders))):
             klasor = os.path.join(gecici, ad)
             _ders_klasoru_yaz(t, klasor, kademeler, ust)
+            if ad == "fakulte":
+                _onayli_gorselleri_koy(t, klasor)
             zip_yolu = os.path.join(cikis, "%s-%s.zip" % (ders, ad))
             _zip_yaz(klasor, ust, zip_yolu)
             sonuc["paketler"][ad] = {"dosya": zip_yolu, "boyut_kb": round(os.path.getsize(zip_yolu) / 1024, 1),
