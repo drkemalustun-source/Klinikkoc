@@ -381,6 +381,7 @@
   // ---------- Küçük tahta: canlı tahtanın aynısı, küçültülmüş (bölüm ve serbest çizim önizlemesi) ----------
   if (window.AT && !window.AT.lessonUrl) window.AT.lessonUrl = (lesson, rel) => (/^(https?:|data:|\/)/.test(rel) ? rel : (lesson._base || '') + rel);
   const TAHTA_EN = 960, TAHTA_BOY = 540;
+  let tahtaNo = 0;
   function tahtaGorselleri() {
     // Makale şekilleri ders paketlenince bu bilgisayarda çizilir; o zamana kadar önizlemede yer tutucu görünür.
     const assets = {};
@@ -409,6 +410,13 @@
             else tahta.run(c, true);
           } catch (e) { /* çizilemeyen komut önizlemede atlanır; uyarısı kartta yazılıdır */ }
         }
+        // Sayfada birden çok küçük tahta var; ok ucu tanımı (marker) hepsinde aynı kimliği taşır ve gizli bir adımdaki
+        // tanım ötekilerin ok uçlarını söndürür. Her tahtanın tanımı kendine özgü kimlik alır.
+        b.querySelectorAll('marker[id]').forEach((m) => {
+          const eski = m.id, yeni = eski + '-' + (++tahtaNo);
+          m.id = yeni;
+          m.ownerSVGElement.querySelectorAll(`[marker-end="url(#${eski})"]`).forEach((n) => n.setAttribute('marker-end', `url(#${yeni})`));
+        });
         b.querySelectorAll('img').forEach((im) => im.addEventListener('error', () => {
           im.replaceWith(el('p', { class: 'sh-gorsel-yok' }, 'Şekil bu bilgisayarda henüz çizilmedi (dersi paketleyince makalenin PDF\'inden çizilir).'));
         }, { once: true }));
