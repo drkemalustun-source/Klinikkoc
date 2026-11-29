@@ -212,7 +212,7 @@
       const m = g.makaleden || {};
       // Şeklin bağlı olduğu hedef (4.1.3): çizimlerdeki hedef seçiminin aynısı. Eğitmene o hedefi anlatırken şekli
       // göstermesi hatırlatılır; şeklin dosyası yine pakete girmez.
-      const h = hedefSecimi(g.hedef);
+      const h = hedefSecimi(g.hedef, Infinity);
       h.setAttribute('aria-label', 'Şeklin bağlı olduğu hedef');
       h.addEventListener('change', () => degistir('oge', { ders, liste: 'gorseller', oge: { id: g.id, hedef: h.value } }));
       ol.append(el('li', { 'data-yerel': 'gorseller:' + g.id }, el('div', { class: 'mk-ad' }, (g.baslik || g.id) + (g.aciklama ? ' · ' + g.aciklama : '')),
@@ -254,9 +254,11 @@
   window.addEventListener('drop', (e) => e.preventDefault());
 
   // ---------- 4. Dikkat, yanılgılar, sorular ----------
-  function hedefSecimi(deger) {
+  // enCok: seçenek yazısının en çok kaç karakteri gösterilir (dar kutularda 70). Geniş kutuda (makale şekli kartı)
+  // Infinity verilir: hedef başlığı kesilmeden yazılır.
+  function hedefSecimi(deger, enCok = 70) {
     const s = el('select', {}, el('option', { value: '' }, 'hedef seçin'));
-    for (const h of T.hedefler) s.append(el('option', { value: h.id }, `${h.id} ${h.baslik}`.slice(0, 70)));
+    for (const h of T.hedefler) s.append(el('option', { value: h.id }, `${h.id} ${h.baslik}`.slice(0, enCok)));
     s.value = deger || '';
     return s;
   }

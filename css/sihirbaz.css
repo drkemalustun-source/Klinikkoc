@@ -26,8 +26,8 @@
 .sh-satir { display: flex; gap: .5em; flex-wrap: wrap; align-items: center; }
 .sh-satir > input { flex: 1 1 260px; }
 .sh-satir > select { flex: 0 1 180px; }
-/* Makale şekli kartındaki hedef seçimi: satırı doldurur, hedef başlığı (en çok 70 karakter) kesilmeden okunur. */
-.sh-satir.sh-hedef-genis > select { flex: 1 1 320px; max-width: 40em; }
+/* Makale şekli kartındaki hedef seçimi: satırı doldurur, hedef başlığı kesilmeden okunur. */
+.sh-satir.sh-hedef-genis > select { flex: 1 1 320px; }
 .sh-hata { color: var(--warn); }
 .sh-uyari { color: var(--accent); }
 .sh-tamam { color: var(--ok); }

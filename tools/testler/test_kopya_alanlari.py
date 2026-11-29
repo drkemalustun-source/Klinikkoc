@@ -324,6 +324,9 @@ class SihirbazdaBildirim(yt.SunucudaNotOnayi):
         sh.oge_kaydet(d, "gorseller", {"id": "sekil1", "baslik": "Şekil 1", "aciklama": yt.IN_GIZLI_CUMLE,
                                        "makaleden": {"kaynak": "K1", "sayfa": 3}})
         sh.oge_kaydet(d, "hedefler", {"baslik": yt.FAKULTE_CUMLESI, "bloom": "anla"})
+        uzun = "Nekrotizan periodontal hastalıkların klinik bulgularını ve ilk tedavi basamaklarını sıralar"
+        sh.oge_kaydet(d, "hedefler", {"baslik": uzun, "bloom": "hatirla"})
+        self.assertGreater(len("H3 " + uzun), 70, "eski 70 karakter sınırını aşan başlık")
         sh.kart_guncelle(d, {"aciklama_ogrenci": yt.IN_GIZLI_CUMLE})
         kok = self.adres.replace("/api/sihirbaz/", "/")
         with sync_playwright() as p:
@@ -341,20 +344,25 @@ class SihirbazdaBildirim(yt.SunucudaNotOnayi):
                 self.assertEqual(s.locator("#hedefListe li[data-yerel='hedefler:H1'] .sh-yerel-oge").count(), 0)
                 self.assertEqual(s.locator(".sh-yerel-oge").count(), 3)
                 # Makale şekli kartındaki hedef seçimi: uzun hedef başlığı kutuya sığar (kesilmez).
+                # Açıklama kendi cümleleriyle yazılınca bildirimi kalkar.
+                kutu = s.locator("[data-alan='aciklama_ogrenci']")
+                kutu.fill("Akut lezyonları tanımayı öğreneceksiniz.")
+                s.keyboard.press("Tab")
+                s.wait_for_function("() => !document.querySelector('#a1 .sh-form > .sh-yerel-oge')")
                 s.goto(kok + "sihirbaz.html?ders=akut#a3")
                 s.reload()
                 s.locator("#gorselListe select").wait_for(state="visible")
                 olcu = s.evaluate("""() => {
                   const k = document.querySelector('#gorselListe select');
-                  k.value = 'H2';
+                  k.value = 'H3';
                   const st = getComputedStyle(k), o = document.createElement('span');
                   o.style.cssText = 'position:absolute;visibility:hidden;white-space:nowrap;font:' + st.font;
                   o.textContent = k.selectedOptions[0].textContent;
                   document.body.append(o);
                   const yazi = o.getBoundingClientRect().width; o.remove();
-                  return { yazi, kutu: k.clientWidth - parseFloat(st.paddingLeft) - parseFloat(st.paddingRight), harf: k.selectedOptions[0].textContent.length };
+                  return { yazi, kutu: k.clientWidth - parseFloat(st.paddingLeft) - parseFloat(st.paddingRight), metin: k.selectedOptions[0].textContent };
                 }""")
-                self.assertGreaterEqual(olcu["harf"], 60, olcu)
+                self.assertEqual(olcu["metin"], "H3 " + uzun, "başlık 70 karakterde kesilmez")
                 self.assertGreater(olcu["kutu"] - 24, olcu["yazi"], "hedef başlığı seçim kutusuna sığmalı (ok için 24 px pay): %s" % olcu)
             finally:
                 b.close()
