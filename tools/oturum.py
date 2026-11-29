@@ -233,6 +233,11 @@ class Oturum:
                 return 0.0
             return self._durum(kimlik if kimlik is not None else self.kimlik, ders)["sn"]
 
+    def su_an_etkin(self):
+        """Son örnekte tahta bağlı ve mola yok muydu?"""
+        with self._kilit:
+            return bool(self.ders) and self._durum(self.kimlik, self.ders)["etkin"]
+
     # ---- bitiş önerisi (oturumda bir kez) ----
     def bitis_onerildi(self, kimlik, ders):
         with self._kilit:
@@ -303,13 +308,15 @@ class Oturum:
             return self._bekletilen_gorsel.pop(jeton, None)
 
     # ---- kayda işlenmeyen cevaplar ----
-    def cevap_sayildi(self, kimlik, ders, no):
-        """no'lu soru cevaplandı. Aynı numara bir kez sayılır. Döner: kayda işlenmemiş cevap sayısı."""
+    def cevap_sayildi(self, kimlik, ders, no, say=True):
+        """no'lu soru cevaplandı. Aynı numara bir kez sayılır; say=False ise yalnız görüldü diye işaretlenir (sayaca
+        girmeyen sorular: ölçme testi, sınav). Döner: kayda işlenmemiş cevap sayısı."""
         with self._kilit:
             d = self._durum(kimlik, ders)
             if no not in d["sayilan"]:
                 d["sayilan"].add(no)
-                d["kayitsiz"] += 1
+                if say:
+                    d["kayitsiz"] += 1
             return d["kayitsiz"]
 
     def kayitsiz_cevap(self, kimlik, ders):

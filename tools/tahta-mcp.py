@@ -700,6 +700,7 @@ BOLUM_PLANI_NOTU = ("Bu dersin bölümleri. Tahtada bölüm sayacı (ör. '2 / 6
 def ar_egitmen_hazirla(a):
     ders = a.get("ders")
     OTURUM.vaka_dersleri.discard(ders)  # yeni ders hazırlığı: vaka muafiyeti biter
+    OTURUM.sessize_al(False)  # ders hazırlığı: yarıda bırakılmış sınav / ölçme testinin sessiz kipi biter
     eg = egitmen_json(ders)
     d = ders_json(ders)
     if not eg:
@@ -950,9 +951,42 @@ def once_anlat_denetle(a):
 # Her satır: ad, ne zaman bakılır (hangi araçtan önce / sonra), koşul, etki (aracı durdur | sonuca `hatirlatma` ekle).
 # Her kural ayarlar.json'dan tek tek kapatılır: "kural_<ad>": false (yoksa açık). İlk sürümde yalnız "önce anlat"
 # durdurur; ötekiler yalnız hatırlatır (Fable incelemesi, Ö3 "Risk").
+#
+# Hatırlatma cümleleri eğitmen metnidir: Kemal Üstün 29 Kasım 2026'da kelimesi kelimesine onayladı
+# (egitmenler/DEGISIKLIKLER.md). Onaysız değiştirilmez.
+KAYIT_HATIRLATMASI = "Son üç cevap kayda işlenmedi; kayit_yaz ile işle."
+KAYITSIZ_CEVAP_SINIRI = 3
+OLCME_ETIKETI = re.compile(r"\s*(ön|son)\s*test", re.I)  # "önce anlat" ile aynı ölçü: ölçme testi sorusu
+
+
+def _oturum_anahtari():
+    """Açık oturumun (öğrenci kimliği, ders) çifti; öğrenci belirsizse kimlik None (durum yalnız bellekte tutulur)."""
+    return OTURUM.kimlik or _oturum_kimligi(OTURUM.ogrenci), OTURUM.ders
+
+
+def kayit_kurali(arac, a, sonuc):
+    """Kayıt: cevaplanan (sonucu 'cevaplandi' olan) üç soru kayit_yaz ile işlenmediyse üçüncü cevabın sonucunda
+    hatırlatır; sayaç sıfırlanır (aynı üç cevap için ikinci kez söylenmez). Cevap hangi araçta görülürse görülsün
+    (soru_sor, bekle(no), tahta_durumu(no)) soru numarasıyla bir kez sayılır. Ölçme testi ve sınav soruları sayılmaz."""
+    kimlik, ders = _oturum_anahtari()
+    if not ders or sonuc.get("no") is None:
+        return None
+    cevaplandi = sonuc.get("durum") == "cevaplandi"
+    if OTURUM.sessiz_mi() or (arac == "soru_sor" and OLCME_ETIKETI.match(str(a.get("etiket") or ""))):
+        if arac == "soru_sor" or cevaplandi:  # sayılmayan soru: cevabı sonradan bekle(no) ile görülse de sayılmasın
+            OTURUM.cevap_sayildi(kimlik, ders, int(sonuc["no"]), say=False)
+        return None
+    if not cevaplandi or OTURUM.cevap_sayildi(kimlik, ders, int(sonuc["no"])) < KAYITSIZ_CEVAP_SINIRI:
+        return None
+    OTURUM.kayit_islendi(kimlik, ders)
+    return KAYIT_HATIRLATMASI
+
+
 KURALLAR = kurallar_.Tablo([
     kurallar_.Kural("once_anlat", kurallar_.ONCE, ("soru_sor",), lambda arac, a, sonuc: once_anlat_denetle(a),
                     kurallar_.DURDUR, "Önce-anlat kipinde anlatılmamış ve hiç çalışılmamış hedefin sorusu gönderilmez."),
+    kurallar_.Kural("kayit", kurallar_.SONRA, ("soru_sor", "bekle", "tahta_durumu"), kayit_kurali,
+                    kurallar_.HATIRLAT, "Üç cevap kayda işlenmediyse hatırlatır."),
 ], ayar_oku=lambda anahtar, varsayilan=None: _ayar(anahtar, varsayilan))
 
 
@@ -1117,6 +1151,8 @@ def ar_kayit_yaz(a):
         else:
             k["oturumlar"].append(o)
     yol = kayit_kaydet(k)
+    if a.get("cevaplar") or a.get("hedefler"):
+        OTURUM.kayit_islendi(*_oturum_anahtari())  # cevaplar kayda işlendi: kayıt hatırlatmasının sayacı sıfırlanır
     out = {"durum": "kaydedildi", "dosya": yol, "ozet": kayit_ozeti(k, eg)}
     if uyarilar:
         out["uyarilar"] = uyarilar
@@ -1487,6 +1523,7 @@ def bitmis_sinavlar(kimlik):
 
 def sinav_modu(etiket=None, kapat=False):
     """Tahtayı sınav görünümüne alır ya da çıkarır (tahta açık değilse sessizce geçer)."""
+    OTURUM.sessize_al(not kapat)  # sınav sürerken kural tablosu hatırlatma yapmaz
     try:
         _ham_istek("gonder", {"komut": {"tur": "sinav", "acik": not kapat, "etiket": etiket}, "bekle": 0.5}, 8)
     except Exception:
@@ -2058,6 +2095,7 @@ def test_formu(a, k=None):
 
 def ar_olcme_testi(a):
     test_formu(a)  # önce girdileri denetle
+    OTURUM.sessize_al(True)  # ölçme testi sürerken kural tablosu hatırlatma yapmaz (olcme_kaydet açar)
     tur, ders = a["tur"], a["ders"]
     k = kayit_yukle(a["ogrenci"].strip(), ders)
     yeni_grup = "olcme_grubu" not in k
@@ -2090,6 +2128,7 @@ def ar_olcme_testi(a):
 
 def ar_olcme_kaydet(a):
     test_formu(a)
+    OTURUM.sessize_al(False)
     tur, ders = a["tur"], a["ders"]
     k = kayit_yukle(a["ogrenci"].strip(), ders)
     eg, o, form, ogr = test_formu(a, k)

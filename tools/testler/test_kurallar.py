@@ -312,5 +312,83 @@ class OnceAnlatTabloda(AracTesti):
         self.assertIs(self.m.ISLEYICILER["dersler"], self.m.ar_dersler, "tabloda satırı olmayan araç sarılmaz")
 
 
+class KayitHatirlatmasi(AracTesti):
+    """Cevaplanan üç soru kayit_yaz ile işlenmediyse üçüncü cevabın sonucunda hatırlatır."""
+
+    METIN = "Son üç cevap kayda işlenmedi; kayit_yaz ile işle."  # Kemal Üstün, 29 Kasım 2026: kelimesi kelimesine
+
+    def setUp(self):
+        super().setUp()
+        self.arac("kayit_oku", ogrenci="Buse", ders=DERS)
+
+    def yaz(self, **a):
+        return self.arac("kayit_yaz", ogrenci="Buse", ders=DERS, **a)
+
+    def test_ucuncu_cevapta_bir_kez(self):
+        self.assertNotIn("hatirlatma", self.soru())
+        self.assertNotIn("hatirlatma", self.soru())
+        r = self.soru()
+        self.assertEqual((r["hatirlatma"], r["durum"], r["harf"]), (self.METIN, "cevaplandi", "A"))
+        self.assertNotIn("hatirlatma", self.soru(), "aynı üç cevap için ikinci kez söylenmez")
+        self.assertNotIn("hatirlatma", self.soru())
+        self.assertEqual(self.soru()["hatirlatma"], self.METIN, "üç yeni cevap daha işlenmediyse yeniden")
+
+    def test_kayit_yaz_sayaci_sifirlar(self):
+        self.soru()
+        self.soru()
+        self.yaz(cevaplar=[{"soru": "s1", "dogru": True}])
+        self.assertNotIn("hatirlatma", self.soru())
+        self.assertNotIn("hatirlatma", self.soru())
+        self.yaz(hedefler=[{"id": "H1.a", "duzey": "anla", "yardim": "yardimsiz", "dogru": True}])
+        self.assertNotIn("hatirlatma", self.soru())
+        self.soru()
+        self.yaz(mola="H1.b'de kaldık")   # cevap işlemeyen kayit_yaz sayacı sıfırlamaz
+        self.assertEqual(self.soru()["hatirlatma"], self.METIN)
+
+    def test_cevaplanmayan_soru_sayilmaz(self):
+        for sonuc in ({"durum": "kullanici_konustu"}, {"durum": "sürüyor"}, {"durum": "iptal"}, {"durum": "bağlı değil"}):
+            self.soru_sonucu = sonuc
+            for _ in range(4):
+                self.assertNotIn("hatirlatma", self.soru(), sonuc)
+        self.assertEqual(self.m.OTURUM.kayitsiz_cevap(*self.m._oturum_anahtari()), 0)
+
+    def test_cevap_bekle_ile_gorulunce_de_sayilir_ve_bir_kez(self):
+        self.soru()
+        self.soru()
+        self.soru_sonucu = {"durum": "sürüyor"}
+        no = self.soru()["no"]
+        self.bekleme_sonucu = {"durum": "cevaplandi", "secim": 1, "harf": "B"}
+        self.assertEqual(self.arac("bekle", no=no)["hatirlatma"], self.METIN)
+        self.assertNotIn("hatirlatma", self.arac("tahta_durumu", no=no), "aynı soru iki kez sayılmaz")
+        self.assertEqual(self.m.OTURUM.kayitsiz_cevap(*self.m._oturum_anahtari()), 0)
+
+    def test_olcme_testi_ve_sinav_sorulari_sayilmaz(self):
+        for _ in range(4):
+            self.assertNotIn("hatirlatma", self.soru(etiket="Ön test · 1/12"))
+        self.m.sinav_modu("Hedef 1/6")
+        for _ in range(4):
+            self.assertNotIn("hatirlatma", self.soru())
+        self.m.sinav_modu(kapat=True)
+        self.assertEqual(self.m.OTURUM.kayitsiz_cevap(*self.m._oturum_anahtari()), 0)
+        # Ölçme sorusu 'sürüyor' dönüp cevabı sonradan bekle(no) ile görülse de sayılmaz.
+        self.soru_sonucu = {"durum": "sürüyor"}
+        no = self.soru(etiket="Son test · 2/12")["no"]
+        self.bekleme_sonucu = {"durum": "cevaplandi", "secim": 0}
+        self.arac("bekle", no=no)
+        self.assertEqual(self.m.OTURUM.kayitsiz_cevap(*self.m._oturum_anahtari()), 0)
+
+    def test_vaka_sorulari_sayilir(self):
+        # TALIMAT: "Her cevaplanan soruyu ve vaka adımını kayit_yaz'ın cevaplar alanına işle".
+        self.m.OTURUM.vaka_dersleri.add(DERS)
+        self.soru(etiket="Vaka · 1/5")
+        self.soru(etiket="Vaka · 2/5")
+        self.assertEqual(self.soru(etiket="Vaka · 3/5")["hatirlatma"], self.METIN)
+
+    def test_ayardan_kapatilir(self):
+        self.ayar(kural_kayit=False)
+        for _ in range(5):
+            self.assertNotIn("hatirlatma", self.soru())
+
+
 if __name__ == "__main__":
     unittest.main()
