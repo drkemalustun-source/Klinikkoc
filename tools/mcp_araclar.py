@@ -108,6 +108,11 @@ KOMUT_SEMASI = {
                    "tree{title?,nodes[{id,text,parent?,edge?,state?:ok|warn|accent|danger|dim}],path?[id],caption?} "
                    "(klinik karar ağacı: kök düğümün parent'ı yok; edge dala yazılan koşuldur, ör. 'ateş var'; path öğrencinin "
                    "seçtiği yolu vurgular. Aynı title ile düğüm ekleyerek yeniden gönderirsen ağaç adım adım büyür). "
+                   "KAVRAMSAL ŞABLON (veriyle beslenen): draw{title?,template:orman-grafigi,veri:{olcu:RR|OR|HR|MD|SMD,"
+                   "calismalar[{ad,etki,alt,ust,agirlik?}],ozet?{etki,alt,ust,etiket?},sol_etiket?,sag_etiket?,baslik?,"
+                   "kaynak?{makale,sayfa}}} (orman grafiğini shapes ile çizme: eksen, kareler, elmas ve sayı sütunu veriden "
+                   "hesaplanır, koordinat yazılmaz; kaynak dersin bir makalesini göstermiyorsa grafik 'Taslak' notuyla çizilir; "
+                   "ayrıntı: sablon_bilgisi). "
                    "ANATOMİK ŞABLON (diş/implant çizimi için serbest çizim yerine bunu kullan): "
                    "draw{title?,template:dis|implant|sinus|mandibula|furkasyon,variant?,labels?[{part,text?,side?:sol|sag,color?}] ya da 'hepsi',"
                    "highlight?[part],probe?:true,shapes?[ek şekiller, aynı 160x90 tuvalde]}. Bukkal solda, ~3,4 birim = 1 mm. "
@@ -413,7 +418,8 @@ ARACLAR = [
         "description": "Hazır anatomik şablonların (draw.template) güncel bilgisi: varyantlar, parça kimlikleri ve tahtada "
                        "görünen adları, hangi parçanın yalnız hangi varyantta bulunduğu. template verilmezse bütün şablonların "
                        "listesi döner. Bir şablonu ilk kez kullanmadan, labels/highlight/isaretle/etiket_surukle için parça adı "
-                       "yazmadan önce çağır; adları tahmin etme (bilinmeyen ad çizilmez, tahta aracı uyarı döndürür).",
+                       "yazmadan önce çağır; adları tahmin etme (bilinmeyen ad çizilmez, tahta aracı uyarı döndürür)."
+                       " Kavramsal şablonda (ör. orman-grafigi) veri alanlarını, kurallarını ve örnek komutu verir.",
         "inputSchema": {"type": "object", "properties": {
             "template": {"type": "string", "description": "şablon adı, ör. kontur-fasiyal, papil, dis, implant"},
             "variant": {"type": "string", "description": "verilirse o varyantta bulunan parçalar da listelenir"}}},

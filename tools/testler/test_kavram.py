@@ -268,6 +268,23 @@ class SablonBilgisi(unittest.TestCase):
         self.assertIn("dis", str(h.exception))
 
 
+class AracAciklamasi(unittest.TestCase):
+    def test_komut_aciklamasi_sablonu_ve_veri_alanlarini_soyler(self):
+        import mcp_araclar
+        aciklama = mcp_araclar.KOMUT_SEMASI["description"]
+        t = kd.kavram_sablonu("orman-grafigi")
+        for ad in kd.kavram_sablonlari():
+            self.assertIn("template:" + ad, aciklama)
+        self.assertIn("olcu:" + "|".join(t["veri"]["olcu"]["secenekler"]), aciklama)
+        bolum = aciklama[aciklama.index("KAVRAMSAL ŞABLON"):aciklama.index("ANATOMİK ŞABLON")]
+        for alan in t["veri"]:
+            if alan not in ("log_olcek", "etkisizlik"):  # varsayılanı olan ince ayarlar: sablon_bilgisi söyler
+                self.assertIn(alan, bolum)
+        self.assertIn("sablon_bilgisi", bolum)
+        bilgi = next(a for a in mcp_araclar.ARACLAR if a["name"] == "sablon_bilgisi")["description"]
+        self.assertIn("orman-grafigi", bilgi)
+
+
 class TahtaAraci(unittest.TestCase):
     """Kaynak kuralı canlı tahtada: kaynak dersin makale listesine bağlanır; listede olmayan makale kaynak sayılmaz."""
 
