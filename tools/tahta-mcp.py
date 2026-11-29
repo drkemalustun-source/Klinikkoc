@@ -890,15 +890,33 @@ def _gunluk_tara():
         _gunluk_sonucu(int(n), sonuc)
 
 
-def _anlatim_izle(r, ders, hedefler):
+def gosterilen_gorseller(adimlar):
+    """tahta çağrısının adımlarında gösterilen görsellerin kimlikleri (image komutu, compare sütunları), ilk geçiş
+    sırasıyla. Canlı adım biçimi: {komutlar: [...]}."""
+    out = []
+    for adim in adimlar or []:
+        for c in (adim.get("komutlar") or []) if isinstance(adim, dict) else []:
+            if not isinstance(c, dict):
+                continue
+            if c.get("type") == "image" and c.get("asset"):
+                out.append(str(c["asset"]))
+            if c.get("type") == "compare":
+                out += [str(k["asset"]) for k in c.get("columns") or [] if isinstance(k, dict) and k.get("asset")]
+    return list(dict.fromkeys(out))
+
+
+def _anlatim_izle(r, ders, hedefler, gorseller=None):
     """tahta komutu gönderildi (r: ilk sonuç). Hedefleri bitince işaretlenmek üzere komut numarasıyla izlenir.
-    Sunucu komutu beklettiyse (numarası yok, jetonu var) jetonla saklanır; anlatima_devam numarasını öğrenince izlenir."""
+    Sunucu komutu beklettiyse (numarası yok, jetonu var) jetonla saklanır; anlatima_devam numarasını öğrenince izlenir.
+    gorseller (4.1.3): bu çağrının gösterdiği görseller; anlatım bitince oturumda "gösterildi" diye işlenir."""
     if isinstance(r, dict) and r.get("durum") == "bekletildi" and r.get("bekletme") is not None:
         OTURUM.bekletildi(r["bekletme"], ders, hedefler)
+        OTURUM.gorsel_bekletildi(r["bekletme"], ders, gorseller)
         return
     if not isinstance(r, dict) or r.get("gonderilmedi") or r.get("no") is None:
         return
     OTURUM.anlatim_bekliyor(int(r["no"]), ders, hedefler)
+    OTURUM.gorsel_bekliyor(int(r["no"]), ders, gorseller)
     _anlatim_sonucu(r["no"], r)
 
 
@@ -914,6 +932,16 @@ def _anlatim_sonucu(no, r):
         ders, hedefler = iz
         # Öğrenci belirsizse (kimlik None) işaret yalnız bu çalıştırma için bellekte tutulur.
         OTURUM.anlatildi(OTURUM.kimlik or _oturum_kimligi(OTURUM.ogrenci), ders, hedefler)
+    gorsel_izi = OTURUM.gorsel_al(int(no))
+    if gorsel_izi and durum == "bitti":
+        # Görseli gösteren anlatım tahtada bitti: görsel bu oturumda gösterilmiştir (oturum kapanınca kayda geçer).
+        OTURUM.gosterildi(OTURUM.kimlik or _oturum_kimligi(OTURUM.ogrenci), gorsel_izi[0], gorsel_izi[1])
+
+
+def _gorselleri_tara():
+    """Bitişi tek tek beklenmemiş (bekle:false ile sıraya giren) görsel gösterimlerinin sonuçlarını sorar. Beklemez,
+    öğrencinin sözüne dokunmaz. Bitmemiş olanlar izlenmeye devam eder."""
+    _bitenleri_isle(OTURUM.bekleyen_gorsel_nolari())
 
 
 def _hedefler(deger):
@@ -1010,9 +1038,90 @@ def kayit_kurali(arac, a, sonuc):
     return KAYIT_HATIRLATMASI
 
 
+SEKIL_HATIRLATMASI = "Bu %s makalenin Şekil %s'si var (görsel: %s). Bu bölümü anlatırken göster."  # yer, N, görsel adı
+SEKIL_NO = re.compile(r"(?<![a-zçğıöşü])(?:şekil|sekil|figure|figür|figur|fig\.?)\s*[-_ ]?\s*(\d+[a-z]?)\b", re.I)
+
+
+def sekil_no(kimlik, baslik=None):
+    """Makale şeklinin numarası ("Şekil N"deki N): başlıktaki "Şekil 2" / "Figure 2" / "Fig. 2" ya da görsel adındaki
+    "sekil2" / "fig-2" kalıbından. Başka rakamdan (ör. "su2010-s3") numara ÇIKARILMAZ; bulunamazsa None."""
+    for metin_ in (baslik, kimlik):
+        e = SEKIL_NO.search(str(metin_ or ""))
+        if e:
+            return e.group(1)
+    return None
+
+
+def ders_sekilleri(ders):
+    """Dersin makaleden şekilleri: {görsel adı: {baslik, no, hedef, kaynak, sayfa}} (tools/ders_modeli.py). Şeklin
+    kendisi pakette yoktur; öğrencinin kendi PDF'inden çizilir. Ders okunamazsa boş."""
+    out = {}
+    try:
+        gorseller = dersin_modeli(ders).gorseller()
+    except Exception:
+        return out
+    for ad, g in gorseller.items():
+        m = g.get("makaleden")
+        if isinstance(m, dict) and m.get("kaynak"):
+            out[ad] = {"baslik": g.get("baslik"), "no": sekil_no(ad, g.get("baslik")), "hedef": g.get("hedef"),
+                       "kaynak": str(m["kaynak"]), "sayfa": m.get("sayfa")}
+    return out
+
+
+def _sayfadaki_sekiller(ders, sekiller, makale, sayfa):
+    """Eğitmen makale'nin PDF'inin sayfa'sını okudu: o sayfadaki şekiller. Şeklin sayfası dersin sayfa numarasıdır;
+    bu bilgisayardaki PDF kopyasındaki karşılığıyla karşılaştırılır (makale_sekil.pdf_sayfasi). Hedefin `sayfalar`
+    alanı NOT bölümü sırasıdır, PDF sayfası değildir: burada kullanılmaz, ikisi birbirine çevrilmez."""
+    out = []
+    for ad, g in sekiller.items():
+        if g["kaynak"] != str(makale):
+            continue
+        try:
+            if makale_sekil.pdf_sayfasi(ders, g["kaynak"], g["sayfa"]) == int(sayfa):
+                out.append(ad)
+        except (TypeError, ValueError):
+            continue
+    return out
+
+
+def makale_sekli_kurali(arac, a, sonuc):
+    """Makale şekli: iki açık yoldan.
+      (1) ders_oku(makale, sayfa): eğitmen bir makalenin PDF sayfasını okudu ve o sayfada şekil var  → "Bu sayfada ..."
+      (2) tahta(hedef):            eğitmen bir hedefi anlatıyor ve o hedefe bağlı şekil var            → "Bu hedefte ..."
+    Aynı şekil için oturumda BİR kez; şekil bu oturumda gösterildiyse ya da bu çağrının kendisi gösteriyorsa hiç.
+    Numarası bilinmeyen şekil (bkz. sekil_no) için cümle kurulamaz, hatırlatılmaz. Yalnız açık oturumun dersinde."""
+    kimlik, ders = _oturum_anahtari()
+    if not ders or (a.get("ders") or ders) != ders or OTURUM.sessiz_mi():
+        return None
+    sekiller = ders_sekilleri(ders)
+    if not sekiller:
+        return None
+    if arac == "ders_oku":
+        if sonuc.get("makale") is None or sonuc.get("sayfa") is None:
+            return None  # kaynağın paketteki sayfası (not bölümü) ya da ders özeti: PDF sayfası değil
+        yer, adaylar, bu_cagri = "sayfada", _sayfadaki_sekiller(ders, sekiller, sonuc["makale"], sonuc["sayfa"]), []
+    else:
+        hedefler = _hedefler(a.get("hedef"))
+        if not hedefler or _gonderilmedi(sonuc):
+            return None
+        yer, adaylar = "hedefte", [ad for ad, g in sekiller.items() if g["hedef"] in hedefler]
+        bu_cagri = gosterilen_gorseller(a.get("adimlar"))
+    if not adaylar:
+        return None
+    _gorselleri_tara()
+    gecilen = set(OTURUM.gosterilenler(kimlik, ders)) | set(OTURUM.hatirlatilanlar(kimlik, ders)) | set(bu_cagri)
+    yeni = [ad for ad in adaylar if ad not in gecilen and sekiller[ad]["no"]]
+    if not yeni:
+        return None
+    OTURUM.hatirlatildi(kimlik, ders, yeni)
+    return [SEKIL_HATIRLATMASI % (yer, sekiller[ad]["no"], ad) for ad in yeni]
+
+
 KURALLAR = kurallar_.Tablo([
     kurallar_.Kural("once_anlat", kurallar_.ONCE, ("soru_sor",), lambda arac, a, sonuc: once_anlat_denetle(a),
                     kurallar_.DURDUR, "Önce-anlat kipinde anlatılmamış ve hiç çalışılmamış hedefin sorusu gönderilmez."),
+    kurallar_.Kural("makale_sekli", kurallar_.SONRA, ("ders_oku", "tahta"), makale_sekli_kurali,
+                    kurallar_.HATIRLAT, "Şekli olan makale sayfası okununca ya da şeklin hedefi anlatılınca hatırlatır."),
     kurallar_.Kural("kayit", kurallar_.SONRA, ("soru_sor", "bekle", "tahta_durumu"), kayit_kurali,
                     kurallar_.HATIRLAT, "Üç cevap kayda işlenmediyse hatırlatır."),
     kurallar_.Kural("bitis_onerisi", kurallar_.SONRA, ("tahta", "bekle", "dinle"), bitis_onerisi_kurali,
@@ -2562,6 +2671,7 @@ def ar_tahta(a):
     if gunluk_acik():
         gunluk_kaydi = {"ders": a.get("ders") or OTURUM.ders, "adimlar": json.loads(json.dumps(adimlar)),
                         "hedef": _hedefler(a.get("hedef")), "bolum": a.get("bolum")}
+    gorseller = gosterilen_gorseller(adimlar)
     videolari_coz(adimlar, a.get("ders"))
     komut = {"tur": "adimlar", "adimlar": adimlar}
     if a.get("ders"):
@@ -2578,7 +2688,7 @@ def ar_tahta(a):
                                          "bölüm sayacı değişmedi" % (bolum,)]
     r = gonder(komut, a.get("bekle", True) is not False)
     _gunluk_izle(r, gunluk_kaydi)
-    _anlatim_izle(r, a.get("ders") or OTURUM.ders, _hedefler(a.get("hedef")))
+    _anlatim_izle(r, a.get("ders") or OTURUM.ders, _hedefler(a.get("hedef")), gorseller)
     if uyari and isinstance(r, dict):
         r["cizim_uyarilari"] = uyari[:12]
         r["cizim_notu"] = "Bu şekiller istediğin gibi çizilmemiş olabilir; tahta_durumu(goruntu: true) ile bak."
@@ -2727,6 +2837,9 @@ def _bekletilenleri_izle(r):
         iz = OTURUM.bekletilen_al(x.get("bekletme"))
         if iz:
             OTURUM.anlatim_bekliyor(int(x["no"]), iz[0], iz[1])
+        gorsel_izi = OTURUM.bekletilen_gorsel_al(x.get("bekletme"))
+        if gorsel_izi:
+            OTURUM.gorsel_bekliyor(int(x["no"]), gorsel_izi[0], gorsel_izi[1])
     return nolar
 
 
