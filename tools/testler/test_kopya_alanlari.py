@@ -340,6 +340,22 @@ class SihirbazdaBildirim(yt.SunucudaNotOnayi):
                 self.assertTrue(hedef.inner_text().startswith(yt.FAKULTE_NOTU), hedef.inner_text())
                 self.assertEqual(s.locator("#hedefListe li[data-yerel='hedefler:H1'] .sh-yerel-oge").count(), 0)
                 self.assertEqual(s.locator(".sh-yerel-oge").count(), 3)
+                # Makale şekli kartındaki hedef seçimi: uzun hedef başlığı kutuya sığar (kesilmez).
+                s.goto(kok + "sihirbaz.html?ders=akut#a3")
+                s.reload()
+                s.locator("#gorselListe select").wait_for(state="visible")
+                olcu = s.evaluate("""() => {
+                  const k = document.querySelector('#gorselListe select');
+                  k.value = 'H2';
+                  const st = getComputedStyle(k), o = document.createElement('span');
+                  o.style.cssText = 'position:absolute;visibility:hidden;white-space:nowrap;font:' + st.font;
+                  o.textContent = k.selectedOptions[0].textContent;
+                  document.body.append(o);
+                  const yazi = o.getBoundingClientRect().width; o.remove();
+                  return { yazi, kutu: k.clientWidth - parseFloat(st.paddingLeft) - parseFloat(st.paddingRight), harf: k.selectedOptions[0].textContent.length };
+                }""")
+                self.assertGreaterEqual(olcu["harf"], 60, olcu)
+                self.assertGreater(olcu["kutu"] - 24, olcu["yazi"], "hedef başlığı seçim kutusuna sığmalı (ok için 24 px pay): %s" % olcu)
             finally:
                 b.close()
 

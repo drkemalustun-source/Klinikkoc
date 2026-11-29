@@ -418,6 +418,10 @@ class SihirbazSayfasi(unittest.TestCase):
         govde = js.split("function gorselleriCiz()")[1].split("\n  function ")[0]
         self.assertIn("hedefSecimi(g.hedef)", govde, "çizimlerdeki hedef seçiminin aynısı")
         self.assertIn("liste: 'gorseller', oge: { id: g.id, hedef: h.value }", govde)
+        # Seçim kutusu geniş: hedef başlığı kesilmez (tarayıcı testi: test_kopya_alanlari.SihirbazdaBildirim).
+        self.assertIn("sh-hedef-genis", govde)
+        with open(os.path.join(KOK, "css", "sihirbaz.css"), encoding="utf-8") as f:
+            self.assertIn(".sh-satir.sh-hedef-genis > select { flex: 1 1 320px;", f.read())
 
 
 class GenelTalimat(unittest.TestCase):

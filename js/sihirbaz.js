@@ -217,7 +217,8 @@
       h.addEventListener('change', () => degistir('oge', { ders, liste: 'gorseller', oge: { id: g.id, hedef: h.value } }));
       ol.append(el('li', { 'data-yerel': 'gorseller:' + g.id }, el('div', { class: 'mk-ad' }, (g.baslik || g.id) + (g.aciklama ? ' · ' + g.aciklama : '')),
         el('div', { class: 'mk-ince' }, `${m.kaynak}, sayfa ${m.sayfa}${m.bolge ? ', bölge ' + m.bolge.join(' ') : ', bütün sayfa'}`),
-        el('div', { class: 'mk-islem sh-satir' }, h, el('button', { class: 'btn small ghost', onclick: () => sil('gorseller', g.id) }, 'Çıkar'))));
+        // sh-hedef-genis: hedef başlığı olağan genişlikte kesilmeden okunsun (Kemal, 29 Kasım: "kutu genişlesin")
+        el('div', { class: 'mk-islem sh-satir sh-hedef-genis' }, h, el('button', { class: 'btn small ghost', onclick: () => sil('gorseller', g.id) }, 'Çıkar'))));
     }
     if (!(T.gorseller || []).length) ol.append(el('li', { class: 'mk-ince' }, 'Henüz şekil yok.'));
   }
