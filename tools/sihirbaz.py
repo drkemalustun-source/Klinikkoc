@@ -1726,15 +1726,25 @@ def _alan_alan(t, liste, x, kademeler, yer_tutuculu, silinen=()):
     if "paylasilmaz" in kademeler or kisit_girer(oge_kisiti(t, liste, x), kademeler):
         return x
     y = dict(x)
+    degisen = 0
     for alan in _OGE_ALANLARI[liste]:
         if not isinstance(x.get(alan), str) or not x[alan].strip():
             continue
         if kisit_girer(oge_kisiti(t, liste, {"id": x.get("id"), alan: x[alan]}), kademeler):
             continue
+        degisen += 1
         if alan in silinen:
             y.pop(alan, None)
         elif alan in yer_tutuculu:
             y[alan] = YER_TUTUCU
+    if not degisen:
+        # Alıntı alanlara bölünmüş (ör. başlıkta 6, açıklamada 8 sözcük): tek tek temiz görünen alanlar birlikte alıntı
+        # taşır. Güvenli taraf: bütün yazı alanları değişir (alan alan kuralından önceki davranış).
+        for alan in _OGE_ALANLARI[liste]:
+            if alan in silinen:
+                y.pop(alan, None)
+            elif alan in yer_tutuculu and isinstance(x.get(alan), str) and x[alan].strip():
+                y[alan] = YER_TUTUCU
     return y
 
 

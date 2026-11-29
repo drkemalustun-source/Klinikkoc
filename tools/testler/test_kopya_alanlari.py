@@ -90,6 +90,23 @@ class MakaleSekli(Temel):
         sh.paketle(d, cikis=self.cikis)
         self.assertEqual(self.egitmen("acik")["gorseller"]["sekil1"]["aciklama"], "Kritik konturun yeri")
 
+    def test_alanlara_bolunmus_alinti_da_girmez(self):
+        # Alıntı başlık (7 sözcük) ve açıklama (8 sözcük) arasında bölünmüş: tek tek temiz, birlikte alıntı. Alan alan
+        # kuralı açık kapı bırakmamalı: hiçbir alan tek başına değişmiyorsa bütün yazı alanları yer tutucu olur.
+        sozcukler = yt.IN_MAKALE_CUMLESI.split()
+        d = self.taslak()
+        sh.oge_kaydet(d, "gorseller", {"id": "sekil1", "baslik": " ".join(sozcukler[:7]),
+                                       "aciklama": " ".join(sozcukler[7:15]), "hedef": "H1"})
+        self.bolum(d, kademe="acik")
+        yerel, _, _ = self.kisitlar(d)
+        self.assertEqual(yerel, [("gorseller", "sekil1")])
+        sh.paketle(d, cikis=self.cikis)
+        for paket in ("acik", "fakulte"):
+            g = self.egitmen(paket)["gorseller"]["sekil1"]
+            self.assertEqual((g.get("baslik"), g.get("aciklama")), (YER, YER))
+            self.pakette_yok(paket, " ".join(sozcukler[:7]))
+            self.pakette_yok(paket, " ".join(sozcukler[7:15]))
+
     def test_fakulte_notundan_alinan_alt_yazi_acik_pakete_girmez(self):
         d = self.taslak()
         sh.oge_kaydet(d, "gorseller", {"id": "sekil1", "baslik": "Şekil 1", "aciklama": yt.FAKULTE_CUMLESI})
