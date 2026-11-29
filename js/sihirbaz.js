@@ -3,7 +3,7 @@
   'use strict';
   const $ = (s) => document.querySelector(s);
   const BLOOM_AD = { hatirla: 'Hatırla', anla: 'Anla', uygula: 'Uygula', cozumle: 'Çözümle', degerlendir: 'Değerlendir', olustur: 'Oluştur' };
-  const TUR_AD = { hedefler: 'Hedef', terimler: 'Terim', sorular: 'Soru', yanilgilar: 'Yanılgı', onemli: 'Önemli nokta', cizimler: 'Çizim / animasyon' };
+  const TUR_AD = { hedefler: 'Hedef', terimler: 'Terim', sorular: 'Soru', yanilgilar: 'Yanılgı', onemli: 'Önemli nokta', cizimler: 'Çizim / animasyon', bolumler: 'Bölüm' };
   const A = (window.AT || {}).anatomi;   // hazır anatomik şablonlar (çizim adımı)
   let KADEME = {};
   let BLOOM = Object.keys(BLOOM_AD);
@@ -89,7 +89,7 @@
     $('#claudeKomut').textContent = `"${T.baslik} dersi için sihirbaz önerilerini hazırla."`;
     kaynaklariCiz(); notlariCiz(); vakalariCiz(); gorselleriCiz(); listeCiz('dikkat', '#dikkatListe'); listeCiz('yanilgilar', '#yanilgiListe');
     listeCiz('onemli', '#onemliListe'); cizimleriCiz(); videolariCiz();
-    sorulariCiz(); hedefleriCiz(); terimleriCiz(); onerileriCiz(); denetle(); adimlariCiz();
+    sorulariCiz(); hedefleriCiz(); terimleriCiz(); onerileriCiz(); bolumleriCiz(); denetle(); adimlariCiz();
   }
 
   // ---------- Adımlar: yanda liste, sağda yalnız seçili adım (sayfa aşağı uzamaz) ----------
@@ -175,8 +175,24 @@
     for (const n of T.notlar) {
       const bol = el('details', { class: 'sh-bolumler mk-not' }, el('summary', {}, `${n.bolum_sayisi} bölüm, ${n.sozcuk} sözcük`),
         el('ol', {}, n.basliklar.map((b) => el('li', {}, b))));
-      const li = el('li', {}, el('div', { class: 'mk-ad' }, n.ad), kademeSecimi('notlar', n), bol,
+      const li = el('li', { class: n.onay_bekliyor ? 'sh-bekleyen-not' : null }, el('div', { class: 'mk-ad' }, n.ad),
+        n.onay_bekliyor ? null : kademeSecimi('notlar', n), bol,
         el('div', { class: 'mk-islem' }, el('button', { class: 'btn small ghost', onclick: () => sil('notlar', n.id) }, 'Çıkar')));
+      if (n.onay_bekliyor) {
+        // Claude'un aracıyla eklenen not: öğretmen onaylayıp paylaşım kademesini seçene kadar hiçbir pakete girmez.
+        const ks = el('select', { 'aria-label': 'Paylaşım kademesi' }, el('option', { value: '' }, 'Paylaşım kademesini seçin…'));
+        for (const [k, ad] of Object.entries(KADEME)) ks.append(el('option', { value: k }, ad));
+        const onayla = el('button', { class: 'btn small primary', type: 'button', disabled: '' }, 'Onayla');
+        ks.addEventListener('change', () => { onayla.disabled = !ks.value; });
+        onayla.addEventListener('click', () => degistir('not_onayla', { ders, id: n.id, kademe: ks.value }, '#dosyaMesaj'));
+        li.querySelector('.mk-ad').append(el('span', { class: 'sh-etiket sh-bekliyor' }, 'Claude ekledi, öğretmen onayı bekliyor'));
+        li.append(el('div', { class: 'mk-not sh-onay-kutu' },
+          el('p', {}, 'Bu notu Claude, gösterdiğiniz dosyadan ekledi. Şu an “Hiç paylaşılmaz” durumunda: siz onaylayıp paylaşım kademesini seçene kadar hiçbir pakete girmez, önerilere kaynak olmaz.'
+            + (n.onerilen_kademe && KADEME[n.onerilen_kademe] ? ` Claude'a söylediğiniz kademe: ${KADEME[n.onerilen_kademe]}.` : '')),
+          el('div', { class: 'sh-satir' }, ks, onayla)));
+      } else if (n.ekleyen === 'claude') {
+        li.querySelector('.mk-ad').append(el('span', { class: 'sh-etiket sh-onayli' }, 'Claude ekledi · onayladınız'));
+      }
       if (n.yayin_izi) {
         // Yayımlanmış makaleye benzeyen not: metni pakete girmeden önce öğretmen paylaşma hakkını onaylar.
         const kutu = el('input', { type: 'checkbox' });
@@ -328,6 +344,14 @@
           const g = el('input', { value: x.baslik || '' }); duz.baslik = () => g.value;
           const tarif = el('textarea', { rows: 2 }); tarif.value = x.tarif || ''; duz.tarif = () => tarif.value;
           const bilinen = A && A.SABLONLAR[x.sablon];
+          if (x.tur === 'serbest' || x.tur === 'kavram') {
+            // Serbest çizim önerisi: küçük tahtada görünür. Kabul etmek onaylamak değildir; 5. adımda önizlenip onaylanır.
+            const tahta = kucukTahta();
+            tahta.ciz([x.komut]);
+            kart.append(g, el('div', { class: 'sh-bolum-on' }, tahta.kap), el('div', { class: 'sh-gerekce' },
+              (x.tur === 'kavram' ? 'Kavramsal çizim' : 'Serbest çizim') + ' · kabul ederseniz 5. adıma gelir; orada önizleyip onaylamadan pakete girmez.'), tarif);
+            for (const u of x.uyarilar || []) kart.append(el('div', { class: 'sh-gerekce sh-hata' }, u));
+          } else
           kart.append(g, el('div', { class: 'sh-gerekce' + (bilinen ? '' : ' sh-hata') },
             bilinen ? `Şablon: ${bilinen.ad || x.sablon} · ${x.varyant || bilinen.varyantlar[0]}${x.bitis ? ' → ' + x.bitis + ' (' + (x.sure_sn || 3) + ' sn canlandırma)' : ''}`
               : `Bilinmeyen şablon: ${x.sablon}. Kabul ederseniz 5. adımda şablonu siz seçin.`), tarif);
@@ -350,7 +374,121 @@
         kutu.append(kart);
       }
     }
+    for (const x of o.bolumler || []) { sayi++; kutu.append(bolumKarti(x, true)); }
     if (!sayi) kutu.append(el('p', { class: 'mk-ince' }, 'Onay bekleyen öneri yok.'));
+  }
+
+  // ---------- Küçük tahta: canlı tahtanın aynısı, küçültülmüş (bölüm ve serbest çizim önizlemesi) ----------
+  if (window.AT && !window.AT.lessonUrl) window.AT.lessonUrl = (lesson, rel) => (/^(https?:|data:|\/)/.test(rel) ? rel : (lesson._base || '') + rel);
+  const TAHTA_EN = 960, TAHTA_BOY = 540;
+  function tahtaGorselleri() {
+    // Makale şekilleri ders paketlenince bu bilgisayarda çizilir; o zamana kadar önizlemede yer tutucu görünür.
+    const assets = {};
+    for (const g of (T && T.gorseller) || []) assets[g.id] = { src: `gorseller/${g.id}.png`, caption: (g.baslik ? g.baslik + '. ' : '') + (g.aciklama || ''), alt: g.aciklama || g.id };
+    for (const [k, v] of Object.entries(((T && T.ders_iskeleti) || {}).assets || {})) if (!assets[k]) assets[k] = v;
+    return assets;
+  }
+  function kucukTahta() {
+    const b = el('div', { class: 'board sh-tahta', 'data-layout': 'notes' }, el('div', { class: 'board-title' }),
+      el('div', { class: 'board-body' }, el('div', { class: 'board-visual' }), el('div', { class: 'board-notes' })));
+    const kap = el('div', { class: 'canli sh-tahta-kap', role: 'img', 'aria-label': 'Tahta önizlemesi' }, b);
+    const olcek = () => { const w = kap.clientWidth; if (w) { b.style.transform = `scale(${w / TAHTA_EN})`; kap.style.height = Math.round(TAHTA_BOY * w / TAHTA_EN) + 'px'; } };
+    if (window.ResizeObserver) new ResizeObserver(olcek).observe(kap);
+    requestAnimationFrame(olcek);
+    return { kap,
+      // komut listelerini sırayla, baştan çizer (bir adımın önizlemesi = o adıma kadarki bütün komutlar)
+      ciz(komutlar) {
+        if (!window.AT || !window.AT.Board) { b.querySelector('.board-notes').textContent = 'Tahta yüklenemedi.'; return; }
+        const assets = tahtaGorselleri();
+        const tahta = new window.AT.Board(b, { assets, _base: `lessons/ozel-${ders}/` });
+        for (const c of komutlar || []) {
+          if (!c || typeof c.type !== 'string') continue;
+          try {
+            if (c.type === 'image' && !assets[c.asset]) tahta.run({ type: 'text', text: `[Görsel: ${c.asset}]` }, true);
+            else if (c.type === 'video') tahta.run({ type: 'text', text: `[Video: ${c.caption || c.video || c.youtube || ''}]` }, true);
+            else tahta.run(c, true);
+          } catch (e) { /* çizilemeyen komut önizlemede atlanır; uyarısı kartta yazılıdır */ }
+        }
+        b.querySelectorAll('img').forEach((im) => im.addEventListener('error', () => {
+          im.replaceWith(el('p', { class: 'sh-gorsel-yok' }, 'Şekil bu bilgisayarda henüz çizilmedi (dersi paketleyince makalenin PDF\'inden çizilir).'));
+        }, { once: true }));
+      } };
+  }
+
+  // ---------- Anlatım bölümleri: öneri (önizle, düzelt, onayla / sil) ve onaylı bölüm (düzelt / sil) ----------
+  function bolumKarti(b, oneri) {
+    const adimlar = b.adimlar || [];
+    const duz = {};        // adım kimliği → { say?, sil? } (öğretmenin önizlemedeki düzeltmeleri)
+    const gorulen = new Set();
+    let i = 0;
+    const tahta = kucukTahta();
+    const baslik = el('input', { value: b.baslik || '', 'aria-label': 'Bölümün başlığı' });
+    const sayac = el('span', { class: 'sh-adim-sayac' });
+    const metin = el('textarea', { rows: 4, 'aria-label': 'Bu adımda okunan metin' });
+    const cikar = el('input', { type: 'checkbox' });
+    const canliKutu = el('div', {});
+    const durumYazi = el('span', { class: 'mk-ince' });
+    const onayla = oneri ? el('button', { class: 'btn small primary', type: 'button' }, 'Önizledim, onayla') : null;
+    const kaydet = oneri ? null : el('button', { class: 'btn small primary', type: 'button', disabled: '' }, 'Düzeltmeyi kaydet');
+    const kd = secim(b.kademe || 'fakulte', Object.keys(KADEME), KADEME);
+    const hd = hedefSecimi((b.hedefler || [])[0]);
+    let hedefDegisti = false;
+    hd.addEventListener('change', () => { hedefDegisti = true; degisti(); });
+    const degisti = () => { if (kaydet) kaydet.disabled = false; };
+    baslik.addEventListener('input', degisti); kd.addEventListener('change', degisti);
+    const goster = (n) => {
+      i = Math.min(adimlar.length - 1, Math.max(0, n));
+      const a = adimlar[i] || {};
+      gorulen.add(i);
+      tahta.ciz(adimlar.slice(0, i + 1).flatMap((x) => x.board || []));
+      sayac.textContent = `Adım ${i + 1} / ${adimlar.length}`;
+      const d = duz[a.id] || {};
+      metin.value = 'say' in d ? d.say : (a.say || '');
+      cikar.checked = !!d.sil;
+      canliKutu.replaceChildren(...((b.canli || {})[a.id] || []).map((x) => el('p', { class: 'sh-canli' }, el('strong', {}, 'Yalnız canlı tahtada: '), x)));
+      if (onayla) {
+        onayla.disabled = gorulen.size < adimlar.length;
+        durumYazi.textContent = onayla.disabled ? `Onaylamak için bütün adımları önizleyin (${gorulen.size} / ${adimlar.length}).` : 'Bütün adımları gördünüz.';
+      }
+    };
+    metin.addEventListener('input', () => { const a = adimlar[i]; if (a) { (duz[a.id] = duz[a.id] || {}).say = metin.value; degisti(); } });
+    cikar.addEventListener('change', () => { const a = adimlar[i]; if (a) { (duz[a.id] = duz[a.id] || {}).sil = cikar.checked; degisti(); } });
+    const alanlar = () => {
+      const d = { baslik: baslik.value, kademe: kd.value, adimlar: Object.entries(duz).map(([id, v]) => Object.assign({ id }, v)) };
+      if (hedefDegisti) d.hedefler = hd.value ? [hd.value] : [];
+      return d;
+    };
+    const mesajYeri = oneri ? '#oneriMesaj' : '#bolumMesaj';
+    if (onayla) onayla.addEventListener('click', () => degistir('bolum_kabul', { ders, oneri_id: b.oneri_id, duzeltme: alanlar() }, mesajYeri));
+    if (kaydet) kaydet.addEventListener('click', () => degistir('bolum_guncelle', { ders, id: b.id, alanlar: alanlar() }, mesajYeri));
+    const silDugme = el('button', { class: 'btn small ghost', type: 'button', onclick: () => {
+      if (oneri) degistir('reddet', { ders, tur: 'bolumler', oneri_id: b.oneri_id }, mesajYeri);
+      else if (confirm(`“${b.baslik}” bölümü taslaktan silinsin mi?`)) sil('bolumler', b.id);
+    } }, 'Sil');
+    const ust = oneri ? el('div', { class: 'sh-kim' }, 'Bölüm önerisi · Claude · canlı anlatımdan', el('span', { class: 'sh-etiket sh-bekliyor' }, 'onayınızı bekliyor'))
+      : el('div', { class: 'sh-kim' }, `Bölüm ${b.id}` + (b.kaynak === 'ders.json' ? ' · ders.json\'dan alındı' : ' · canlı anlatımdan'),
+        el('span', { class: 'sh-etiket sh-onayli' }, 'onaylı' + (b.onay && b.onay.tarih ? ' · ' + b.onay.tarih : '')));
+    const kart = el('div', { class: 'sh-bolum' + (oneri ? ' sh-bolum-oneri' : '') }, ust, baslik,
+      el('div', { class: 'sh-bolum-govde' },
+        el('div', { class: 'sh-bolum-on' }, tahta.kap,
+          el('div', { class: 'sh-adim-gezin' },
+            el('button', { class: 'btn small', type: 'button', 'aria-label': 'Önceki adım', onclick: () => goster(i - 1) }, '‹'), sayac,
+            el('button', { class: 'btn small', type: 'button', 'aria-label': 'Sonraki adım', onclick: () => goster(i + 1) }, '›'))),
+        el('div', { class: 'sh-form' },
+          el('label', {}, 'Bu adımda okunan metin (düzeltebilirsiniz)', metin),
+          el('label', { class: 'sh-kutucuk' }, cikar, ' Bu adımı bölümden çıkar'),
+          canliKutu,
+          (b.uyarilar || []).length ? el('details', { class: 'sh-bolumler' }, el('summary', {}, `${b.uyarilar.length} çizim uyarısı`), el('ol', {}, b.uyarilar.map((u) => el('li', {}, u)))) : null)),
+      el('div', { class: 'sh-satir' }, el('label', { class: 'sh-etiketli' }, 'Hedef ', hd), el('label', { class: 'sh-etiketli' }, 'Paylaşım ', kd)),
+      el('div', { class: 'mk-islem' }, onayla || kaydet, silDugme, durumYazi));
+    goster(0);
+    return kart;
+  }
+  function bolumleriCiz() {
+    const kutu = $('#bolumListe'); kutu.innerHTML = '';
+    kutu.append(el('div', { class: 'mk-mesaj', id: 'bolumMesaj', 'aria-live': 'polite' }));
+    for (const b of T.bolumler || []) kutu.append(bolumKarti(b, false));
+    if (!(T.bolumler || []).length) kutu.append(el('p', { class: 'mk-ince' }, 'Henüz onaylı bölüm yok.'));
   }
   $('#kuralDugme').addEventListener('click', () => degistir('oner_kural', { ders }, '#oneriMesaj'));
 
@@ -379,6 +517,32 @@
     const sablonlar = Object.keys(A.SABLONLAR);
     for (const c of T.cizimler || []) {
       const kaydet = (alan) => degistir('oge', { ders, liste: 'cizimler', oge: Object.assign({ id: c.id }, alan) });
+      if (c.tur === 'serbest' || c.tur === 'kavram') {
+        // Serbest (ya da kavramsal) çizim: canlı tahtadaki hâliyle önizlenir; öğretmen onaylamadan pakete girmez.
+        const tahta = kucukTahta();
+        tahta.ciz([c.komut]);
+        const ad = el('input', { value: c.baslik || '', placeholder: 'Çizimin adı' });
+        ad.addEventListener('change', () => kaydet({ baslik: ad.value }));
+        const tr = el('textarea', { rows: 2, placeholder: 'Eğitmen bu çizimde neyi göstersin? (isteğe bağlı)' });
+        tr.value = c.tarif || '';
+        tr.addEventListener('change', () => kaydet({ tarif: tr.value }));
+        const h = hedefSecimi(c.hedef);
+        h.addEventListener('change', () => kaydet({ hedef: h.value }));
+        const uyarili = (c.uyarilar || []).length > 0;
+        const onay = c.onay ? null : el('button', { class: 'btn small primary', type: 'button', disabled: uyarili ? '' : null,
+          onclick: () => degistir('cizim_onayla', { ders, id: c.id }) }, 'Önizledim, onayla');
+        kutu.append(el('div', { class: 'sh-cizim' + (c.onay ? '' : ' sh-bolum-oneri') }, el('div', { class: 'sh-cizim-sol' }, tahta.kap),
+          el('div', { class: 'sh-form' },
+            el('div', { class: 'sh-kim' }, c.tur === 'kavram' ? 'Kavramsal çizim' : 'Serbest çizim (şablonsuz)',
+              c.onay ? el('span', { class: 'sh-etiket sh-onayli' }, 'onaylı' + (c.onay.tarih ? ' · ' + c.onay.tarih : ''))
+                : el('span', { class: 'sh-etiket sh-bekliyor' }, 'onayınızı bekliyor')),
+            ad, tr,
+            c.onay ? null : el('p', { class: 'mk-ince' }, uyarili ? 'Bu çizim denetimden geçmedi; onaylanamaz. Claude\'dan düzeltmesini isteyin ya da silin.'
+              : 'Çizimi soldaki küçük tahtada inceleyin. Onaylamadığınız serbest çizim pakete girmez.'),
+            (c.uyarilar || []).map((u) => el('div', { class: 'sh-gerekce sh-hata' }, u)),
+            el('div', { class: 'sh-satir' }, h, onay, el('button', { class: 'btn small ghost', onclick: () => sil('cizimler', c.id) }, 'Sil')))));
+        continue;
+      }
       const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
       svg.setAttribute('viewBox', '0 0 160 90'); svg.setAttribute('class', 'sh-onizleme'); svg.setAttribute('role', 'img');
       svg.setAttribute('aria-label', c.baslik || c.sablon);
@@ -468,6 +632,14 @@
     if (!d.hatalar.length) k.append(el('p', { class: 'sh-tamam' }, 'Paketlemeye hazır.'));
     for (const h of d.hatalar) k.append(el('p', { class: 'sh-hata' }, '✗ ' + h));
     for (const u of d.uyarilar) k.append(el('p', { class: 'sh-uyari' }, '! ' + u));
+    if (d.elle_ders_json) {
+      // Kurulu derste elle yazılmış ders.json var: bir kez taslağa alınır; sonra bölümlerin tek kaynağı taslak olur.
+      k.append(el('div', { class: 'sh-onay-kutu' },
+        el('p', {}, 'Bu derste elle yazılmış bir oynatıcı dersi (ders.json) var. İsterseniz bir kez taslağa alın: bölümleri 8. adımda görünür, düzeltebilir ve canlı anlatımdan yeni bölüm ekleyebilirsiniz. Ondan sonra ders.json her paketlemede taslaktan üretilir (özgün dosyanın kopyası saklanır). Almazsanız bugünkü gibi olduğu gibi kalır.'),
+        el('button', { class: 'btn small', type: 'button', onclick: () => {
+          if (confirm('ders.json taslağa alınsın mı? Bu işlem bir kez yapılır.')) degistir('taslaga_al', { ders }, '#paketMesaj');
+        } }, 'Taslağa al')));
+    }
     $('#paketDugme').disabled = d.hatalar.length > 0;
   }
   $('#paketDugme').addEventListener('click', async () => {

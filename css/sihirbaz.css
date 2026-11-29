@@ -90,3 +90,35 @@ body.kil.gomulu .sh-kabuk { padding: 4px; }
 }
 #soruListe .sh-secenek { width: 100%; font-size: .9em; margin-top: .3em; }
 #soruListe .sh-gerekce { font-size: .82em; color: var(--chalk-dim); margin-top: .4em; }
+
+/* ---------- 4.1.3 · Onay bekleyen içerik: Claude'un eklediği not, serbest çizim, anlatım bölümü ---------- */
+.sh-etiket { display: inline-block; margin-left: 8px; padding: 1px 10px; border-radius: 999px; font-size: .78em; font-weight: 700; white-space: nowrap; vertical-align: middle; }
+.sh-etiket.sh-bekliyor { background: var(--k-toprak2, #DBA088); color: #4a2410; }
+.sh-etiket.sh-onayli { background: var(--k-adacayi, #BFD2C4); color: #1f3d2b; }
+.sh-onay-kutu { margin-top: 8px; padding: 10px 12px; border-radius: 14px; background: rgba(223,190,134,.38); display: grid; gap: 8px;
+  box-shadow: inset 0 2px 0 rgba(255,255,255,.7), inset 0 -3px 0 rgba(0,0,0,.06); }
+.sh-onay-kutu p { margin: 0; font-size: .88em; line-height: 1.4; }
+.sh-onay-kutu .sh-satir > select { flex: 1 1 220px; }
+.sh-bolum { display: grid; gap: 10px; padding: 12px; margin: 12px 0; border-radius: 18px; background: #fbf8f2;
+  box-shadow: inset 0 2px 0 #fff, inset 0 -4px 0 rgba(0,0,0,.07), 0 6px 14px -8px rgba(80,60,30,.45); }
+.sh-bolum-oneri { outline: 2px dashed var(--k-toprak2, #DBA088); outline-offset: -2px; }
+.sh-bolum > input { font-weight: 700; font-size: 1.05em; }
+.sh-bolum .sh-kim { font-size: .8em; color: var(--chalk-dim); }
+.sh-bolum-govde { display: grid; grid-template-columns: minmax(260px, 1.15fr) minmax(0, 1fr); gap: 14px; align-items: start; }
+.sh-bolum-on { display: grid; gap: 8px; min-width: 0; }
+.sh-bolum .sh-form { margin: 0; }
+.sh-adim-gezin { display: flex; align-items: center; justify-content: center; gap: 12px; }
+.sh-adim-sayac { font-weight: 700; font-size: .9em; color: var(--k-kobalt, #1B367B); min-width: 7.5em; text-align: center; }
+.sh-kutucuk { display: flex !important; align-items: center; gap: .5em; }
+.sh-kutucuk input { width: auto; min-height: 0; }
+.sh-etiketli { display: flex; align-items: center; gap: .5em; font-size: .88em; color: var(--chalk-dim); flex: 1 1 220px; }
+.sh-etiketli select { flex: 1 1 auto; }
+.sh-canli { margin: 0; padding: 6px 10px; border-radius: 10px; font-size: .84em; line-height: 1.35; background: rgba(223,190,134,.38); color: #5a3a06; }
+/* Küçük tahta: canlı tahtanın 960×540'lık bir kopyası, kabın genişliğine küçültülür (yazı ve çizim oranı aynı kalır). */
+.sh-tahta-kap { position: relative; width: 100%; height: 0; overflow: hidden; border-radius: 12px; background: #FAF7F0;
+  box-shadow: inset 0 1px 3px rgba(60,50,30,.10), 0 0 0 1px #E2DCCF; }
+.sh-tahta-kap .sh-tahta { position: absolute; left: 0; top: 0; width: 960px; height: 540px; transform-origin: 0 0;
+  --gutter: 20px; --fs-body: 22px; --fs-title: 34px; font-size: 22px; line-height: 1.4; box-shadow: none !important; border-radius: 0; }
+.sh-tahta-kap input, .sh-tahta-kap select, .sh-tahta-kap textarea { width: auto; min-height: 0; }
+.sh-gorsel-yok { margin: auto; padding: 1em; text-align: center; color: var(--chalk-dim); font-size: .8em; border: 2px dashed var(--board-line); border-radius: 12px; }
+@media (max-width: 860px) { .sh-bolum-govde { grid-template-columns: minmax(0, 1fr); } }

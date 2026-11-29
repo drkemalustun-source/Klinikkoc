@@ -7,6 +7,7 @@
   <title>KlinikKoç · Ders hazırlama sihirbazı</title>
   <link rel="icon" href="icons/icon.svg" type="image/svg+xml">
   <link rel="stylesheet" href="css/tahta.css">
+  <link rel="stylesheet" href="css/canli.css">
   <link rel="stylesheet" href="css/makaleler.css">
   <link rel="stylesheet" href="css/sihirbaz.css">
   <link rel="stylesheet" href="css/kil.css">
@@ -150,6 +151,11 @@
           <div class="mk-dugmeler"><button class="btn" id="kuralDugme">Hızlı öneriler (internetsiz)</button></div>
           <div class="mk-mesaj" id="oneriMesaj" aria-live="polite"></div>
           <div id="oneriListe"></div>
+          <h3>Onayladığınız anlatım bölümleri</h3>
+          <p class="mk-ince">Canlı tahtada anlatılan bir konu, Claude'a “bu anlatımı bölüm olarak kaydet” denince buraya öneri olarak gelir.
+            Küçük tahtada adım adım önizleyin; onayladığınız bölümler pakete, oynatıcıda izlenebilen hazır ders olarak girer.
+            Kaydedilen bölümün hazır sesi yoktur; oynatıcı tarayıcının sesiyle okur.</p>
+          <div id="bolumListe"></div>
         </section>
 
         <section class="mk-kutu" id="a9" data-adim="Denetle ve paketle (.zip)" hidden>
@@ -172,6 +178,7 @@
   <script src="js/anatomi.js"></script>
   <script src="js/anatomi-bolge.js"></script>
   <script src="js/anatomi-kontur.js"></script>
+  <script src="js/board.js"></script>
   <script src="js/sihirbaz.js"></script>
 </body>
 </html>

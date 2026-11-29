@@ -914,5 +914,76 @@ class YayinDenetimiYeniVeri(unittest.TestCase):
         self.assertEqual(H, [])
 
 
+class SihirbazSayfasi(SunucudaNotOnayi):
+    """Sihirbaz sayfası (gerçek sayfa, gerçek sunucu): onay bekleyen not, serbest çizim ve bölüm önerisi."""
+
+    def test_sayfa_ogeleri(self):
+        with open(os.path.join(KOK, "sihirbaz.html"), encoding="utf-8") as f:
+            html = f.read()
+        with open(os.path.join(KOK, "js", "sihirbaz.js"), encoding="utf-8") as f:
+            js = f.read()
+        self.assertIn('id="bolumListe"', html)
+        self.assertIn('src="js/board.js"', html, "önizleme canlı tahtanın kendi çizicisiyle yapılır")
+        for parca in ("Claude ekledi, öğretmen onayı bekliyor", "not_onayla", "cizim_onayla", "bolum_kabul", "bolum_guncelle",
+                      "taslaga_al", "Önizledim, onayla", "Yalnız canlı tahtada"):
+            self.assertIn(parca, js)
+
+    def test_tarayicida_onay_akisi(self):
+        import tarayici
+        if not tarayici.var():
+            self.skipTest("Playwright / Chromium yok")
+        from playwright.sync_api import sync_playwright
+        d = self.taslak()
+        sh.not_ekle(d, ClaudeunEkledigiNot.NOT2, "claude.md", "acik", ekleyen="claude")
+        sh.oge_kaydet(d, "cizimler", {"tur": "serbest", "baslik": "Akış", "komut": SERBEST})
+        sh.bolum_onerisi_yaz(d, "Cep oluşumu", ADIMLAR, ["H1"])
+        kok = self.adres.replace("/api/sihirbaz/", "/")
+        with sync_playwright() as p:
+            b = p.chromium.launch()
+            try:
+                s = b.new_page(viewport={"width": 1280, "height": 900})
+                hatalar = []
+                s.on("pageerror", lambda e: hatalar.append(str(e)))
+                # 3. adım: not onay bekliyor; kademe seçilmeden Onayla kapalı.
+                s.goto(kok + "sihirbaz.html?ders=akut#a3")
+                s.wait_for_selector(".sh-bekleyen-not")
+                self.assertIn("Claude ekledi, öğretmen onayı bekliyor", s.inner_text(".sh-bekleyen-not"))
+                onay = s.locator(".sh-bekleyen-not button.primary")
+                self.assertTrue(onay.is_disabled())
+                s.select_option(".sh-bekleyen-not .sh-onay-kutu select", "fakulte")
+                onay.click()
+                s.wait_for_selector(".sh-bekleyen-not", state="detached")
+                n = sh.taslak_oku(d)["notlar"][1]
+                self.assertEqual((n["kademe"], n.get("onay_bekliyor")), ("fakulte", None))
+                # 5. adım: serbest çizim küçük tahtada çizilir; onaylanır.
+                s.goto(kok + "sihirbaz.html?ders=akut#a5")
+                s.reload()
+                s.wait_for_selector("#cizimListe .sh-tahta-kap svg")
+                self.assertIn("Alveol kemiği", s.inner_text("#cizimListe .sh-tahta-kap"))
+                s.click("#cizimListe button.primary")
+                s.wait_for_selector("#cizimListe .sh-onayli")
+                self.assertIn("onay", sh.taslak_oku(d)["cizimler"][0])
+                # 8. adım: bölüm önerisi; bütün adımlar görülmeden onaylanamaz; yalnız canlı adım işaretli.
+                s.goto(kok + "sihirbaz.html?ders=akut#a8")
+                s.reload()
+                kart = s.locator("#oneriListe .sh-bolum")
+                kart.wait_for(state="visible")
+                onay = kart.locator("button.primary")
+                self.assertTrue(onay.is_disabled())
+                self.assertIn("Cep oluşumu", kart.locator(".sh-tahta-kap").inner_text())
+                kart.locator("textarea").fill("Öğretmenin düzelttiği cümle.")
+                kart.get_by_label("Sonraki adım").click()
+                self.assertIn("Yalnız canlı tahtada", kart.inner_text())
+                self.assertFalse(onay.is_disabled())
+                onay.click()
+                s.wait_for_selector("#bolumListe .sh-bolum")
+                t = sh.taslak_oku(d)
+                self.assertEqual([(x["id"], x["adimlar"][0]["say"]) for x in t["bolumler"]], [("B1", "Öğretmenin düzelttiği cümle.")])
+                self.assertEqual(t["oneriler"]["bolumler"], [])
+                self.assertEqual(hatalar, [])
+            finally:
+                b.close()
+
+
 if __name__ == "__main__":
     unittest.main()
