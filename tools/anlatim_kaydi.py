@@ -17,6 +17,7 @@ import copy
 import os
 import re
 import time
+import unicodedata
 
 import depo_json
 import komut_denetle
@@ -314,8 +315,32 @@ def bolum_denetle(adimlar, gorseller=None, sablon_uyarilari=None):
 
 
 # ---------- 4. Kopya denetimi ----------
+def _hafif_bicim(metin):
+    """NFKC (ayrışık harf birleşir, ﬁ/ﬂ açılır), biçim karakterleri (yumuşak tire, sıfır genişlikli boşluk ve
+    birleştirici) silinir, küçük harf ("İ" -> "i"), tek başına kalan birleşen işaret (ör. "i" + U+0307) silinir."""
+    s = unicodedata.normalize("NFKC", str(metin or ""))
+    if s.isascii():
+        return s.lower()
+    s = "".join(c for c in s if unicodedata.category(c) != "Cf").replace("İ", "i").lower()
+    return "".join(c for c in s if not unicodedata.combining(c))
+
+
+def _katla(sozcuk):
+    """Türkçe I/İ/ı/i tek harfe ("i") iner, sonra casefold (sözcük _hafif_bicim'den geçmiş olmalı)."""
+    return sozcuk.replace("ı", "i").casefold()
+
+
+def _sozcuk_ciftleri(metin):
+    """[(karşılaştırılan biçim, gösterilen biçim)]: kopya denetiminde iki taraf (kaynak ve denetlenen yazı) aynı biçime
+    indirilir (son denetim Ö3): Unicode NFKC, biçim karakterleri silinir, Türkçe I/İ/ı/i tek harfe iner, casefold. Böylece
+    Türkçe kuralıyla da Python'un upper()'ıyla da büyük harfe çevrilmiş yazı, ayrışık harfli (NFD) kaynak ya da kopya,
+    İngilizce büyük harfli yazı ("IMPLANT") kaynakla eşleşir. Boşluk ve noktalama sözcüklere ayırırken düşer.
+    Gösterilen biçim (öğretmene bildirimde) yazının küçük harfli hâlidir."""
+    return [(_katla(w), w) for w in re.findall(r"[^\W_]+", _hafif_bicim(metin))]
+
+
 def _sozcukler(metin):
-    return re.findall(r"[^\W_]+", str(metin or "").lower())
+    return [k for k, _ in _sozcuk_ciftleri(metin)]
 
 
 def dizi_kumesi(metin, n=KOPYA_SOZCUK):
@@ -329,11 +354,12 @@ def ortak_parca(metin, kaynak_dizileri, n=KOPYA_SOZCUK, haric=None):
     haric: sayılmayacak diziler (ör. makalenin künyesi: başlığı pakette zaten vardır)."""
     if not kaynak_dizileri:
         return None
-    s = _sozcukler(metin)
+    c = _sozcuk_ciftleri(metin)
+    s = [k for k, _ in c]
     for i in range(len(s) - n + 1):
         d = tuple(s[i:i + n])
         if d in kaynak_dizileri and not (haric and d in haric):
-            return " ".join(d)
+            return " ".join(g for _, g in c[i:i + n])
     return None
 
 
@@ -344,13 +370,14 @@ def parcali_ortusme(metin, kaynak_dizileri, n=PARCA_SOZCUK, haric=None):
     kaynakla aynı diye alıntı sayılmasın. Döner: (toplam sözcük, ilk parça ya da None)."""
     if not kaynak_dizileri:
         return 0, None
-    s = _sozcukler(metin)
+    c = _sozcuk_ciftleri(metin)
+    s = [k for k, _ in c]
     kapli = [False] * len(s)
     ilk = None
     for i in range(len(s) - n + 1):
         d = tuple(s[i:i + n])
         if d in kaynak_dizileri and not (haric and d in haric):
             if ilk is None:
-                ilk = " ".join(d)
+                ilk = " ".join(g for _, g in c[i:i + n])
             kapli[i:i + n] = [True] * n
     return sum(1 for k, w in zip(kapli, s) if k and len(w) >= 3 and not w.isdigit()), ilk

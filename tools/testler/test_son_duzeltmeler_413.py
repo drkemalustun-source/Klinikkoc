@@ -291,6 +291,51 @@ class SablonEtiketleri(Temel):
         self.assertEqual(ak.yapi_yazilari(c), ["draw", "dis", "kron", "mine", "sol", "accent"])
 
 
+def tr_buyuk(metin):
+    """Türkçe kuralıyla büyük harf (i -> İ, ı -> I)."""
+    return metin.replace("i", "İ").replace("ı", "I").upper()
+
+
+NFD_CUMLESI = ("Şişkin dişeti çeperindeki ölçümler güçlü bir ilişkiyi gösterdiği için öğrenci önce sondalama "
+               "değerlerini özenle çizelgeye işler ve çıkan sonucu hocasıyla tartışır")
+
+
+class TurkceBuyukHarfVeUnicode(Temel):
+    """Ö3: kopya denetimi iki tarafı da aynı biçime indirir (NFKC, biçim karakterleri, Türkçe I/İ/ı, casefold).
+    Büyük harfle yazılmış Türkçe alıntı ve ayrışık harfli (NFD) kaynak ya da kopya yakalanır."""
+
+    def test_sozcukler_ayni_bicime_iner(self):
+        import anlatim_kaydi as ak
+        import unicodedata
+        t = yt.IN_GIZLI_CUMLE
+        beklenen = ak._sozcukler(t)
+        for ad, v in (("Türkçe büyük harf", tr_buyuk(t)), ("Python upper", t.upper()), ("NFD", unicodedata.normalize("NFD", t)),
+                      ("NFD büyük", unicodedata.normalize("NFD", tr_buyuk(t))), ("yumuşak tire", t.replace("kesinlikle", "kesin\u00adlikle")),
+                      ("sıfır genişlikli", t.replace(" girmemesi", " gir\u200bmemesi"))):
+            self.assertEqual(ak._sozcukler(v), beklenen, ad)
+        self.assertEqual(ak._sozcukler("IMPLANT İMPLANT ımplant Implant ﬁbrin"), ["implant"] * 4 + ["fibrin"])
+
+    def test_buyuk_harfli_ve_nfd_alinti_pakete_girmez(self):
+        import unicodedata
+        d = self.taslak()
+        # Ayrışık harfli (NFD) kaynak: "Hiç paylaşılmaz" bir not.
+        sh.not_ekle(d, unicodedata.normalize("NFD", "# NFD\n\n" + NFD_CUMLESI + ". " + "Ek cümle burada durur. " * 10)
+                    .encode("utf-8"), "nfd.md", "paylasilmaz")
+        ogeler = {"N1": tr_buyuk(yt.IN_GIZLI_CUMLE), "N2": yt.IN_GIZLI_CUMLE.upper(), "N3": yt.IN_MAKALE_CUMLESI.upper(),
+                  "N4": yt.IN_MAKALE_CUMLESI.title(), "N5": NFD_CUMLESI, "N6": unicodedata.normalize("NFD", yt.IN_GIZLI_CUMLE),
+                  "N7": tr_buyuk(NFD_CUMLESI)}
+        for i, metin in ogeler.items():
+            sh.oge_kaydet(d, "onemli", {"id": i, "metin": metin})
+        sh.oge_kaydet(d, "onemli", {"id": "N8", "metin": "Kendi cümlemle yazdığım KISA ve TEMİZ bir önemli nokta; ILIK ışık."})
+        den = sh.denetle(d)
+        self.assertEqual(den["hatalar"], [])
+        self.assertEqual(sorted(x["id"] for x in den.get("yerel_kalanlar", [])), sorted(ogeler))
+        sh.paketle(d, cikis=self.cikis)
+        for paket in ("acik", "fakulte"):
+            eg = yt.json.loads(self.paket_dosyalari()[paket]["%s/egitmen.json" % ("akut" if paket == "acik" else "ozel-akut")])
+            self.assertEqual([x["id"] for x in eg.get("onemliNoktalar", [])], ["N8"], paket)
+
+
 class SunucudaGorselOnayi(yt.SunucudaNotOnayi):
     kurulu = yt.PaketteBolumler.kurulu
     elle_ders_koy = Temel.elle_ders_koy
