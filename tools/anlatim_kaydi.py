@@ -171,7 +171,24 @@ OKUNAN_ALANLAR = frozenset((
     "question"))
 
 
+# Anatomik şablonun etiketleri (draw.labels): parça adı ("kron") ya da {part, text, side, color}. Tahta etiketin yazısını
+# (text; yoksa parçanın kendi adını) öğrenciye gösterir (js/anatomi.js: lab.text || pr.ad): text okunan yazıdır; parça
+# adı, yan ve renk yapı alanıdır (son denetim Ö2).
+_ETIKET_OKUNAN = frozenset(("text",))
+
+
 def _ayir(x, okunan, yapi, kaynaksiz, alan=None):
+    if alan == "labels" and isinstance(x, (dict, list)):
+        for v in (x if isinstance(x, list) else [x]):
+            if isinstance(v, dict):
+                for k, y in v.items():
+                    if k in _ETIKET_OKUNAN:
+                        _ayir(y, okunan, yapi, kaynaksiz, k)
+                    else:
+                        yapi.extend(_yazilar(y))
+            else:
+                yapi.extend(_yazilar(v))
+        return
     if isinstance(x, str):
         (yapi if alan in YAPI_ALANLARI else okunan).append(x)
     elif isinstance(x, (int, float)) and not isinstance(x, bool):

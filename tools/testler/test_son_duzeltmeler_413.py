@@ -249,6 +249,48 @@ class TaslagaAlinanGorseller(Temel):
         self.assertEqual(yt.sema_hatalari(dj), [])
 
 
+class SablonEtiketleri(Temel):
+    """Ö2: anatomik şablonun etiket yazıları (labels[].text) tahtada öğrenciye görünür; okunan yazıya katılır. Alıntı
+    etiketlere bölünse de birleşince yakalanır (S07)."""
+
+    def etiketli_bolum(self, d, metin, parca=6):
+        k = metin.split()
+        etiketler = [{"part": p, "text": " ".join(k[i * parca:(i + 1) * parca]), "side": "sol", "color": "accent"}
+                     for i, p in enumerate(("kron", "mine", "dentin", "pulpa", "kok", "sement")) if k[i * parca:(i + 1) * parca]]
+        self.taslaga_bolum_koy(d, [{"type": "draw", "template": "dis", "labels": etiketler}], say="Dişin bölümlerine bakalım.")
+
+    def test_etiketlere_bolunmus_alinti_pakete_girmez(self):
+        for ad, metin, iz in (("makale", yt.IN_MAKALE_CUMLESI, MAKALE_IZI), ("gizli not", yt.IN_GIZLI_CUMLE, GIZLI_IZI)):
+            with self.subTest(ad):
+                d = self.taslak(ders="etiket-" + ad.replace(" ", "-"))
+                self.etiketli_bolum(d, metin, parca=6 if ad == "makale" else 5)
+                den = sh.denetle(d)
+                self.assertEqual(den["hatalar"], [])
+                self.assertEqual([x["id"] for x in den.get("yerel_kalanlar", [])], ["B1"])
+                sh.paketle(d, cikis=self.cikis)
+                parcalar = [" ".join(metin.split()[i:i + 5]) for i in range(0, 20, 5)]
+                for paket, dosyalar in self.paket_dosyalari(d).items():
+                    hepsi = b"".join(dosyalar.values())
+                    self.assertEqual([p for p in parcalar if p.encode("utf-8") in hepsi], [], paket)
+                    self.assertFalse([n for n in dosyalar if n.endswith(("ders.json", "ders.js"))], paket)
+                self.assertTrue(self.yerelde_var(d, metin.split()[6]), "öğretmenin dersinde durur")
+
+    def test_temiz_etiketler_ve_parca_adlari_alinti_sayilmaz(self):
+        d = self.taslak()
+        self.taslaga_bolum_koy(d, [{"type": "draw", "template": "dis", "labels": [
+            "kron", "mine", {"part": "dentin", "text": "Dentin"}, {"part": "pulpa", "text": "Pulpa odası", "side": "sag"}]}])
+        self.assertNotIn("yerel_kalanlar", sh.denetle(d))
+        sh.paketle(d, cikis=self.cikis)
+        self.assertIn("akut/ders.json", self.paket_dosyalari()["acik"])
+
+    def test_etiket_yazisi_okunan_yazidir(self):
+        import anlatim_kaydi as ak
+        c = {"type": "draw", "template": "dis", "labels": ["kron", {"part": "mine", "text": "Mine yazısı", "side": "sol",
+                                                                    "color": "accent"}], "title": "Başlık"}
+        self.assertEqual(ak.okunan_yazilar(c), ["Mine yazısı", "Başlık"])
+        self.assertEqual(ak.yapi_yazilari(c), ["draw", "dis", "kron", "mine", "sol", "accent"])
+
+
 class SunucudaGorselOnayi(yt.SunucudaNotOnayi):
     kurulu = yt.PaketteBolumler.kurulu
     elle_ders_koy = Temel.elle_ders_koy

@@ -130,7 +130,7 @@ sözcüklük bir alıntı beklenmez, makalenin başlığı ise künyedir), makal
 Alıntı denetimi (kopya denetimi) şöyle çalışır:
 
 - Öğrenciye görünen ya da okunan her yazıya bakılır: okunan metin, tahta yazıları, şekil ve kutu yazıları, maddeler,
-  tablo hücreleri, başlıklar, grafik etiketleri ve **kaynak etiketi** (📄 düğmesinin yazısı). Yazılar okuma sırasıyla
+  tablo hücreleri, başlıklar, grafik etiketleri, anatomik şablonun etiket yazıları (`labels[].text`) ve **kaynak etiketi** (📄 düğmesinin yazısı). Yazılar okuma sırasıyla
   birleştirilir; şekillere ya da maddelere bölünmüş bir cümle birleşince yine bulunur.
 - **Aynen alıntı:** art arda 10 sözcük kaynakla aynıysa.
 - **Parçalı alıntı:** bir adımda, en az 5 sözcüklük aynı parçaların toplamı 20 sözcüğe ulaşıyorsa (sırası
