@@ -567,7 +567,13 @@ class Yerlesim(unittest.TestCase):
 
 class Sayfalar(unittest.TestCase):
     def test_tahtayi_yukleyen_her_sayfa_kavram_js_i_tahtadan_once_yukler(self):
-        for sayfa in ("canli.html", "index.html", "sihirbaz.html"):
+        # Öğrenci sürümünde (SURUM-TURU: ogrenci) ders hazırlama sayfası yoktur; öğretmen sürümünde olmak zorundadır.
+        try:
+            with open(os.path.join(KOK, "SURUM-TURU"), encoding="utf-8") as f:
+                ogrenci_surumu = f.read().strip().lower() == "ogrenci"
+        except OSError:
+            ogrenci_surumu = False
+        for sayfa in ("canli.html", "index.html") + (() if ogrenci_surumu else ("sihirbaz.html",)):
             with open(os.path.join(KOK, sayfa), encoding="utf-8") as f:
                 betikler = re.findall(r'<script[^>]+src="(js/[^"?]+)', f.read())
             self.assertIn("js/board.js", betikler, sayfa)
