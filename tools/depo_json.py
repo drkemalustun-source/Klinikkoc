@@ -181,12 +181,26 @@ class kilit:
         if self.benim:
             tutulan.pop(self.yol, None)
             self.benim = False
-            if self._sahibi() == self.jeton:  # kilit bayat sayılıp devralındıysa yeni sahibinin kilidine dokunulmaz
+            self._birak()
+        return False
+
+    def _birak(self):
+        """Kendi kilidimizi siler. Kilit bayat sayılıp devralındıysa yeni sahibinin kilidine dokunulmaz. Windows'ta
+        virüs tarayıcı dosyayı kısa süre tutabilir: okunamayan ya da silinemeyen kilit birkaç kez yeniden denenir
+        (bırakılamayan kilit, bayatlayana kadar öteki yazarları bekletirdi)."""
+        for deneme in range(10):
+            sahip = self._sahibi()
+            if sahip == self.jeton:
                 try:
                     os.remove(self.yol)
+                    return
+                except FileNotFoundError:
+                    return
                 except OSError:
                     pass
-        return False
+            elif sahip is not None or not os.path.lexists(self.yol):
+                return  # başkasının kilidi ya da kilit yok
+            time.sleep(0.05 * (deneme + 1))
 
 
 def _oku_guncellemek_icin(yol, varsayilan):

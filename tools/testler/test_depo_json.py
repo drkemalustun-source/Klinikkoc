@@ -184,6 +184,20 @@ class DepoJson(unittest.TestCase):
         self.assertEqual((sonuc["b_aldi"], sonuc["b_cikarken_kilit_duruyor"]), (True, True))
         self.assertFalse(os.path.exists(kilit_yolu))
 
+    def test_bir_an_okunamayan_kilit_yine_birakilir(self):
+        # Windows'ta virüs tarayıcı kilit dosyasını bir an tutarsa çıkışta yeniden denenir; kilit geride kalmaz.
+        depo_json.yaz(self.yol, {})
+        k = depo_json.kilit(self.yol)
+        asil, sayac = k._sahibi, []
+
+        def bir_an_okunamaz():
+            sayac.append(1)
+            return None if len(sayac) <= 2 else asil()
+        with k:
+            k._sahibi = bir_an_okunamaz
+        self.assertFalse(os.path.exists(self.yol + depo_json.KILIT_EKI))
+        self.assertEqual(len(sayac), 3)
+
     def test_kilit_dosyasi_olusturulamiyorsa_kisa_bekleyip_surer(self):
         # Yazılamayan klasör (Windows'ta PermissionError): kilit bayatlama süresi kadar değil, kısa süre beklenir.
         depo_json.yaz(self.yol, {})
