@@ -73,10 +73,11 @@ class MakaleSekli(Temel):
         yer = {"kaynak": "K1", "sayfa": 3, "bolge": [0.1, 0.1, 0.9, 0.5]}
         for paket in ("acik", "fakulte"):
             self.pakette_yok(paket, MAKALE_IZI)
-            self.assertEqual(self.egitmen(paket)["gorseller"], {"sekil1": {"src": "gorseller/sekil1.png", "aciklama": YER,
-                                                                            "makaleden": yer, "hedef": "H1"}})
+            self.assertEqual(self.egitmen(paket)["gorseller"], {"sekil1": {"src": "gorseller/sekil1.png", "baslik": "Figure 1",
+                                                                            "aciklama": YER, "makaleden": yer, "hedef": "H1"}})
             dj = self.ders_json(paket)
-            self.assertEqual(dj["assets"], {"sekil1": {"src": "gorseller/sekil1.png", "caption": YER, "alt": YER, "makaleden": yer}})
+            self.assertEqual(dj["assets"], {"sekil1": {"src": "gorseller/sekil1.png", "caption": "Figure 1. " + YER, "alt": YER,
+                                                       "makaleden": yer}})
             self.assertEqual(yt.sema_hatalari(dj), [])
             self.assertIn({"type": "image", "asset": "sekil1"}, dj["sections"][0]["steps"][1]["board"], "bölüm şekli göstermeyi sürdürür")
         # Öğretmenin bu bilgisayardaki dersinde alt yazı olduğu gibi durur.
@@ -98,7 +99,8 @@ class MakaleSekli(Temel):
         sh.paketle(d, cikis=self.cikis)
         self.pakette_yok("acik", FAKULTE_IZI)
         self.assertEqual(self.egitmen("acik")["gorseller"]["sekil1"]["aciklama"], YER)
-        self.assertNotIn("baslik", self.egitmen("acik")["gorseller"]["sekil1"])
+        # Alan alan (Kemal, 29 Kasım): temiz başlık kalır, yalnız alıntılı açıklama yer tutucuya döner.
+        self.assertEqual(self.egitmen("acik")["gorseller"]["sekil1"]["baslik"], "Şekil 1")
         f = self.egitmen("fakulte")["gorseller"]["sekil1"]
         self.assertEqual((f["baslik"], f["aciklama"]), ("Şekil 1", yt.FAKULTE_CUMLESI))
 
@@ -147,7 +149,8 @@ class HedefMetni(Temel):
         sh.paketle(d, cikis=self.cikis)
         for paket in ("acik", "fakulte"):
             self.pakette_yok(paket, GIZLI_IZI)
-            self.assertEqual(self.egitmen(paket)["hedefler"][1], {"id": "H2", "baslik": YER, "bloom": "anla"})
+            # Alan alan: temiz başlık kalır, alıntılı öğretmen kontrolü pakete girmez.
+            self.assertEqual(self.egitmen(paket)["hedefler"][1], {"id": "H2", "baslik": "Kısa hedef", "bloom": "anla"})
         kurulu = self.oku(self.kurulu(d, "egitmen.json"))["hedefler"][1]
         self.assertEqual((kurulu["baslik"], kurulu["ogretmenKontrolu"]), ("Kısa hedef", yt.IN_GIZLI_CUMLE))
 

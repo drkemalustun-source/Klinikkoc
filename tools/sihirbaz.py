@@ -1719,20 +1719,35 @@ def _paket_gorselleri(t):
     return [g for g in t.get("gorseller", []) if g.get("id") and (g.get("makaleden") or {}).get("kaynak") in kids]
 
 
+def _alan_alan(t, liste, x, kademeler, yer_tutuculu, silinen=()):
+    """Ögenin bu kademelerden kurulan pakete giren hâli, ALAN ALAN (Kemal, 29 Kasım): yalnız alıntı taşıyan alan değişir,
+    temiz alan (ör. "Şekil 1" başlığı) olduğu gibi kalır. yer_tutuculu alanların yerine YER_TUTUCU yazılır; silinen
+    alanlar pakete girmez. Kısıt yoksa ögenin KENDİSİ döner."""
+    if "paylasilmaz" in kademeler or kisit_girer(oge_kisiti(t, liste, x), kademeler):
+        return x
+    y = dict(x)
+    for alan in _OGE_ALANLARI[liste]:
+        if not isinstance(x.get(alan), str) or not x[alan].strip():
+            continue
+        if kisit_girer(oge_kisiti(t, liste, {"id": x.get("id"), alan: x[alan]}), kademeler):
+            continue
+        if alan in silinen:
+            y.pop(alan, None)
+        elif alan in yer_tutuculu:
+            y[alan] = YER_TUTUCU
+    return y
+
+
 def paket_hedefi(t, h, kademeler):
-    """Hedefin bu kademelerden kurulan pakete giren hâli: alıntı taşıyan metni giremediği pakette YER_TUTUCU olur (hedef
-    çıkarılmaz). Kısıt yoksa hedefin KENDİSİ döner."""
-    if "paylasilmaz" in kademeler or kisit_girer(oge_kisiti(t, "hedefler", h), kademeler):
-        return h
-    return dict({k: v for k, v in h.items() if k != "ogretmenKontrolu"}, baslik=YER_TUTUCU)
+    """Hedefin bu kademelerden kurulan pakete giren hâli: alıntı taşıyan başlığı giremediği pakette YER_TUTUCU olur, alıntı
+    taşıyan öğretmen kontrolü yazılmaz (hedef çıkarılmaz; bölümler ve sorular ona bağlıdır)."""
+    return _alan_alan(t, "hedefler", h, kademeler, yer_tutuculu=("baslik",), silinen=("ogretmenKontrolu",))
 
 
 def paket_gorseli(t, g, kademeler):
-    """Makale şeklinin bu kademelerden kurulan pakete giren hâli: alıntı taşıyan başlığı ve açıklaması giremediği pakette
-    YER_TUTUCU olur (şeklin yeri ve bağlı olduğu hedef kalır). Kısıt yoksa şeklin KENDİSİ döner."""
-    if "paylasilmaz" in kademeler or kisit_girer(oge_kisiti(t, "gorseller", g), kademeler):
-        return g
-    return dict({k: v for k, v in g.items() if k != "baslik"}, aciklama=YER_TUTUCU)
+    """Makale şeklinin bu kademelerden kurulan pakete giren hâli: alıntı taşıyan başlığı ya da açıklaması giremediği
+    pakette YER_TUTUCU olur; temiz alan kalır (şeklin yeri ve bağlı olduğu hedef de kalır)."""
+    return _alan_alan(t, "gorseller", g, kademeler, yer_tutuculu=("baslik", "aciklama"))
 
 
 def oge_yereli(t, liste, x):
