@@ -274,14 +274,22 @@
       ol.append(el('li', { 'data-yerel': liste + ':' + x.id }, satir));
     }
   }
+  // Alıntı taşıyan içeriğin bildirimi (bölüm önizlemesinde ve liste ögesinin altında aynı görünüm). paket "yerel":
+  // yalnız bu bilgisayarda kalır; "fakulte": tek alıntısı "Yalnız fakülte" bir nottan, açık pakete girmez (cümle
+  // sunucudan gelir).
+  function kisitBildirimi(y, sinif) {
+    return el('p', { class: 'sh-uyari' + (sinif ? ' ' + sinif : ''), 'data-paket': y.paket || 'yerel' },
+      y.paket === 'fakulte' ? null : el('strong', {}, 'Yalnız bu bilgisayarda: '), y.not,
+      el('details', { class: 'sh-bolumler' }, el('summary', {}, 'Neden?'), el('ol', {}, (y.nedenler || []).map((u) => el('li', {}, u)))));
+  }
   // Alıntı taşıyan önemli nokta, dikkat edilecek, yanılgı ve soru: ögenin altında bölümlerdeki bildirimin aynısı.
-  // Bilgi denetimden gelir (yerel_kalanlar); giriş kutuları yeniden çizilmez, yalnız bildirim eklenir ya da kalkar.
-  function yerelleriIsaretle(yerel) {
+  // Bilgi denetimden gelir (yerel_kalanlar, fakulte_kalanlar); giriş kutuları yeniden çizilmez, yalnız bildirim eklenir
+  // ya da kalkar.
+  function yerelleriIsaretle(kisitli) {
     document.querySelectorAll('.sh-yerel-oge').forEach((e) => e.remove());
-    for (const y of yerel || []) {
+    for (const y of kisitli || []) {
       const li = [...document.querySelectorAll('li[data-yerel]')].find((e) => e.dataset.yerel === y.tur + ':' + y.id);
-      if (li) li.append(el('p', { class: 'sh-uyari sh-yerel-oge' }, el('strong', {}, 'Yalnız bu bilgisayarda: '), y.not,
-        el('details', { class: 'sh-bolumler' }, el('summary', {}, 'Neden?'), el('ol', {}, (y.nedenler || []).map((u) => el('li', {}, u))))));
+      if (li) li.append(kisitBildirimi(y, 'sh-yerel-oge'));
     }
   }
   function sorulariCiz() {
@@ -502,8 +510,7 @@
           el('label', { class: 'sh-kutucuk' }, cikar, ' Bu adımı bölümden çıkar'),
           canliKutu,
           // Alıntı taşıyan bölüm onaylanabilir; yalnız bu bilgisayarda kalır, paketlere girmez.
-          b.yerel ? el('p', { class: 'sh-uyari' }, el('strong', {}, 'Yalnız bu bilgisayarda: '), b.yerel.not,
-            el('details', { class: 'sh-bolumler' }, el('summary', {}, 'Neden?'), el('ol', {}, (b.yerel.nedenler || []).map((u) => el('li', {}, u))))) : null,
+          b.yerel ? kisitBildirimi(b.yerel) : null, b.yalniz_fakulte ? kisitBildirimi(b.yalniz_fakulte) : null,
           (b.uyarilar || []).length ? el('details', { class: 'sh-bolumler' }, el('summary', {}, `${b.uyarilar.length} çizim uyarısı`), el('ol', {}, b.uyarilar.map((u) => el('li', {}, u)))) : null)),
       el('div', { class: 'sh-satir' }, el('label', { class: 'sh-etiketli' }, 'Hedef ', hd), el('label', { class: 'sh-etiketli' }, 'Paylaşım ', kd)),
       el('div', { class: 'mk-islem' }, onayla || kaydet, silDugme, durumYazi));
@@ -791,7 +798,7 @@
   async function denetle() {
     const d = await api('denetle?ders=' + encodeURIComponent(ders)).catch(() => null);
     const k = $('#denetim'); k.innerHTML = '';
-    yerelleriIsaretle(d && d.yerel_kalanlar);
+    yerelleriIsaretle(d ? [...(d.yerel_kalanlar || []), ...(d.fakulte_kalanlar || [])] : []);
     if (!d) return;
     if (!d.hatalar.length) k.append(el('p', { class: 'sh-tamam' }, 'Paketlemeye hazır.'));
     for (const h of d.hatalar) k.append(el('p', { class: 'sh-hata' }, '✗ ' + h));
@@ -821,6 +828,10 @@
       if ((r.yerel_kalanlar || []).length) {
         m.append(el('p', { class: 'sh-uyari' }, `Paketlere girmeyen, yalnız bu bilgisayardaki derste kalan ${r.yerel_kalanlar.length} öge:`),
           el('ul', {}, r.yerel_kalanlar.map((u) => el('li', {}, u))));
+      }
+      if ((r.fakulte_kalanlar || []).length) {
+        m.append(el('p', { class: 'sh-uyari' }, `Fakülte paketine giren, herkese açık pakete girmeyen ${r.fakulte_kalanlar.length} öge:`),
+          el('ul', {}, r.fakulte_kalanlar.map((u) => el('li', {}, u))));
       }
       for (const u of r.uyarilar || []) m.append(el('p', { class: 'sh-uyari' }, '! ' + u));
       T = await api('taslak?ders=' + encodeURIComponent(ders));

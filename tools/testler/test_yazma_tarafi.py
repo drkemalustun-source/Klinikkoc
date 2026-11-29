@@ -37,6 +37,18 @@ def yerel_uyarilari(d):
     return [u for u in r["uyarilar"] if "yalnız sizin bilgisayarınızda kullanılır, paketlere girmez" in u]
 
 
+FAKULTE_NOTU = "Bu öge 'Yalnız fakülte' notunuzdan alıntı; herkese açık pakete girmez."
+# Temel.taslak'ın "Yalnız fakülte" notundan (NOT_METNI) aynen alınmış cümle
+FAKULTE_CUMLESI = "Mekanik temizlik ve ağız gargarası ilk basamaktır. " + " ".join(UZUN.split()[:12])
+
+
+def fakulte_uyarilari(d):
+    """Tek alıntısı "Yalnız fakülte" bir nottan olan, fakülte paketine girip açık pakete girmeyen ögelerin bildirimleri."""
+    r = sh.denetle(d)
+    assert r["hatalar"] == [], r["hatalar"]
+    return [u for u in r["uyarilar"] if FAKULTE_NOTU in u]
+
+
 @unittest.skipIf(sh is None, "öğrenci sürümü: ders hazırlama dosyaları yok")
 class Temel(unittest.TestCase):
     def setUp(self):
@@ -954,11 +966,29 @@ class PaketteBolumler(Temel):
     def test_fakulte_notunun_metni_acik_bolume_giremez(self):
         d = self.taslak()  # taslağın notu 'fakulte' kademesinde
         cumle = "Papil nekrozu, ağrı ve kanama üçlüsü tanı koydurur. Plak birikimi ve konak yanıtı birlikte değerlendirilir"
-        self.bolum(d, "Tanı", [{"id": "a1", "say": cumle + "."}], kademe="acik")
-        self.assertTrue(any("Yalnız fakülte" in x for x in yerel_uyarilari(d)))
+        b = self.bolum(d, "Tanı", [{"id": "a1", "say": cumle + "."}], kademe="acik")
+        # Kemal, 29 Kasım: not, seçilen kademeyi taşır. Açık bölüm notun kademesini alır: fakülte paketine girer, açık
+        # pakete girmez; "yalnız bu bilgisayarda" değildir.
+        self.assertEqual(yerel_uyarilari(d), [])
+        u = fakulte_uyarilari(d)
+        self.assertEqual(len(u), 1, u)
+        self.assertTrue(u[0].startswith("Bölüm B1 (Tanı): " + FAKULTE_NOTU), u[0])
+        self.assertIn("ya da paylaşım kademesini notunkiyle aynı yapın", u[0])  # bölümün kademe seçimi var
+        b = next(x for x in sh.taslak_oku(d)["bolumler"] if x["id"] == "B1")
+        self.assertEqual((b.get("yerel"), b["yalniz_fakulte"]["not"]), (None, FAKULTE_NOTU))
+        self.assertEqual(sh.paket_kademesi(sh.taslak_oku(d), b), "fakulte")
+        r = sh.paketle(d, cikis=self.cikis)
+        self.assertNotIn("yerel_kalanlar", r)
+        self.assertEqual(r["fakulte_kalanlar"], ["Bölüm B1 (Tanı): " + FAKULTE_NOTU])
+        p = self.paket_dosyalari()
+        self.assertIn("Papil nekrozu", p["fakulte"]["ozel-akut/ders.json"].decode("utf-8"))
+        self.assertEqual([n for n, v in p["acik"].items() if "Papil nekrozu".encode("utf-8") in v], [])
+        self.assertNotIn("akut/ders.json", p["acik"])
         sh.bolum_guncelle(d, "B1", {"kademe": "fakulte"})
-        self.assertEqual(yerel_uyarilari(d), [], "aynı kademedeki nottan alıntı serbest")
-        sh.paketle(d, cikis=self.cikis)
+        self.assertEqual(yerel_uyarilari(d) + fakulte_uyarilari(d), [], "aynı kademedeki nottan alıntı serbest")
+        self.assertNotIn("yalniz_fakulte", next(x for x in sh.taslak_oku(d)["bolumler"] if x["id"] == "B1"))
+        r = sh.paketle(d, cikis=self.cikis)
+        self.assertNotIn("fakulte_kalanlar", r)
         self.assertIn("ozel-akut/ders.json", self.paket_dosyalari()["fakulte"])
 
     def test_onay_bekleyen_notun_metni_bolume_giremez(self):
@@ -1284,6 +1314,19 @@ class SihirbazSayfasi(SunucudaNotOnayi):
                               "bilgisayarınızda kullanılır, paketlere girmez.", bildirim.inner_text())
                 self.assertEqual(s.locator("#onemliListe li[data-yerel='onemli:N1'] .sh-yerel-oge").count(), 0)
                 self.assertEqual(s.locator(".sh-yerel-oge").count(), 1)
+                # "Yalnız fakülte" nottan alıntı: aynı görünüm, Kemal'in verdiği cümle; "Yalnız bu bilgisayarda" denmez.
+                fakulte = s.locator("#onemliListe li[data-yerel='onemli:N1'] .sh-yerel-oge")
+                kutu1 = s.locator("#onemliListe li[data-yerel='onemli:N1'] input")
+                kutu1.fill(FAKULTE_CUMLESI)
+                s.keyboard.press("Tab")
+                fakulte.wait_for(state="visible")
+                self.assertTrue(fakulte.inner_text().startswith(FAKULTE_NOTU), fakulte.inner_text())
+                self.assertEqual(fakulte.get_attribute("data-paket"), "fakulte")
+                self.assertEqual(bildirim.get_attribute("data-paket"), "yerel")
+                self.assertEqual(fakulte.get_attribute("class"), bildirim.get_attribute("class"), "aynı uyarı görünümü")
+                kutu1.fill("Nekroz, ağrı ve kanama birlikte görülür.")
+                s.keyboard.press("Tab")
+                s.wait_for_function("() => document.querySelectorAll('.sh-yerel-oge').length === 1")
                 kutu = s.locator("#onemliListe li[data-yerel='onemli:N2'] input")
                 kutu.fill("Kendi sözlerimle yazılmış kısa bir önemli nokta.")
                 s.keyboard.press("Tab")
@@ -1854,14 +1897,102 @@ class ListeOgelerindeKopyaDenetimi(KopyaDenetimiTemeli):
         self.assertNotIn("yerel_kalanlar", r)
         self.assertEqual(len(self.egitmen("fakulte")["soruBankasi"]), 1)
         self.assertEqual(self.egitmen("acik")["soruBankasi"], [])
+        # "Herkese açık" soru notun kademesini alır: fakülte paketine girer, açık pakete girmez (yerelde kalmaz).
         sh.oge_kaydet(d, "sorular", {"id": "S1", "kademe": "acik"})
-        self.assertEqual(len(yerel_uyarilari(d)), 1)
-        sh.oge_kaydet(d, "sorular", {"id": "S1", "kademe": "paylasilmaz"})  # zaten hiçbir pakete girmez: bildirim yok
         self.assertEqual(yerel_uyarilari(d), [])
-        sh.oge_kaydet(d, "onemli", {"metin": cumle})
-        u = yerel_uyarilari(d)
+        u = fakulte_uyarilari(d)
         self.assertEqual(len(u), 1)
-        self.assertIn("'Yalnız fakülte' kademesindeki \"not.md\" notundan", u[0])
+        self.assertIn("ya da paylaşım kademesini notunkiyle aynı yapın", u[0])  # sorunun kademe seçimi var
+        r = sh.paketle(d, cikis=self.cikis)
+        self.assertNotIn("yerel_kalanlar", r)
+        self.assertEqual(len(r["fakulte_kalanlar"]), 1)
+        self.assertEqual(len(self.egitmen("fakulte")["soruBankasi"]), 1)
+        self.assertEqual(self.egitmen("acik")["soruBankasi"], [])
+        sh.oge_kaydet(d, "sorular", {"id": "S1", "kademe": "paylasilmaz"})  # zaten hiçbir pakete girmez: bildirim yok
+        self.assertEqual(yerel_uyarilari(d) + fakulte_uyarilari(d), [])
+
+    def test_fakulte_notundan_alinti_fakulte_paketine_girer_acik_pakete_girmez(self):
+        """Kemal, 29 Kasım: öğretmenin kendi notu, seçtiği kademeyi taşır. Tek alıntısı "Yalnız fakülte" bir nottan
+        olan öge fakülte paketine ve bu bilgisayardaki derse girer; açık pakete girmez."""
+        d = self.taslak()
+        sh.oge_kaydet(d, "onemli", {"metin": self.TEMIZ})
+        sh.oge_kaydet(d, "onemli", {"metin": FAKULTE_CUMLESI})
+        sh.oge_kaydet(d, "dikkat", {"metin": FAKULTE_CUMLESI})
+        sh.oge_kaydet(d, "yanilgilar", {"metin": FAKULTE_CUMLESI, "hedef": "H1"})
+        sh.oge_kaydet(d, "sorular", {"metin": "Tedavinin ilk basamağı nedir?", "tur": "acik", "kademe": "acik",
+                                     "ornek_cevap": FAKULTE_CUMLESI})
+        sh.oge_kaydet(d, "cizimler", {"sablon": "dis", "varyant": "saglikli", "baslik": "Temizlik", "tarif": FAKULTE_CUMLESI})
+        self.assertEqual(yerel_uyarilari(d), [])
+        r = sh.denetle(d)
+        self.assertNotIn("yerel_kalanlar", r)
+        self.assertEqual([(x["tur"], x["id"], x["paket"], x["not"]) for x in r["fakulte_kalanlar"]],
+                         [(liste, kimlik, "fakulte", FAKULTE_NOTU) for liste, kimlik in
+                          (("onemli", "N2"), ("dikkat", "D1"), ("yanilgilar", "Y1"), ("sorular", "S1"), ("cizimler", "C1"))])
+        self.assertEqual(len(fakulte_uyarilari(d)), 5)
+        for x in r["fakulte_kalanlar"]:
+            neden = " ".join(x["nedenler"])
+            self.assertIn("'Yalnız fakülte' kademesindeki \"not.md\" notundan", neden)
+            if x["tur"] == "sorular":  # kademe seçimi olan tek öge
+                self.assertIn("paylaşım kademesini notunkiyle aynı yapın", neden)
+            else:  # kademe seçimi yok: olmayan bir seçim önerilmez
+                self.assertNotIn("kademesini", neden.split("notundan", 1)[1])
+                self.assertTrue(neden.endswith("O not herkese açık pakete girmediği için metni de girmez; herkese açık pakete "
+                                               "girmesini isterseniz metni kendi cümlelerinizle yazın."), neden)
+        p = sh.paketle(d, cikis=self.cikis)
+        self.assertNotIn("yerel_kalanlar", p)
+        self.assertEqual(len(p["fakulte_kalanlar"]), 5)
+        self.assertTrue(p["fakulte_kalanlar"][0].startswith("Önemli nokta N2 (") and p["fakulte_kalanlar"][0].endswith(FAKULTE_NOTU))
+        acik, fakulte, kurulu = self.egitmen("acik"), self.egitmen("fakulte"), self.oku(self.kurulu(d, "egitmen.json"))
+        for eg in (fakulte, kurulu):
+            self.assertEqual([x["id"] for x in eg["onemliNoktalar"]], ["N1", "N2"])
+            self.assertEqual([len(eg[a]) for a in ("ogretmenNotlari", "yanilgilar", "soruBankasi", "cizimler")], [1, 1, 1, 1])
+        self.assertEqual(acik["onemliNoktalar"], [{"id": "N1", "metin": self.TEMIZ}])
+        self.assertEqual([acik.get(a) for a in ("ogretmenNotlari", "yanilgilar", "soruBankasi", "cizimler")], [[], [], [], None])
+        dosyalar = self.paket_dosyalari()
+        self.assertEqual([n for n, v in dosyalar["acik"].items() if "ağız gargarası".encode("utf-8") in v], [])
+        self.assertIn("ağız gargarası".encode("utf-8"), dosyalar["fakulte"]["ozel-akut/egitmen.json"])
+
+    def test_en_kapali_kaynagin_kademesi_gecer(self):
+        """Aynı cümle hem "Yalnız fakülte" notta hem makalenin metninde (ya da "Hiç paylaşılmaz" notta) geçiyorsa öge
+        yalnız bu bilgisayarda kalır: makale metni öğrenciye hiçbir paketle gitmez."""
+        d = self.taslak()
+        sh.not_ekle(d, ("# Alıntılar\n\n" + IN_MAKALE_CUMLESI + ". " + IN_GIZLI_CUMLE + ". " + UZUN).encode("utf-8"),
+                    "alinti.md", "fakulte")
+        t = sh.taslak_oku(d)  # notun kendisinde yayın izi denetimi bu testin konusu değil
+        self.assertEqual([n.get("yayin_izi") for n in t["notlar"] if n["ad"] == "alinti.md"], [None])
+        sh.oge_kaydet(d, "onemli", {"metin": IN_MAKALE_CUMLESI})   # fakülte notu + makale metni
+        sh.oge_kaydet(d, "dikkat", {"metin": IN_GIZLI_CUMLE})      # fakülte notu + "Hiç paylaşılmaz" not
+        r = sh.denetle(d)
+        self.assertNotIn("fakulte_kalanlar", r)
+        self.assertEqual([(x["tur"], x["paket"], len(x["nedenler"])) for x in r["yerel_kalanlar"]],
+                         [("onemli", "yerel", 2), ("dikkat", "yerel", 2)])
+        self.assertEqual(r["yerel_kalanlar"][0]["not"], "Bu önemli noktada makaleden alıntı var; yalnız sizin bilgisayarınızda "
+                                                        "kullanılır, paketlere girmez.")
+        gizli = next(c for c in r["yerel_kalanlar"][1]["nedenler"] if "gizli.md" in c)
+        self.assertTrue(gizli.endswith("O not hiçbir pakete girmediği için metni de girmez; pakete girmesini isterseniz metni "
+                                       "kendi cümlelerinizle yazın."), gizli)
+        sh.paketle(d, cikis=self.cikis)
+        for paket in ("acik", "fakulte"):
+            eg = self.egitmen(paket)
+            self.assertEqual((eg.get("onemliNoktalar"), eg["ogretmenNotlari"]), (None, []), paket)
+        kurulu = self.oku(self.kurulu(d, "egitmen.json"))
+        self.assertEqual((len(kurulu["onemliNoktalar"]), len(kurulu["ogretmenNotlari"])), (1, 1))
+
+    def test_fakulte_notundan_alinti_tasiyan_serbest_cizim(self):
+        d = self.taslak()
+        k = FAKULTE_CUMLESI.split()
+        sh.oge_kaydet(d, "cizimler", {"tur": "serbest", "baslik": "Tedavi", "komut": {"type": "draw", "shapes": [
+            {"kind": "text", "x": 10, "y": 10, "text": " ".join(k[:10])}, {"kind": "text", "x": 10, "y": 20, "text": " ".join(k[10:])}]}})
+        sh.cizim_onayla(d, "C1")
+        r = sh.denetle(d)
+        self.assertEqual(r["hatalar"], [])
+        self.assertNotIn("yerel_kalanlar", r)
+        self.assertEqual([(x["tur"], x["id"], x["not"]) for x in r["fakulte_kalanlar"]], [("cizim", "C1", FAKULTE_NOTU)])
+        self.assertNotIn("kademesini", r["fakulte_kalanlar"][0]["nedenler"][0].split("notundan", 1)[1])
+        sh.paketle(d, cikis=self.cikis)
+        self.assertEqual([c["id"] for c in self.egitmen("fakulte")["cizimler"]], ["C1"])
+        self.assertNotIn("cizimler", self.egitmen("acik"))
+        self.assertEqual([c["id"] for c in self.oku(self.kurulu(d, "egitmen.json"))["cizimler"]], ["C1"])
 
     def test_alinti_tasimayan_ogeler_eskisi_gibi_paketlenir(self):
         # Kısa künye, 10 sözcükten kısa ortak parça ve olağan cümleler: bildirim yok; egitmen.json alan alan eskisiyle aynı.

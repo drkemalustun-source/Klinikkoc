@@ -75,8 +75,8 @@ komutu).
 **Alıntı taşıyan bölüm ve çizim yalnız öğretmenin bilgisayarında kalır.** Makaleye yasal erişimi olan öğretmen,
 makalenin metnini kendi bilgisayarındaki dersinde serbestçe kullanabilir; öğrenciye giden pakette ise telifli hiçbir
 şey olmaz, yalnız "hazırlık" olur (künye, DOI, sayfa bağlantısı, şekil kesme tarifi). Bu yüzden bir bölümün ya da
-serbest çizimin metni yayımlanmış makaleye benziyorsa, bu bilgisayardaki makale metninden ya da daha kapalı kademedeki
-bir nottan (onay bekleyen not dahil) alıntı taşıyorsa:
+serbest çizimin metni yayımlanmış makaleye benziyorsa, bu bilgisayardaki makale metninden, "Hiç paylaşılmaz" bir
+nottan ya da onay bekleyen bir nottan alıntı taşıyorsa:
 
 - bölüm ya da çizim **onaylanabilir** ve bu bilgisayara kurulan derste durur (canlı tahtada ve oynatıcıda kullanılır);
 - **hiçbir pakete girmez** (açık, fakülte); öğrencinin kurduğu derste ve onun arşivinde bulunmaz;
@@ -85,13 +85,21 @@ bir nottan (onay bekleyen not dahil) alıntı taşıyorsa:
 
 Pakete girmesi için metni kendi sözlerinizle yazın (ya da alıntı bir nottansa bölümün kademesini notunkiyle aynı yapın).
 
+**"Yalnız fakülte" nottan alıntı: içerik notun kademesini alır.** Öğretmenin kendi notu, seçtiği kademeyi taşır. Tek
+alıntısı "Yalnız fakülte" bir nottan olan içerik (açık bölüm, açık soru, çizim, önemli nokta, dikkat edilecek, yanılgı)
+**fakülte paketine ve bu bilgisayardaki derse girer, açık pakete girmez**. Bildirimi: "Bu öge 'Yalnız fakülte'
+notunuzdan alıntı; herkese açık pakete girmez." Birden çok kaynaktan alıntı varsa en kapalısı geçerlidir: aynı cümle
+makalenin metninde ya da "Hiç paylaşılmaz" bir notta da geçiyorsa içerik yalnız bu bilgisayarda kalır. Paketle sonucu
+iki listeyi ayrı gösterir: hiçbir pakete girmeyenler ve yalnız açık pakete girmeyenler.
+
 Aynı kural öğretmenin yazdığı (ya da Claude'un önerip öğretmenin kabul ettiği) liste ögelerine de uygulanır: **önemli
 noktalar, dikkat edilecekler, yanılgılar, sorular** (metin, seçenekler, örnek cevap, rubrik, gerekçe) ve **şablon
-çiziminin başlığı ile tarifi**. Alıntı taşıyan öge bu bilgisayardaki derste kalır, hiçbir pakete girmez; dersin geri
-kalanı olağan biçimde paketlenir. Bildirim ögenin altında ("Yalnız bu bilgisayarda: Bu önemli noktada … alıntı var …" ve
-"Neden?"), 9. adımda ve Paketle sonucunda görünür. Önemli nokta, dikkat edilecek ve yanılgının kademesi yoktur; her
-pakete girdikleri için "Herkese açık" gibi denetlenirler: "Yalnız fakülte" bir nottan aynen alınan önemli nokta fakülte
-paketine de girmez. Sorunun kademesi notunkiyle aynıysa soru pakete girer. Denetimden geçmeyen alanlar: hedef
+çiziminin başlığı ile tarifi**. Alıntı taşıyan öge bu bilgisayardaki derste kalır; makale metninden ya da paylaşılmayan
+nottan alıntı taşıyorsa hiçbir pakete girmez, dersin geri kalanı olağan biçimde paketlenir. Bildirim ögenin altında
+("Yalnız bu bilgisayarda: Bu önemli noktada … alıntı var …" ve "Neden?"), 9. adımda ve Paketle sonucunda görünür. Önemli
+nokta, dikkat edilecek ve yanılgının kademesi yoktur; her pakete girdikleri için "Herkese açık" gibi denetlenirler:
+"Yalnız fakülte" bir nottan aynen alınan önemli nokta fakülte paketine girer, açık pakete girmez. Sorunun kademesi
+notunkiyle aynıysa soru olağan biçimde pakete girer. Denetimden geçmeyen alanlar: hedef
 başlıkları, terimler, makale şeklinin başlığı ve açıklaması, video başlığı, dersin başlığı ve öğrenciye açıklaması, vaka
 kartları.
 

@@ -1175,11 +1175,14 @@ def _bolumu_denetle(t, b):
     d = anlatim_kaydi.bolum_denetle(b.get("adimlar"), gorseller=taslak_gorselleri(t), sablon_uyarilari=_sablon_adi_uyarisi)
     b["uyarilar"], b["canli"] = d["uyarilar"], d["canli"]
     hatalar = list(d["hatalar"])
-    yerel = bolum_yereli(t, b) if b.get("kademe", "fakulte") in KADEMELER else None
-    if yerel:  # alıntı taşıyan bölüm onaylanabilir; yalnız bu bilgisayarda kalır (önizlemede bildirilir)
-        b["yerel"] = yerel
-    else:
-        b.pop("yerel", None)
+    kisit = bolum_kisiti(t, b) if b.get("kademe", "fakulte") in KADEMELER else None
+    # Alıntı taşıyan bölüm onaylanabilir; yalnız bu bilgisayarda ("yerel") ya da yalnız fakülte paketinde
+    # ("yalniz_fakulte": tek alıntısı "Yalnız fakülte" bir nottan) kalır; önizlemede bildirilir.
+    for alan, paket in (("yerel", "yerel"), ("yalniz_fakulte", "fakulte")):
+        if kisit and kisit["paket"] == paket:
+            b[alan] = kisit
+        else:
+            b.pop(alan, None)
     if not str(b.get("baslik") or "").strip():
         hatalar.append("Bölümün başlığı yok.")
     if b.get("kademe", "fakulte") not in KADEMELER:
@@ -1501,11 +1504,14 @@ def _alinti_sozu(a):
         "parçalara bölünmüş bir alıntı taşıyor (aynı adımda toplam %d sözcük; ör. \"%s…\")" % (a[2], a[1])
 
 
-def icerik_sorunlari(t, m, kademe, ne):
+def icerik_sorunlari(t, m, kademe, ne, kademesiz=False):
     """Öğretmenin onayladığı üretilmiş içerik (ne: "Bölüm B1" gibi adı) telifli ya da paylaşılmayan metin taşıyor mu?
-    Döner: [(tür, cümle)]; tür "makale" ya da "not". Boş değilse içerik YALNIZ BU BİLGİSAYARDA kalır: öğretmen kendi
-    dersinde kullanır, hiçbir pakete girmez (bkz. yerel_nedenleri). m: anlatim_kaydi.denetim_metinleri(...) (düz yazı da
-    verilebilir).
+    Döner: [(tür, cümle)]; tür "makale", "not" ya da "fakulte". İçerik, alıntı yaptığı kaynakların EN KAPALISININ
+    kademesini alır (bkz. _kisit): "makale" ya da "not" varsa YALNIZ BU BİLGİSAYARDA kalır (öğretmen kendi dersinde
+    kullanır, hiçbir pakete girmez); yalnız "fakulte" varsa (tek alıntı "Yalnız fakülte" bir nottan, içerik ise açık
+    pakete de gidecekti) fakülte paketine girer, açık pakete girmez. Bütün kaynaklara bakılır; ilk bulunanda durulmaz.
+    m: anlatim_kaydi.denetim_metinleri(...) (düz yazı da verilebilir). kademesiz: içeriğin paylaşım kademesi seçimi yok
+    (önemli nokta, dikkat edilecek, yanılgı, çizim...); "neden" cümlesi kademe değiştirmeyi önermez.
     (1) Metin yayımlanmış bir makaleye benziyor mu (not eklerkenki yayın izi denetimi)? Kaynak etiketleri (📄 düğmesi)
     buna girmez: künye, DOI ve yayınevi adı etikette olağandır.
     (2) Kendisinden daha kapalı bir nottan (ör. "Hiç paylaşılmaz" ya da onay bekleyen) alıntı taşıyor mu?
@@ -1522,16 +1528,25 @@ def icerik_sorunlari(t, m, kademe, ne):
     if len(izler) >= 2:
         out.append(("makale", "%s yayımlanmış bir makalenin metnine benziyor (%s)." % (ne, ", ".join(izler))))
     for n in t.get("notlar", []):
-        if erisim <= _not_erisimi(n):
+        eksik = erisim - _not_erisimi(n)
+        if not eksik:
             continue  # not, bu içeriğin gittiği her yere zaten gidiyor
         yol = os.path.join(dosya_klasoru(t["ders"]), "notlar", n["id"], "bolumler.json")
         a = _alinti(m, _dosya_dizileri(yol, lambda y: " \n".join(
             "%s\n%s" % (b.get("baslik", ""), b.get("metin", "")) for b in (_json_oku(y, []) or []))))
         if a:
             neden = "onayınızı bekleyen" if n.get("onay_bekliyor") else "'%s' kademesindeki" % KADEME_ADI.get(n.get("kademe"), "?")
-            out.append(("not", "%s, %s \"%s\" notundan %s. O not bu pakete girmediği için metni de girmez; pakete girmesini "
-                               "isterseniz metni kendi sözlerinizle yazın ya da paylaşım kademesini notunkiyle aynı yapın."
-                        % (ne, neden, n.get("ad"), _alinti_sozu(a))))
+            # Not yalnız açık pakete girmiyorsa ("Yalnız fakülte" not, açık içerik) içerik fakülte paketine girer.
+            tur = "fakulte" if eksik == {"acik"} else "not"
+            if not kademesiz:
+                son = ("O not bu pakete girmediği için metni de girmez; pakete girmesini isterseniz metni kendi sözlerinizle "
+                       "yazın ya da paylaşım kademesini notunkiyle aynı yapın.")
+            elif tur == "fakulte":
+                son = ("O not herkese açık pakete girmediği için metni de girmez; herkese açık pakete girmesini isterseniz "
+                       "metni kendi cümlelerinizle yazın.")
+            else:
+                son = "O not hiçbir pakete girmediği için metni de girmez; pakete girmesini isterseniz metni kendi cümlelerinizle yazın."
+            out.append((tur, "%s, %s \"%s\" notundan %s. %s" % (ne, neden, n.get("ad"), _alinti_sozu(a), son)))
     import ders_paketi
     kunye = _kunye_dizileri(t)
     for yol in sorted(glob.glob(os.path.join(glob.escape(os.path.join(ders_paketi.KOK, "lessons", ortak.ozel_kimlik(t["ders"]),
@@ -1561,28 +1576,66 @@ def _yerel_notu(ne, turler, uzun_etiket=0):
             "(ör. 'Su ve ark. 2010, s. 8')." % (ne, uzun_etiket, anlatim_kaydi.EN_UZUN_KAYNAK, YEREL_SONU))
 
 
-def bolum_yereli(t, b):
-    """Bölüm yalnız bu bilgisayarda mı kalacak? Kalacaksa {"not": bildirim, "nedenler": [...]}, değilse None.
-    Kademesi zaten "Hiç paylaşılmaz" olan bölüm için None (o zaten hiçbir pakete girmez)."""
+# "Yalnız fakülte" nottan alıntı (Kemal, 29 Kasım 2026): öğretmenin kendi notu, seçtiği kademeyi taşır. Tek alıntısı
+# böyle bir nottan olan içerik fakülte paketine girer, açık pakete girmez. Makale metni, "Hiç paylaşılmaz" not, onay
+# bekleyen not ya da yayın izi de varsa en kapalısı geçerlidir: içerik yalnız bu bilgisayarda kalır.
+FAKULTE_NOTU = "Bu öge 'Yalnız fakülte' notunuzdan alıntı; herkese açık pakete girmez."
+
+
+def _kisit(ne, bulunan, uzun_etiket=0, ek_nedenler=()):
+    """icerik_sorunlari'nın bulduklarından içeriğin paket kısıtı: None (kısıt yok) ya da
+    {"paket": "yerel" | "fakulte", "not": bildirim, "nedenler": [...]}. "yerel": yalnız bu bilgisayardaki derse girer;
+    "fakulte": fakülte paketine (ve bu bilgisayara) girer, açık pakete girmez. ne: bildirimdeki yer ("bölümde")."""
+    if not bulunan and not uzun_etiket:
+        return None
+    turler = {x for x, _ in bulunan}
+    nedenler = [c for _, c in bulunan] + list(ek_nedenler)
+    if turler == {"fakulte"} and not uzun_etiket:
+        return {"paket": "fakulte", "not": FAKULTE_NOTU, "nedenler": nedenler}
+    return {"paket": "yerel", "not": _yerel_notu(ne, turler, uzun_etiket), "nedenler": nedenler}
+
+
+def kisit_girer(kisit, kademeler):
+    """Bu kısıtı taşıyan içerik, bu kademelerden kurulan pakete (ya da bu bilgisayardaki derse) girer mi?"""
+    if not kisit or "paylasilmaz" in kademeler:  # bu bilgisayara kurulan ders: her şey girer
+        return True
+    return kisit["paket"] == "fakulte" and "fakulte" in kademeler
+
+
+def _yerel(kisit):
+    return kisit if kisit and kisit["paket"] == "yerel" else None
+
+
+def bolum_kisiti(t, b):
+    """Bölümün paket kısıtı (bkz. _kisit). Kademesi zaten "Hiç paylaşılmaz" olan bölüm için None (o zaten hiçbir
+    pakete girmez)."""
     kademe = b.get("kademe", "fakulte")
     if kademe == "paylasilmaz":
         return None
     ad = "Bölüm %s (%s)" % (b.get("id") or "önerisi", b.get("baslik"))
     bulunan = icerik_sorunlari(t, anlatim_kaydi.denetim_metinleri(b.get("adimlar"), b.get("baslik")), kademe, ad)
     uzun = anlatim_kaydi.uzun_kaynak_etiketi(b.get("adimlar"))
-    if not bulunan and not uzun:
-        return None
-    nedenler = [c for _, c in bulunan]
-    if uzun:
-        nedenler.append("%s: kaynak etiketi %d karakter (en çok %d)." % (ad, uzun, anlatim_kaydi.EN_UZUN_KAYNAK))
-    return {"not": _yerel_notu("bölümde", {x for x, _ in bulunan}, uzun), "nedenler": nedenler}
+    return _kisit("bölümde", bulunan, uzun,
+                  ["%s: kaynak etiketi %d karakter (en çok %d)." % (ad, uzun, anlatim_kaydi.EN_UZUN_KAYNAK)] if uzun else ())
+
+
+def bolum_yereli(t, b):
+    """Bölüm yalnız bu bilgisayarda mı kalacak? Kalacaksa {"paket": "yerel", "not": bildirim, "nedenler": [...]},
+    değilse None ("Yalnız fakülte" nottan alıntı taşıyan açık bölüm yerel değildir: bkz. bolum_kisiti)."""
+    return _yerel(bolum_kisiti(t, b))
+
+
+def cizim_kisiti(t, c):
+    """Onaylı serbest ya da kavramsal çizimin paket kısıtı (bkz. _kisit). Çizimin kademesi yoktur: her pakete girdiği
+    için "Herkese açık" gibi denetlenir."""
+    bulunan = icerik_sorunlari(t, anlatim_kaydi.denetim_metinleri([{"board": [c.get("komut")]}], c.get("baslik"), c.get("tarif")),
+                               "acik", "Çizim %s" % c.get("id"), kademesiz=True)
+    return _kisit("çizimde", bulunan)
 
 
 def cizim_yereli(t, c):
     """Onaylı serbest ya da kavramsal çizim yalnız bu bilgisayarda mı kalacak? (bkz. bolum_yereli)"""
-    bulunan = icerik_sorunlari(t, anlatim_kaydi.denetim_metinleri([{"board": [c.get("komut")]}], c.get("baslik"), c.get("tarif")),
-                               "acik", "Çizim %s" % c.get("id"))
-    return {"not": _yerel_notu("çizimde", {x for x, _ in bulunan}), "nedenler": [x for _, x in bulunan]} if bulunan else None
+    return _yerel(cizim_kisiti(t, c))
 
 
 # Öğretmenin yazdığı (ya da Claude'un önerip öğretmenin kabul ettiği) liste ögeleri de aynı denetimden geçer (inceleme
@@ -1608,16 +1661,23 @@ def _oge_metinleri(liste, x):
     return {"izsiz": tam, "tam": tam, "adimlar": [tam], "yapi": yapi}
 
 
-def oge_yereli(t, liste, x):
-    """Önemli nokta, dikkat edilecek, yanılgı, soru ya da şablon çizimi (başlığı ve tarifi) yalnız bu bilgisayarda mı
-    kalacak? (bkz. bolum_yereli; aynı denetim, aynı kural: alıntı taşıyan öge bu bilgisayardaki derste durur, hiçbir
-    pakete girmez.)"""
+def oge_kisiti(t, liste, x):
+    """Önemli nokta, dikkat edilecek, yanılgı, soru ya da şablon çiziminin (başlığı ve tarifi) paket kısıtı (bkz.
+    _kisit; bölümlerle aynı denetim, aynı kural). Alıntı taşıyan öge bu bilgisayardaki derste durur; alıntı yaptığı
+    kaynakların en kapalısının kademesini alır: makale metni ya da paylaşılmayan not varsa hiçbir pakete girmez, tek
+    alıntısı "Yalnız fakülte" bir nottansa fakülte paketine girer, açık pakete girmez."""
     if liste not in OGE_LISTELERI or not isinstance(x, dict):
         return None
     ad, yer = OGE_LISTELERI[liste]
-    kademe = x.get("kademe", "fakulte") if liste == "sorular" else "acik"
-    bulunan = icerik_sorunlari(t, _oge_metinleri(liste, x), kademe, "%s %s" % (ad, x.get("id") or ""))
-    return {"not": _yerel_notu(yer, {a for a, _ in bulunan}), "nedenler": [c for _, c in bulunan]} if bulunan else None
+    kademeli = liste == "sorular"  # yalnız sorunun paylaşım kademesi seçimi var
+    kademe = x.get("kademe", "fakulte") if kademeli else "acik"
+    return _kisit(yer, icerik_sorunlari(t, _oge_metinleri(liste, x), kademe, "%s %s" % (ad, x.get("id") or ""),
+                                        kademesiz=not kademeli))
+
+
+def oge_yereli(t, liste, x):
+    """Öge yalnız bu bilgisayarda mı kalacak? (bkz. oge_kisiti)"""
+    return _yerel(oge_kisiti(t, liste, x))
 
 
 def _oge_ozeti(liste, x):
@@ -1626,33 +1686,42 @@ def _oge_ozeti(liste, x):
 
 
 def paket_kademesi(t, b):
-    """Bölümün pakete girerken geçerli kademesi: alıntı taşıyan bölüm "Hiç paylaşılmaz" gibi davranır."""
-    return "paylasilmaz" if bolum_yereli(t, b) else b.get("kademe", "fakulte")
+    """Bölümün pakete girerken geçerli kademesi: alıntı yaptığı kaynakların en kapalısınınki. Makale metninden ya da
+    paylaşılmayan nottan alıntı taşıyan bölüm "Hiç paylaşılmaz" gibi, tek alıntısı "Yalnız fakülte" bir nottan olan
+    açık bölüm "Yalnız fakülte" gibi davranır."""
+    k = bolum_kisiti(t, b)
+    return {"yerel": "paylasilmaz", "fakulte": "fakulte"}[k["paket"]] if k else b.get("kademe", "fakulte")
 
 
-def yerel_kalanlar(t):
-    """Onaylı olup yalnız bu bilgisayarda kalan bölüm ve çizimler, ardından alıntı taşıyan liste ögeleri (önemli nokta,
-    dikkat edilecek, yanılgı, soru, şablon çizimi): [{"tur", "id", "ad", "not", "nedenler"}]. Liste ögelerinde tur,
-    listenin adıdır (onemli, dikkat, yanilgilar, sorular, cizimler)."""
+def kisitli_kalanlar(t):
+    """Alıntı taşıdığı için paketlerin hepsine giremeyen içerik: onaylı bölüm ve çizimler, ardından liste ögeleri
+    (önemli nokta, dikkat edilecek, yanılgı, soru, şablon çizimi): [{"paket", "tur", "id", "ad", "not", "nedenler"}].
+    paket "yerel": yalnız bu bilgisayarda kalır; "fakulte": fakülte paketine girer, açık pakete girmez. Liste
+    ögelerinde tur, listenin adıdır (onemli, dikkat, yanilgilar, sorular, cizimler)."""
     out = []
     for b in t.get("bolumler", []):
-        y = bolum_yereli(t, b) if bolum_onayli(b) else None
+        y = bolum_kisiti(t, b) if bolum_onayli(b) else None
         if y:
             out.append(dict(y, tur="bolum", id=b.get("id"), ad="Bölüm %s (%s)" % (b.get("id"), b.get("baslik"))))
     for c in t.get("cizimler", []):
         if (c.get("tur") or "sablon") != "sablon" and cizim_onayli(c):
-            y = cizim_yereli(t, c)
+            y = cizim_kisiti(t, c)
             if y:
                 out.append(dict(y, tur="cizim", id=c.get("id"), ad="Çizim %s (%s)" % (c.get("id"), c.get("baslik") or "")))
     for liste in ("onemli", "dikkat", "yanilgilar", "sorular", "cizimler"):
         for x in t.get(liste, []):
             if liste == "cizimler" and ((x.get("tur") or "sablon") != "sablon" or not x.get("sablon")):
                 continue  # serbest ve kavramsal çizim yukarıda; şablonu seçilmemiş çizim zaten pakete girmez
-            y = oge_yereli(t, liste, x)
+            y = oge_kisiti(t, liste, x)
             if y:
                 out.append(dict(y, tur=liste, id=x.get("id"),
                                 ad="%s %s (%s)" % (OGE_LISTELERI[liste][0], x.get("id"), _oge_ozeti(liste, x))))
     return out
+
+
+def yerel_kalanlar(t):
+    """Yalnız bu bilgisayarda kalan, hiçbir pakete girmeyen içerik (bkz. kisitli_kalanlar)."""
+    return [y for y in kisitli_kalanlar(t) if y["paket"] == "yerel"]
 
 
 # ---------- Denetim ve paketleme ----------
@@ -1714,7 +1783,8 @@ def denetle(ders):
             continue
         ad = "Bölüm %s (%s)" % (b.get("id"), b.get("baslik"))
         hatalar += ["%s: %s" % (ad, h) for h in _bolumu_denetle(t, copy.deepcopy(b))]
-        yerel = bolum_yereli(t, b)  # alıntı taşıyan bölüm: hata değil; yalnız bu bilgisayarda kalır (aşağıda bildirilir)
+        # Alıntı taşıyan bölüm: hata değil; yalnız bu bilgisayarda ya da yalnız fakülte paketinde kalır (aşağıda bildirilir).
+        acik_pakette = paket_kademesi(t, b) == "acik"
         # Bölümün gösterdiği her görsel, üretilecek ders.json'ın görsel listesinde olmalı (yoksa tanımsız görselli ders çıkar).
         gosterilen = anlatim_kaydi.gorsel_kimlikleri(b.get("adimlar"))
         tanimsiz = [g for g in gosterilen if g not in ders_gorselleri(t, KADEMELER)]
@@ -1722,7 +1792,7 @@ def denetle(ders):
             hatalar.append("%s şu görselleri gösteriyor ama taslakta tanımlı değiller: %s. Görseli taslağa ekleyin (makale şekli "
                            "için Claude'a 'makalenin şeklini derse ekle' deyin) ya da o adımı bölümden çıkarın."
                            % (ad, ", ".join(tanimsiz)))
-        elif b.get("kademe") == "acik" and not yerel:
+        elif acik_pakette:
             if t.get("ders_iskeleti"):
                 # Açık paketin hedefleri sihirbazın hedefleridir; içe alınmış dersin hedef listesi oraya girmez.
                 bagli = list(b.get("hedefler") or []) + [a["question"].get("goal") for a in b.get("adimlar") or []
@@ -1761,10 +1831,11 @@ def denetle(ders):
         uyarilar.append("Açık pakette ders notu olmayacak (hiçbir not herkese açık değil); başka üniversite "
                         "öğrencileri yalnız makale listesi, açık sorular ve açık vakalarla çalışır.")
     sonuc = {"hatalar": hatalar, "uyarilar": uyarilar}
-    yerel = yerel_kalanlar(t)
-    if yerel:
-        sonuc["yerel_kalanlar"] = yerel
-        uyarilar += ["%s: %s %s" % (y["ad"], y["not"], " ".join(y["nedenler"])) for y in yerel]
+    kisitli = kisitli_kalanlar(t)
+    for alan, paket in (("yerel_kalanlar", "yerel"), ("fakulte_kalanlar", "fakulte")):
+        if any(y["paket"] == paket for y in kisitli):
+            sonuc[alan] = [y for y in kisitli if y["paket"] == paket]
+    uyarilar += ["%s: %s %s" % (y["ad"], y["not"], " ".join(y["nedenler"])) for y in kisitli]
     if elle_ders_json(ders) and not t.get("ders_iskeleti"):
         if any(bolum_onayli(b) for b in t.get("bolumler", [])):
             hatalar.append(ICE_ALMA_UYARISI)
@@ -1789,8 +1860,8 @@ def _ders_klasoru_yaz(t, hedef, kademeler, ders_adi):
     acik_mi = kademeler == ("acik",)
     yerel_mi = "paylasilmaz" in kademeler  # bu bilgisayara kurulan ders (bütün kademeler)
 
-    def girer(liste, x):  # alıntı taşıyan öge yalnız bu bilgisayardaki derse girer (bkz. oge_yereli)
-        return yerel_mi or not oge_yereli(t, liste, x)
+    def girer(liste, x):  # alıntı taşıyan öge, alıntı yaptığı kaynağın gidebildiği pakete girer (bkz. oge_kisiti)
+        return yerel_mi or kisit_girer(oge_kisiti(t, liste, x), kademeler)
     notlar = [n for n in t.get("notlar", []) if not_girer(n, kademeler)]
     ana = next((k for k in t["kaynaklar"] if k.get("rol") == "ana"), None)
     kaynak = {"baslik": ", ".join(n["ad"] for n in notlar) or (ana or {}).get("atif") or t.get("baslik"),
@@ -1850,8 +1921,9 @@ def _ders_klasoru_yaz(t, hedef, kademeler, ders_adi):
             if c.get("sablon") and girer("cizimler", c):
                 cizimler.append({k: c[k] for k in ("id", "baslik", "sablon", "varyant", "bitis", "sure_sn", "tarif", "hedef")
                                  if c.get(k)})
-        elif cizim_onayli(c) and (yerel_mi or not cizim_yereli(t, c)):
-            # serbest / kavramsal: yalnız öğretmenin onayladığı; alıntı taşıyan çizim yalnız bu bilgisayardaki derse girer
+        elif cizim_onayli(c) and (yerel_mi or kisit_girer(cizim_kisiti(t, c), kademeler)):
+            # serbest / kavramsal: yalnız öğretmenin onayladığı; alıntı taşıyan çizim, alıntı yaptığı kaynağın gidebildiği
+            # pakete girer (makale metni: yalnız bu bilgisayardaki ders; "Yalnız fakülte" not: fakülte paketi)
             cizimler.append({k: c[k] for k in ("id", "baslik", "tur", "komut", "tarif", "hedef") if c.get(k)})
     if cizimler:
         eg["cizimler"] = cizimler
@@ -2026,6 +2098,9 @@ def paketle(ders, cikis=None, kur=True):
     if d.get("yerel_kalanlar"):
         # Paketlere GİRMEYEN, yalnız bu bilgisayardaki derse kurulan bölüm, çizim ve liste ögeleri (alıntı taşıyanlar).
         sonuc["yerel_kalanlar"] = ["%s: %s" % (y["ad"], y["not"]) for y in d["yerel_kalanlar"]]
+    if d.get("fakulte_kalanlar"):
+        # Fakülte paketine giren, AÇIK pakete girmeyen ögeler (tek alıntısı "Yalnız fakülte" bir nottan olanlar).
+        sonuc["fakulte_kalanlar"] = ["%s: %s" % (y["ad"], y["not"]) for y in d["fakulte_kalanlar"]]
     elle = _elle_eklenenler(ders, t)
     if elle:
         sonuc["korunan"] = [rel.replace(os.sep, "/") for _, rel in elle]
