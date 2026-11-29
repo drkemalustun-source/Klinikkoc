@@ -312,6 +312,86 @@ class OnceAnlatTabloda(AracTesti):
         self.assertIs(self.m.ISLEYICILER["dersler"], self.m.ar_dersler, "tabloda satırı olmayan araç sarılmaz")
 
 
+class BitisOnerisi(AracTesti):
+    """Etkin süre ~20 dakikayı geçtikten sonraki ilk tahta / bekle sonucunda, oturumda bir kez."""
+
+    METIN = ("Oturum yaklaşık 20 dakikadır sürüyor. Doğal bir durakta bir kez mola ya da bitiş öner; cevapla aynı "
+             "cümlede verme. Öğrenci 'devam' derse yeniden önerme.")  # Kemal Üstün, 29 Kasım 2026: kelimesi kelimesine
+
+    def setUp(self):
+        super().setUp()
+        self.arac("kayit_oku", ogrenci="Buse", ders=DERS)
+
+    def test_yirmi_dakikadan_once_yok_sonra_bir_kez(self):
+        self.gecsin(19)
+        self.assertNotIn("hatirlatma", self.anlat())
+        self.gecsin(1)
+        r = self.anlat()
+        self.assertEqual(r["hatirlatma"], self.METIN)
+        self.assertEqual(r["durum"], "bitti", "sonucun geri kalanı değişmez")
+        self.gecsin(30)
+        self.assertNotIn("hatirlatma", self.anlat(), "oturumda bir kez")
+        self.assertNotIn("hatirlatma", self.arac("bekle"))
+
+    def test_bekle_sonucunda_da_gelir(self):
+        self.gecsin(21)
+        self.bekleme_sonucu = {"durum": "konustu", "metin": "Devam edelim."}
+        r = self.arac("bekle")
+        self.assertEqual((r["hatirlatma"], r["metin"]), (self.METIN, "Devam edelim."))
+
+    def test_mola_suresi_sayilmaz(self):
+        self.gecsin(10)
+        self.gecsin(30, etkin=False)   # 30 dakika mola
+        self.gecsin(9, etkin=True)
+        self.assertNotIn("hatirlatma", self.anlat(), "etkin süre 19 dakika")
+        self.gecsin(2)
+        self.assertEqual(self.anlat()["hatirlatma"], self.METIN)
+
+    def test_tahta_moladayken_ya_da_komut_gitmediyse_sonraya_kalir(self):
+        self.gecsin(25)
+        self.etkin = False
+        self.assertNotIn("hatirlatma", self.anlat(), "öğrenci molada: şimdi önerilmez")
+        self.etkin = True
+        for sonuc in ({"durum": "bağlı değil"}, {"durum": "kullanici_konustu", "gonderilmedi": True},
+                      {"durum": "bekletildi", "bekletme": 4}):
+            self.tahta_sonucu = sonuc
+            self.assertNotIn("hatirlatma", self.anlat(), sonuc)
+        self.tahta_sonucu = {"durum": "bitti"}
+        self.assertEqual(self.anlat()["hatirlatma"], self.METIN, "harcanmadı: ilk gerçek sonuçta gelir")
+
+    def test_ayardan_kapatilir_ve_onerildi_sayilmaz(self):
+        self.gecsin(25)
+        self.ayar(kural_bitis_onerisi=False)
+        self.assertNotIn("hatirlatma", self.anlat())
+        self.ayar()
+        self.assertEqual(self.anlat()["hatirlatma"], self.METIN)
+
+    def test_sinavda_ve_olcme_testinde_susar(self):
+        self.gecsin(25)
+        self.m.sinav_modu("Hedef 1/6")
+        self.assertNotIn("hatirlatma", self.anlat())
+        self.m.sinav_modu(kapat=True)
+        self.m.OTURUM.sessize_al(True)   # olcme_testi böyle açar
+        self.assertNotIn("hatirlatma", self.arac("bekle"))
+        self.m.OTURUM.sessize_al(False)  # olcme_kaydet böyle kapatır
+        self.assertEqual(self.anlat()["hatirlatma"], self.METIN)
+
+    def test_claude_yeniden_acilinca_ikinci_kez_onerilmez(self):
+        self.gecsin(25)
+        self.assertIn("hatirlatma", self.anlat())
+        kok = self.m.OTURUM.kok
+        self.m.OTURUM = self.m.oturum_.Oturum(kok)   # araç süreci yeniden başladı
+        self.m.OTURUM.saat = lambda: self.simdi
+        self.arac("kayit_oku", ogrenci="Buse", ders=DERS)
+        self.gecsin(5)
+        self.assertGreaterEqual(self.m.OTURUM.etkin_sure(), 25 * 60)
+        self.assertNotIn("hatirlatma", self.anlat())
+
+    def test_once_anlat_durdurmasi_hatirlatma_tasimaz(self):
+        self.gecsin(25)
+        self.assertEqual(sorted(self.soru(hedef="H1.a")), ["durum", "hedef", "neden", "not"])
+
+
 class KayitHatirlatmasi(AracTesti):
     """Cevaplanan üç soru kayit_yaz ile işlenmediyse üçüncü cevabın sonucunda hatırlatır."""
 
@@ -388,6 +468,17 @@ class KayitHatirlatmasi(AracTesti):
         self.ayar(kural_kayit=False)
         for _ in range(5):
             self.assertNotIn("hatirlatma", self.soru())
+
+    def test_iki_hatirlatma_ayni_sonuca_tek_satirda_duser(self):
+        self.gecsin(25)
+        self.soru()
+        self.soru()
+        self.soru_sonucu = {"durum": "sürüyor"}
+        no = self.soru()["no"]
+        self.bekleme_sonucu = {"durum": "cevaplandi", "secim": 0}
+        r = self.arac("bekle", no=no)
+        self.assertEqual(r["hatirlatma"], self.METIN + " " + BitisOnerisi.METIN)
+        self.assertNotIn("\n", r["hatirlatma"])
 
 
 if __name__ == "__main__":

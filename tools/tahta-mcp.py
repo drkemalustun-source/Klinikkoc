@@ -954,7 +954,10 @@ def once_anlat_denetle(a):
 #
 # Hatırlatma cümleleri eğitmen metnidir: Kemal Üstün 29 Kasım 2026'da kelimesi kelimesine onayladı
 # (egitmenler/DEGISIKLIKLER.md). Onaysız değiştirilmez.
+BITIS_ONERISI = ("Oturum yaklaşık 20 dakikadır sürüyor. Doğal bir durakta bir kez mola ya da bitiş öner; cevapla aynı "
+                 "cümlede verme. Öğrenci 'devam' derse yeniden önerme.")
 KAYIT_HATIRLATMASI = "Son üç cevap kayda işlenmedi; kayit_yaz ile işle."
+BITIS_ONERISI_SN = 20 * 60   # etkin süre bunu geçince (bkz. tools/oturum.py, "Etkin süre nasıl ölçülür")
 KAYITSIZ_CEVAP_SINIRI = 3
 OLCME_ETIKETI = re.compile(r"\s*(ön|son)\s*test", re.I)  # "önce anlat" ile aynı ölçü: ölçme testi sorusu
 
@@ -962,6 +965,23 @@ OLCME_ETIKETI = re.compile(r"\s*(ön|son)\s*test", re.I)  # "önce anlat" ile ay
 def _oturum_anahtari():
     """Açık oturumun (öğrenci kimliği, ders) çifti; öğrenci belirsizse kimlik None (durum yalnız bellekte tutulur)."""
     return OTURUM.kimlik or _oturum_kimligi(OTURUM.ogrenci), OTURUM.ders
+
+
+def _gonderilmedi(sonuc):
+    """Araç tahtaya ulaşmadı mı? (sunucu kapalı, sayfa bağlı değil, öğrencinin sözü yüzünden gönderilmedi / bekletildi)"""
+    return bool(sonuc.get("gonderilmedi")) or sonuc.get("durum") in ("bağlı değil", "sunucu kapalı", "bekletildi")
+
+
+def bitis_onerisi_kurali(arac, a, sonuc):
+    """Bitiş önerisi: etkin süre ~20 dakikayı geçtikten sonraki ilk tahta / bekle sonucunda, oturumda BİR kez.
+    Sınav ya da ölçme testi sürerken, tahta moladayken ve araç tahtaya ulaşmadıysa söylenmez (sonraki sonuca kalır)."""
+    kimlik, ders = _oturum_anahtari()
+    if not ders or OTURUM.sessiz_mi() or _gonderilmedi(sonuc) or not OTURUM.su_an_etkin():
+        return None
+    if OTURUM.etkin_sure(kimlik, ders) < BITIS_ONERISI_SN or OTURUM.bitis_onerildi(kimlik, ders):
+        return None
+    OTURUM.bitis_onerisi_isle(kimlik, ders)
+    return BITIS_ONERISI
 
 
 def kayit_kurali(arac, a, sonuc):
@@ -987,6 +1007,8 @@ KURALLAR = kurallar_.Tablo([
                     kurallar_.DURDUR, "Önce-anlat kipinde anlatılmamış ve hiç çalışılmamış hedefin sorusu gönderilmez."),
     kurallar_.Kural("kayit", kurallar_.SONRA, ("soru_sor", "bekle", "tahta_durumu"), kayit_kurali,
                     kurallar_.HATIRLAT, "Üç cevap kayda işlenmediyse hatırlatır."),
+    kurallar_.Kural("bitis_onerisi", kurallar_.SONRA, ("tahta", "bekle", "dinle"), bitis_onerisi_kurali,
+                    kurallar_.HATIRLAT, "Etkin süre ~20 dakikayı geçince oturumda bir kez mola / bitiş önerisini hatırlatır."),
 ], ayar_oku=lambda anahtar, varsayilan=None: _ayar(anahtar, varsayilan))
 
 
