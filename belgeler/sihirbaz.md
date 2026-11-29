@@ -73,6 +73,13 @@ anlatım bölüm olarak kaydedilemez.
 
 Claude yeniden öneri gönderdiğinde ya da "Hızlı öneriler"e basıldığında bekleyen öneriler silinmez; yenileri sona eklenir.
 
+## Makaleden şekli hedefe bağlama (4.1.3)
+
+3. adımdaki "Makaleden şekiller" listesinde her şeklin yanında bir hedef seçimi vardır (çizimlerdeki seçimin aynısı).
+Şekli bir hedefe bağlarsanız eğitmen o hedefi anlatırken program ona şekli göstermesini hatırlatır; ders sonu raporu
+gösterilmeyen şekilleri listeler. Seçim isteğe bağlıdır. Pakete yine yalnız şeklin yeri girer; şekil her öğrencinin
+kendi PDF'inden çizilir.
+
 ## Nerede durur?
 
 - Taslaklar: KlinikKoç veri klasöründe `sihirbaz/<ders>/` (taslak, notların bölümleri, vakalar).

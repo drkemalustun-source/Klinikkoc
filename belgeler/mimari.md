@@ -124,6 +124,29 @@ Kurulu dersi okuyan tek yer `tools/ders_modeli.py` dosyasıdır (4.1.3): `egitme
 denetimi, eğitmen araçları ve ana ekran dersi buradan okur; dosya biçimleri değişmemiştir. Derse yeni bir alan
 eklerken önce modele ekleyin.
 
+Eğitmen kurallarından programın kendisinin uyguladıkları ya da hatırlattıkları **kural tablosundadır** (4.1.3):
+düzenek `tools/kurallar.py`, satırlar `tools/tahta-mcp.py` içindeki `KURALLAR` listesi. Her satır üç şey söyler:
+ne zaman bakılır (hangi araçtan önce ya da sonra), koşul, etki (aracı durdur ya da sonuca tek satırlık `hatirlatma`
+ekle). Bugünkü satırlar:
+
+| Kural (ayar anahtarı) | Ne zaman | Etki |
+| --- | --- | --- |
+| `kural_once_anlat` | `soru_sor`'dan önce | durdurur: önce-anlat kipinde anlatılmamış hedefin sorusu gönderilmez |
+| `kural_makale_sekli` | `ders_oku` (makale sayfası) ve `tahta` (hedef) sonucunda | hatırlatır: o sayfada / hedefte makalenin şekli var |
+| `kural_kayit` | `soru_sor`, `bekle`, `tahta_durumu` sonucunda | hatırlatır: cevaplanan üç soru kayda işlenmedi |
+| `kural_bitis_onerisi` | `tahta`, `bekle` sonucunda | hatırlatır: etkin süre yaklaşık 20 dakikayı geçti (oturumda bir kez) |
+
+Her kural veri klasöründeki `ayarlar.json` dosyasından tek tek kapatılır (`"kural_bitis_onerisi": false`); anahtar
+yoksa kural açıktır. Hatırlatma cümleleri eğitmen metnidir, onaysız değiştirilmez (`egitmenler/DEGISIKLIKLER.md`).
+Sınav ve ölçme testi sürerken hatırlatma yapılmaz. Kuralların durumu (etkin süre, yapılan hatırlatmalar, gösterilen
+görseller) oturum dosyasında durur (`tools/oturum.py`). **Etkin süre**, tahta sayfasının bağlı olduğu ve mola
+verilmediği süredir: araç süreci her araç çağrısının başında ve sonunda sunucuya tahtanın durumunu sorar; art arda
+iki örneğin ikisinde de tahta bağlı ve molasızsa aradaki süre (en çok 5 dakika) sayılır.
+
+Makale şekilleri bir hedefe bağlanabilir (`egitmen.json` `gorseller.<ad>.hedef`). Şekli gösteren `image` komutu
+tahtada bitince oturuma, oradan öğrencinin kaydına işlenir (`gosterilen_gorseller`); tamamlama raporu gösterilmeyen
+şekilleri listeler. Şeklin dosyası hiçbir pakete girmez.
+
 Metinlerde `**kalın**` ve `_italik_` kullanılabilir. HTML yorumlanmaz.
 
 ### Soru türleri
