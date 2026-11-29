@@ -370,6 +370,19 @@ Bölümler arasındaki "Sıradaki bölüm hazırlanıyor…" işareti de sırada
 - Plan gönderilmezse hiçbir şey değişmez: sayaç görünmez, Ders akışı tahtaya gelen başlıkları izler.
 - Oynatıcı (hazır anlatım) `plan` komutunu yok sayar.
 
+## Komut bekletme (4.1.3)
+
+Öğrencinin cevaplanmamış sözü varken gelen anlatım eskiden reddediliyor, eğitmen bütün bölümü yeniden yazıyordu.
+Artık sunucu anlatımı **bekletir** ve "bekletildi" der (öğrencinin sözü aynı cevapla eğitmene gider). Eğitmen öğrenciye
+cevap verdikten sonra `anlatima_devam` çağırır: yarıda kalan anlatım sürer, bekletilenler onun ardından sırayla oynar.
+`anlatima_devam(birak: true)` ve `durdur` bekletilenleri atar.
+
+- Yalnız anlatım (`tahta`) bekletilir; soru ve temizleme eskisi gibi reddedilir.
+- Öğrencinin sözü eğitmene verildikten sonraki ilk komut cevap sayılır ve bekletilmez.
+- Bekletilenin aynısı yeniden gönderilirse bekletilen kopya düşer; 15 dakika oynatılmayan bekletilen düşer; en çok 10 komut bekletilir.
+- Karma sürüm: sunucu yalnız bekletmeyi bildiğini söyleyen araç süreci için bekletir. Eski araç süreci bugünkü ret
+  cevabını alır (yoksa bölüm iki kez oynardı).
+
 ## Kullanım ipuçları
 
 - Konuyu siz seçersiniz: "Defekt morfolojisi bölümünü 10 dakikada anlat", "Şekil 4'teki farkı göster",

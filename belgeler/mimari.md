@@ -115,6 +115,10 @@ yazın. `kutu`, `ekle` ya da `sil` kullanan ders `gereken_surum: "4.1.3"` taşı
 `plan` komutu (4.1.3) tahtaya çizmez; canlı tahtadaki bölüm sayacını kurar (ayrıntı: [canli-tahta.md](canli-tahta.md),
 "Bölüm planı"). Sayaç mantığı `js/bolum-plani.js` dosyasındadır.
 
+Dersin yazma tarafı sihirbazın taslağıdır (4.1.3): onaylı bölümler taslağın `bolumler` listesinde durur ve
+`ders.json`'ı her paketlemede `tools/sihirbaz.py` üretir (`ders_json_uret`). Canlı anlatımın günlüğü, bölüme çevrilmesi
+ve denetimi `tools/anlatim_kaydi.py` dosyasındadır (yalnız öğretmen sürümü).
+
 Kurulu dersi okuyan tek yer `tools/ders_modeli.py` dosyasıdır (4.1.3): `egitmen.json`, `ders.json` ve
 `kaynaklar/kaynaklar.json` tek nesnede sunulur (kart, hedefler, bölümler, bölüm planı, görseller). Karne, vaka
 denetimi, eğitmen araçları ve ana ekran dersi buradan okur; dosya biçimleri değişmemiştir. Derse yeni bir alan

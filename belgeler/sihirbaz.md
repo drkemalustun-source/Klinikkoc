@@ -41,6 +41,38 @@ Her not, vaka ve soru için bir kademe seçilir:
 - Paketlerken ders bu bilgisayara bütün kademeleriyle (`lessons/ozel-<ders>`) kurulur; canlı tahtada hemen
   denenebilir.
 
+## Onay bekleyen içerik (4.1.3)
+
+Üç tür içerik, öğretmen sihirbazda onaylamadan hiçbir pakete girmez:
+
+- **Claude'un eklediği not.** Claude, öğretmenin gösterdiği bir dosyayı taslağa ekleyebilir (`sihirbaz_not_ekle`); kendi
+  yazdığı metni not olarak ekleyemez. Not 3. adımda "Claude ekledi, öğretmen onayı bekliyor" diye görünür ve
+  "Hiç paylaşılmaz" durumunda başlar. Öğretmen paylaşım kademesini seçip **Onayla** deyene kadar not pakete girmez,
+  bu bilgisayardaki derse kurulmaz ve önerilere kaynak olmaz. Claude ayrıca boş bir taslak açabilir (`sihirbaz_taslak_ac`).
+- **Serbest çizim.** Çizim öğesinin türü `sablon` (hazır anatomik şablon), `serbest` ya da `kavram` olabilir. Serbest
+  çizim tam bir `draw` komutu taşır ve komut sözlüğünden geçer. 5. adımda küçük tahtada görünür; öğretmen
+  **Önizledim, onayla** demeden pakete girmez. Çizim değişirse onay düşer. Görsel sırası: önce makalenin kendi şekli,
+  yoksa hazır şablon, o da yoksa serbest çizim. (Kavramsal şablonlar henüz yok; `kavram` türü onaylanamaz.)
+- **Anlatım bölümü.** Canlı tahtada biten anlatımlar bu bilgisayarda bir günlüğe yazılır (veri klasörü,
+  `anlatim-gunlugu/`; pakete girmez). Öğretmen Claude'a "bu anlatımı bölüm olarak kaydet" deyince (`anlatimi_kaydet`)
+  seçilen anlatımlar bir **bölüm önerisine** çevrilir. Öneri 8. adımda küçük tahtada adım adım önizlenir; okunan
+  metin düzeltilebilir, adım çıkarılabilir. Oynatıcının yapamadığı canlı tahta özellikleri (çizim canlandırması,
+  işaretleme sorusu, etiket sürükleme, tabloda "?" hücresi, video bitince anlatım) o adımda "Yalnız canlı tahtada"
+  diye gösterilir. Onaylanan bölüm taslağın `bolumler` listesine geçer; varsayılan kademesi "Yalnız fakülte"dir.
+
+Paketle, onaylı bölümlerden dersin oynatıcı dosyasını (`ders.json`, `ders.js`) üretir; yeni şekil ya da alan kullanan
+ders `gereken_surum` taşır. Onaylı bölüm yoksa `ders.json` üretilmez. Kaydedilen bölümün hazır sesi yoktur; oynatıcı
+tarayıcının sesiyle okur. Bölümde makalenin metni ya da şeklin kendisi bulunmaz (yalnız görselin kimliği ve `kaynak`
+komutu). Paketleme şu durumlarda durur: bölümün ya da serbest çizimin metni yayımlanmış makaleye benziyorsa, daha
+kapalı kademedeki bir nottan ya da bu bilgisayardaki makale metninden art arda 10 sözcüğü aynen içeriyorsa.
+
+Derste **elle yazılmış bir `ders.json`** varsa 9. adımda "Taslağa al" görünür. Bir kez yapılır: bölümler taslağa
+geçer, özgün dosyanın kopyası taslak klasöründe saklanır, sonraki paketlemelerde `ders.json` taslaktan üretilir.
+Taslağa alınmayan ders eskisi gibi kalır. Taslağı olmayan derslerde (betikle üretilenler, "Kendi makalelerim")
+anlatım bölüm olarak kaydedilemez.
+
+Claude yeniden öneri gönderdiğinde ya da "Hızlı öneriler"e basıldığında bekleyen öneriler silinmez; yenileri sona eklenir.
+
 ## Nerede durur?
 
 - Taslaklar: KlinikKoç veri klasöründe `sihirbaz/<ders>/` (taslak, notların bölümleri, vakalar).
