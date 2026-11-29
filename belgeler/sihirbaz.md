@@ -99,9 +99,21 @@ nottan alıntı taşıyorsa hiçbir pakete girmez, dersin geri kalanı olağan b
 ("Yalnız bu bilgisayarda: Bu önemli noktada … alıntı var …" ve "Neden?"), 9. adımda ve Paketle sonucunda görünür. Önemli
 nokta, dikkat edilecek ve yanılgının kademesi yoktur; her pakete girdikleri için "Herkese açık" gibi denetlenirler:
 "Yalnız fakülte" bir nottan aynen alınan önemli nokta fakülte paketine girer, açık pakete girmez. Sorunun kademesi
-notunkiyle aynıysa soru olağan biçimde pakete girer. Denetimden geçmeyen alanlar: hedef
-başlıkları, terimler, makale şeklinin başlığı ve açıklaması, video başlığı, dersin başlığı ve öğrenciye açıklaması, vaka
-kartları.
+notunkiyle aynıysa soru olağan biçimde pakete girer.
+
+Denetim şu alanlara da uygulanır:
+
+- **Makale şeklinin başlığı ve açıklaması** (alt yazı makaleden aynen alınabilir) ve **hedef metni.** Bunlar paketten
+  çıkarılamaz (şekli bölümler, hedefi bölümler, sorular ve vakalar kimliğiyle gösterir): öge pakette kalır, alıntı
+  taşıyan yazısının yerinde giremediği pakette "(metin öğretmenin bilgisayarında)" yazar. Bu bilgisayardaki derste yazı
+  olduğu gibi durur.
+- **Öğrenciye kısa açıklama:** giremediği pakete yazılmaz.
+- **Vaka kartının yazıları:** vakanın kendi kademesi vardır (soru gibi); alıntı taşıyan vaka, alıntı yaptığı kaynağın
+  gidebildiği pakete girer.
+
+Denetimden geçmeyen alanlar: terimler (tek sözcük ya da kısa söz), video başlığı ve dersin başlığı (kısa adlar; 10
+sözcüklük bir alıntı beklenmez, makalenin başlığı ise künyedir), makalenin künyesi, taslağa alınmış elle yazılmış dersin
+üst bilgisi (yalnız fakülte paketine girer).
 
 Alıntı denetimi (kopya denetimi) şöyle çalışır:
 

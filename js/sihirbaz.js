@@ -215,7 +215,7 @@
       const h = hedefSecimi(g.hedef);
       h.setAttribute('aria-label', 'Şeklin bağlı olduğu hedef');
       h.addEventListener('change', () => degistir('oge', { ders, liste: 'gorseller', oge: { id: g.id, hedef: h.value } }));
-      ol.append(el('li', {}, el('div', { class: 'mk-ad' }, (g.baslik || g.id) + (g.aciklama ? ' · ' + g.aciklama : '')),
+      ol.append(el('li', { 'data-yerel': 'gorseller:' + g.id }, el('div', { class: 'mk-ad' }, (g.baslik || g.id) + (g.aciklama ? ' · ' + g.aciklama : '')),
         el('div', { class: 'mk-ince' }, `${m.kaynak}, sayfa ${m.sayfa}${m.bolge ? ', bölge ' + m.bolge.join(' ') : ', bütün sayfa'}`),
         el('div', { class: 'mk-islem sh-satir' }, h, el('button', { class: 'btn small ghost', onclick: () => sil('gorseller', g.id) }, 'Çıkar'))));
     }
@@ -224,7 +224,7 @@
   function vakalariCiz() {
     const ol = $('#vakaListe'); ol.innerHTML = '';
     for (const v of T.vakalar) {
-      const li = el('li', {}, el('div', { class: 'mk-ad' }, v.baslik, v.kurgusal ? el('span', { class: 'mk-rol' }, 'kurgusal') : null), kademeSecimi('vakalar', v));
+      const li = el('li', { 'data-yerel': 'vakalar:' + v.id }, el('div', { class: 'mk-ad' }, v.baslik, v.kurgusal ? el('span', { class: 'mk-rol' }, 'kurgusal') : null), kademeSecimi('vakalar', v));
       for (const h of v.hata || []) li.append(el('div', { class: 'mk-not sh-hata' }, h));
       for (const u of v.uyari || []) li.append(el('div', { class: 'mk-not sh-uyari' }, u));
       li.append(el('div', { class: 'mk-islem' }, el('button', { class: 'btn small ghost', onclick: () => sil('vakalar', v.id) }, 'Çıkar')));
@@ -282,12 +282,13 @@
       y.paket === 'fakulte' ? null : el('strong', {}, 'Yalnız bu bilgisayarda: '), y.not,
       el('details', { class: 'sh-bolumler' }, el('summary', {}, 'Neden?'), el('ol', {}, (y.nedenler || []).map((u) => el('li', {}, u)))));
   }
-  // Alıntı taşıyan önemli nokta, dikkat edilecek, yanılgı ve soru: ögenin altında bölümlerdeki bildirimin aynısı.
-  // Bilgi denetimden gelir (yerel_kalanlar, fakulte_kalanlar); giriş kutuları yeniden çizilmez, yalnız bildirim eklenir
+  // Alıntı taşıyan önemli nokta, dikkat edilecek, yanılgı, soru, hedef, makale şekli ve vaka: ögenin altında bölümlerdeki
+  // bildirimin aynısı; "Öğrenciye kısa açıklama"da kutunun altında. Bilgi denetimden gelir (yerel_kalanlar, fakulte_kalanlar); giriş kutuları yeniden çizilmez, yalnız bildirim eklenir
   // ya da kalkar.
   function yerelleriIsaretle(kisitli) {
     document.querySelectorAll('.sh-yerel-oge').forEach((e) => e.remove());
     for (const y of kisitli || []) {
+      if (y.tur === 'aciklama') { $('[data-alan="aciklama_ogrenci"]').closest('label').after(kisitBildirimi(y, 'sh-yerel-oge sh-genis')); continue; }
       const li = [...document.querySelectorAll('li[data-yerel]')].find((e) => e.dataset.yerel === y.tur + ':' + y.id);
       if (li) li.append(kisitBildirimi(y, 'sh-yerel-oge'));
     }
@@ -342,7 +343,7 @@
       b.addEventListener('change', () => degistir('oge', { ders, liste: 'hedefler', oge: { id: h.id, baslik: b.value } }));
       const bl = secim(h.bloom, BLOOM, BLOOM_AD);
       bl.addEventListener('change', () => degistir('oge', { ders, liste: 'hedefler', oge: { id: h.id, bloom: bl.value } }));
-      ol.append(el('li', {}, el('div', { class: 'sh-satir' }, el('strong', {}, h.id), b, bl,
+      ol.append(el('li', { 'data-yerel': 'hedefler:' + h.id }, el('div', { class: 'sh-satir' }, el('strong', {}, h.id), b, bl,
         el('button', { class: 'btn small ghost', onclick: () => sil('hedefler', h.id) }, 'Sil'))));
     }
     if (!T.hedefler.length) ol.append(el('li', { class: 'mk-ince' }, 'Henüz onaylı hedef yok.'));

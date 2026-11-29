@@ -35,6 +35,7 @@
 /* Alıntı taşıyan liste ögesinin (önemli nokta, dikkat, yanılgı, soru) altındaki bildirim: satırın bütün genişliğinde. */
 .mk-liste li > .sh-yerel-oge { grid-column: 1 / -1; margin: .2em 0 0; }
 .mk-liste .sh-yerel-oge li { display: list-item; border: 0; padding: 0; }
+.sh-form > .sh-yerel-oge { margin: 0; font-size: .9em; }
 @media (max-width: 640px) { .sh-iki { grid-template-columns: minmax(0, 1fr); } }
 
 .sh-tahta { font-weight: 600; color: var(--accent); }

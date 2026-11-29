@@ -1377,10 +1377,9 @@ def ders_gorselleri(t, kademeler):
         if not isinstance(v, dict):
             continue
         out[k] = copy.deepcopy(v)
-    kids = {k["id"] for k in t.get("kaynaklar", [])}
-    for g in t.get("gorseller", []):
-        if g.get("id") and (g.get("makaleden") or {}).get("kaynak") in kids:
-            out.setdefault(g["id"], _gorsel_tanimi(g))  # içe alınmış derste aynı kimlik varsa onun tanımı kalır
+    for g in _paket_gorselleri(t):
+        # içe alınmış derste aynı kimlik varsa onun tanımı kalır; alıntı taşıyan başlık ve açıklama: bkz. paket_gorseli
+        out.setdefault(g["id"], _gorsel_tanimi(paket_gorseli(t, g, kademeler)))
     return out
 
 
@@ -1403,7 +1402,7 @@ def ders_json_uret(t, kademeler, ders_adi):
              "goals": [{"id": "G", "title": t.get("baslik") or ders_adi,
                         "subgoals": [{k: v for k, v in (("id", h.get("id")), ("text", h.get("baslik") or ""),
                                                         ("bloom", h.get("bloom"))) if v is not None}
-                                     for h in t.get("hedefler", [])]}]}
+                                     for h in (paket_hedefi(t, x, kademeler) for x in t.get("hedefler", []))]}]}
         if t.get("duzey"):
             d["level"] = t["duzey"]
         if isinstance(t.get("sure_dk"), int):
@@ -1643,15 +1642,26 @@ def cizim_yereli(t, c):
 # yanılgının kademesi yoktur: her pakete girdikleri için "Herkese açık" gibi denetlenirler (çizimler gibi). Sorunun
 # kendi kademesi vardır.
 OGE_LISTELERI = {"onemli": ("Önemli nokta", "önemli noktada"), "dikkat": ("Dikkat edilecek", "dikkat edilecek notta"),
-                 "yanilgilar": ("Yanılgı", "yanılgıda"), "sorular": ("Soru", "soruda"), "cizimler": ("Çizim", "çizimde")}
+                 "yanilgilar": ("Yanılgı", "yanılgıda"), "sorular": ("Soru", "soruda"), "cizimler": ("Çizim", "çizimde"),
+                 "hedefler": ("Hedef", "hedef metninde"), "gorseller": ("Makale şekli", "şekil yazısında")}
+# Yalnız belirli alanları denetlenen ögeler (ötekilerde "metin"; soruda pakete giden her alan).
+_OGE_ALANLARI = {"cizimler": ("baslik", "tarif"), "hedefler": ("baslik", "ogretmenKontrolu"), "gorseller": ("baslik", "aciklama")}
+# Paketten ÇIKARILAMAYAN ögeler: hedefe bölümler, sorular, vakalar kimliğiyle bağlıdır; makale şeklini bölümler kimliğiyle
+# gösterir. Bunlar pakette kalır (kimlik, Bloom düzeyi, şeklin yeri...); yalnız alıntı taşıyan YAZILARI, giremediği
+# pakette YER_TUTUCU ile değişir. Bu bilgisayardaki derste yazı olduğu gibi durur.
+YER_TUTUCU = "(metin öğretmenin bilgisayarında)"
+_YERINDE_KALAN = {
+    "hedefler": "Hedef pakette kalır (bölümler ve sorular ona bağlıdır); giremediği pakette metninin yerinde \"%s\" yazar." % YER_TUTUCU,
+    "gorseller": "Şeklin yeri (makale, sayfa, bölge) pakette kalır; giremediği pakette başlığının ve açıklamasının yerinde "
+                 "\"%s\" yazar." % YER_TUTUCU}
 _OGE_YAPI = ("id", "oneri_id", "kademe", "kim", "hedef", "bloom", "tur", "sablon", "varyant", "bitis", "onay", "uyarilar")
 
 
 def _oge_metinleri(liste, x):
     """Ögenin pakete giren yazıları (denetim_metinleri biçiminde). Soruda pakete giden her alan okunur: metin,
     seçenekler, örnek cevap, rubrik, gerekçe ve ileride eklenecek her alan (yalnız kimlik ve seçim alanları dışarıda)."""
-    if liste == "cizimler":
-        x = {k: x.get(k) for k in ("baslik", "tarif")}
+    if liste in _OGE_ALANLARI:
+        x = {k: x.get(k) for k in _OGE_ALANLARI[liste] if isinstance(x.get(k), str)}
     elif liste != "sorular":
         x = {"metin": x.get("metin")}
     okunan = {k: v for k, v in x.items() if k not in _OGE_YAPI}
@@ -1672,7 +1682,57 @@ def oge_kisiti(t, liste, x):
     kademeli = liste == "sorular"  # yalnız sorunun paylaşım kademesi seçimi var
     kademe = x.get("kademe", "fakulte") if kademeli else "acik"
     return _kisit(yer, icerik_sorunlari(t, _oge_metinleri(liste, x), kademe, "%s %s" % (ad, x.get("id") or ""),
-                                        kademesiz=not kademeli))
+                                        kademesiz=not kademeli),
+                  ek_nedenler=[_YERINDE_KALAN[liste]] if liste in _YERINDE_KALAN else ())
+
+
+def aciklama_kisiti(t):
+    """Dersin "Öğrenciye kısa açıklama"sının paket kısıtı (bkz. _kisit). Kademesi yoktur; giremediği pakete yazılmaz."""
+    metin = t.get("aciklama_ogrenci")
+    if not isinstance(metin, str) or not metin.strip():
+        return None
+    return _kisit("açıklamada", icerik_sorunlari(t, metin, "acik", "Öğrenciye açıklama", kademesiz=True))
+
+
+def vaka_kisiti(t, v):
+    """Vaka kartının paket kısıtı (bkz. _kisit): kartın bütün yazıları (bulgular, sorular, seçenekler, geri bildirimler...)
+    bu bilgisayardaki makale metniyle ve vakanın kademesinden daha kapalı notlarla karşılaştırılır. Alıntı taşıyan vaka,
+    alıntı yaptığı kaynağın kademesini alır. Yayın izi denetimi yapılmaz (kartta kaynak göstermek olağandır). Her yazı
+    alanı ayrı okunur: parçalı alıntı kuralı bir alanın içinde işler."""
+    kademe = v.get("kademe", "fakulte")
+    if kademe == "paylasilmaz":
+        return None
+    kart = _json_oku(os.path.join(dosya_klasoru(t["ders"]), "vakalar", str(v.get("id")), "kart.json"), None)
+    if not isinstance(kart, dict):
+        return None
+    import vaka_denetle
+    yazilar = [y for _, y in vaka_denetle.metinleri_gez(kart) if len(y.split()) >= anlatim_kaydi.PARCA_SOZCUK]
+    if not yazilar:
+        return None
+    m = {"izsiz": "", "tam": " \n".join(yazilar), "adimlar": yazilar, "yapi": []}
+    return _kisit("vakada", icerik_sorunlari(t, m, kademe, "Vaka %s" % v.get("id")))
+
+
+def _paket_gorselleri(t):
+    """Pakete giren makale şekilleri (yalnız yeri girer): kimliği ve bu taslaktaki bir makaleyi gösteren kaynağı olanlar."""
+    kids = {k["id"] for k in t.get("kaynaklar", [])}
+    return [g for g in t.get("gorseller", []) if g.get("id") and (g.get("makaleden") or {}).get("kaynak") in kids]
+
+
+def paket_hedefi(t, h, kademeler):
+    """Hedefin bu kademelerden kurulan pakete giren hâli: alıntı taşıyan metni giremediği pakette YER_TUTUCU olur (hedef
+    çıkarılmaz). Kısıt yoksa hedefin KENDİSİ döner."""
+    if "paylasilmaz" in kademeler or kisit_girer(oge_kisiti(t, "hedefler", h), kademeler):
+        return h
+    return dict({k: v for k, v in h.items() if k != "ogretmenKontrolu"}, baslik=YER_TUTUCU)
+
+
+def paket_gorseli(t, g, kademeler):
+    """Makale şeklinin bu kademelerden kurulan pakete giren hâli: alıntı taşıyan başlığı ve açıklaması giremediği pakette
+    YER_TUTUCU olur (şeklin yeri ve bağlı olduğu hedef kalır). Kısıt yoksa şeklin KENDİSİ döner."""
+    if "paylasilmaz" in kademeler or kisit_girer(oge_kisiti(t, "gorseller", g), kademeler):
+        return g
+    return dict({k: v for k, v in g.items() if k != "baslik"}, aciklama=YER_TUTUCU)
 
 
 def oge_yereli(t, liste, x):
@@ -1681,7 +1741,7 @@ def oge_yereli(t, liste, x):
 
 
 def _oge_ozeti(liste, x):
-    metin = " ".join(str(x.get("baslik" if liste == "cizimler" else "metin") or "").split())
+    metin = " ".join(str(x.get("baslik" if liste in _OGE_ALANLARI else "metin") or "").split())
     return metin if len(metin) <= 60 else metin[:59].rstrip() + "…"
 
 
@@ -1716,6 +1776,20 @@ def kisitli_kalanlar(t):
             if y:
                 out.append(dict(y, tur=liste, id=x.get("id"),
                                 ad="%s %s (%s)" % (OGE_LISTELERI[liste][0], x.get("id"), _oge_ozeti(liste, x))))
+    # Çıkarılamayan ögelerin yazıları (hedef metni, makale şeklinin başlığı ve açıklaması), öğrenciye açıklama, vakalar
+    for liste, ogeler in (("hedefler", t.get("hedefler", [])), ("gorseller", _paket_gorselleri(t))):
+        for x in ogeler:
+            y = oge_kisiti(t, liste, x)
+            if y:
+                out.append(dict(y, tur=liste, id=x.get("id"),
+                                ad="%s %s (%s)" % (OGE_LISTELERI[liste][0], x.get("id"), _oge_ozeti(liste, x))))
+    y = aciklama_kisiti(t)
+    if y:
+        out.append(dict(y, tur="aciklama", id="", ad="Öğrenciye açıklama"))
+    for v in t.get("vakalar", []):
+        y = vaka_kisiti(t, v)
+        if y:
+            out.append(dict(y, tur="vakalar", id=v.get("id"), ad="Vaka %s (%s)" % (v.get("id"), v.get("baslik") or "")))
     return out
 
 
@@ -1874,6 +1948,7 @@ def _ders_klasoru_yaz(t, hedef, kademeler, ders_adi):
         kaynak["doi"] = ana["doi"]
     hedefler = []
     for h in t.get("hedefler", []):
+        h = paket_hedefi(t, h, kademeler)  # alıntı taşıyan metin giremediği pakette yer tutucu olur; hedef çıkarılmaz
         x = {"id": h["id"], "baslik": h.get("baslik"), "bloom": h.get("bloom")}
         if h.get("sayfalar"):
             x["sayfalar"] = h["sayfalar"]
@@ -1897,18 +1972,17 @@ def _ders_klasoru_yaz(t, hedef, kademeler, ders_adi):
         "soruBankasi": sorular,
         "hazirlayan": "KlinikKoç ders hazırlama sihirbazı", "hazirlama": time.strftime("%Y-%m-%d"),
     }
-    if t.get("aciklama_ogrenci"):
+    if t.get("aciklama_ogrenci") and (yerel_mi or kisit_girer(aciklama_kisiti(t), kademeler)):
         eg["aciklama"] = t["aciklama_ogrenci"]
     if t.get("geri_bildirim_eposta"):
         eg["geriBildirim"] = {"eposta": t["geri_bildirim_eposta"]}
-    kids = {k["id"] for k in t.get("kaynaklar", [])}
     gorseller = {}
-    for g in t.get("gorseller", []):
+    for g in _paket_gorselleri(t):  # yalnız yeri: öğrenci kendi PDF'inden çizer
         m = g.get("makaleden") or {}
-        if g.get("id") and m.get("kaynak") in kids:  # yalnız yeri: öğrenci kendi PDF'inden çizer
-            gorseller[g["id"]] = {k: v for k, v in (("src", "gorseller/%s.png" % g["id"]), ("baslik", g.get("baslik")),
-                                                   ("aciklama", g.get("aciklama")), ("makaleden", m),
-                                                   ("hedef", g.get("hedef"))) if v}
+        g = paket_gorseli(t, g, kademeler)  # alıntı taşıyan başlık ve açıklama giremediği pakette yer tutucu olur
+        gorseller[g["id"]] = {k: v for k, v in (("src", "gorseller/%s.png" % g["id"]), ("baslik", g.get("baslik")),
+                                               ("aciklama", g.get("aciklama")), ("makaleden", m),
+                                               ("hedef", g.get("hedef"))) if v}
     if gorseller:
         eg["gorseller"] = gorseller
     onemli = [{k: v for k, v in (("id", n.get("id")), ("metin", n.get("metin")), ("hedef", n.get("hedef"))) if v}
@@ -1962,8 +2036,8 @@ def _ders_klasoru_yaz(t, hedef, kademeler, ders_adi):
     if t.get("terimler"):
         _json_yaz(os.path.join(hedef, "terimler.json"), {"terimler": [x["terim"] for x in t["terimler"]]})
     for v in t.get("vakalar", []):
-        if v["kademe"] not in kademeler:
-            continue
+        if v["kademe"] not in kademeler or not (yerel_mi or kisit_girer(vaka_kisiti(t, v), kademeler)):
+            continue  # alıntı taşıyan vaka, alıntı yaptığı kaynağın gidebildiği pakete girer (bkz. vaka_kisiti)
         kaynak_klasor = os.path.join(dosya_klasoru(ders), "vakalar", v["id"])
         kart = _json_oku(os.path.join(kaynak_klasor, "kart.json"), {}) or {}
         vid = v["id"] if acik_mi or v["id"].startswith(ortak.OZEL_ONEKI) else ortak.ozel_kimlik(v["id"])
