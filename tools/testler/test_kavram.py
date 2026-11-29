@@ -3,6 +3,7 @@
   - Sözlük ve denetleyici: verinin şeması schema/tahta-komutlari.json → kavram_sablonlari; tools/komut_denetle.py
     aynı şemayla denetler. Şablonu kullanan ders gereken_surum 4.1.3 taşır.
   - Kaynak kuralı: veri.kaynak dersin makale listesine bağlanır (kavram_kaynagini_bagla).
+  - Araç: sablon_bilgisi alanları söyler; tahta aracı kaynağı dersin makale listesine bağlar.
   - Node testleri: yerleşim hesabı (js/kavram.js saf işlevdir, sayfa gerekmez). Node yoksa atlanır.
   - Tarayıcı testleri (isteğe bağlı): gerçek tahtada çizim, canlandırma, ekle. Playwright/Chromium yoksa atlanır.
 Çalıştırma:  python -m unittest discover -s tools/testler -v
@@ -12,6 +13,7 @@ import sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))  # tek dosya çalıştırılırken de yalitim bulunsun
 import yalitim  # noqa: E402,F401  (ilk içe aktarma: test yalıtımı)
 import copy
+import importlib.util
 import json
 import re
 import shutil
@@ -209,6 +211,111 @@ class KaynakKurali(unittest.TestCase):
             once = json.dumps(k, sort_keys=True)
             self.assertEqual(kd.kavram_kaynagini_bagla(k, self.MAKALELER), [])
             self.assertEqual(json.dumps(k, sort_keys=True), once)
+
+
+# ---------- Araç tarafı (tools/tahta-mcp.py) ----------
+def _mcp():
+    spec = importlib.util.spec_from_file_location("tahta_mcp_kavram", os.path.join(KOK, "tools", "tahta-mcp.py"))
+    m = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(m)
+    return m
+
+
+class SablonBilgisi(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.m = _mcp()
+
+    def sor(self, **a):
+        return json.loads(self.m.ar_sablon_bilgisi(a)["content"][0]["text"])
+
+    def test_liste_kavramsal_sablonlari_ayri_gosterir(self):
+        o = self.sor()
+        self.assertEqual(o["kavramsal_sablonlar"], {"orman-grafigi": {"ad": "Orman grafiği"}})
+        self.assertNotIn("orman-grafigi", o["sablonlar"], "anatomik şablon listesi değişmedi")
+        self.assertIn("dis", o["sablonlar"])
+        self.assertIn("veri", o["kavramsal_notu"])
+
+    def test_orman_grafigi_alanlarini_sozlukten_soyler(self):
+        o = self.sor(template="orman-grafigi")
+        t = kd.kavram_sablonu("orman-grafigi")
+        self.assertEqual((o["template"], o["ad"]), ("orman-grafigi", "Orman grafiği"))
+        self.assertEqual(list(o["veri"]), list(t["veri"]))
+        self.assertTrue(o["veri"]["olcu"].startswith("RR | OR | HR | MD | SMD, zorunlu"))
+        self.assertEqual(list(o["veri"]["calismalar"]["her_oge"]), ["ad", "etki", "alt", "ust", "agirlik"])
+        self.assertTrue(o["veri"]["calismalar"]["her_oge"]["etki"].startswith("sayı, zorunlu"))
+        self.assertEqual(list(o["veri"]["kaynak"]["alanlar"]), ["makale", "sayfa", "ad"])
+        self.assertIn("varsayılan Özet", o["veri"]["ozet"]["alanlar"]["etiket"])
+        self.assertIn("draw{template:'orman-grafigi', veri:{...}", o["kullanim"])
+        self.assertTrue(any("Taslak: veriler kaynaktan doğrulanmadı" in k for k in o["kurallar"]))
+        self.assertTrue(any("Koordinat yazma" in k for k in o["kurallar"]))
+        for alan in ("parcalar", "varyantlar"):
+            self.assertNotIn(alan, o)
+
+    def test_ornek_komut_gecerli_ve_ornek_oldugunu_soyler(self):
+        ornek = self.sor(template="orman-grafigi")["ornek"]
+        self.assertIn("uydurma", ornek["veri"]["baslik"])
+        self.assertTrue(all(c["ad"].startswith("Örnek") for c in ornek["veri"]["calismalar"]))
+        self.assertEqual(uyarilar(ornek), [])
+
+    def test_anatomik_sablon_bilgisi_degismedi_bilinmeyen_ad_ikisini_de_sayar(self):
+        o = self.sor(template="dis")
+        self.assertIn("parcalar", o)
+        self.assertNotIn("veri", o)
+        with self.assertRaises(ValueError) as h:
+            self.sor(template="kanit-piramidi")
+        self.assertIn("orman-grafigi", str(h.exception))
+        self.assertIn("dis", str(h.exception))
+
+
+class TahtaAraci(unittest.TestCase):
+    """Kaynak kuralı canlı tahtada: kaynak dersin makale listesine bağlanır; listede olmayan makale kaynak sayılmaz."""
+
+    def setUp(self):
+        self.m = _mcp()
+        self.giden = []
+        self.m.gonder = lambda komut, bekle=True: (self.giden.append(json.loads(json.dumps(komut))) or {"durum": "bitti"})
+        self.m._anlatim_izle = lambda *a, **k: None
+        self.sorulan = []
+        self._kaynaklar = self.m.makale_bulucu.kaynaklar
+        self.m.makale_bulucu.kaynaklar = lambda ders: self.sorulan.append(ders) or (
+            [{"id": "ornek-2020", "kisa": "Örnek ve ark. 2020"}] if ders == "ornek-ders" else [])
+
+    def tearDown(self):
+        self.m.makale_bulucu.kaynaklar = self._kaynaklar
+
+    def gonder(self, veri, **a):
+        r = json.loads(self.m.ar_tahta(dict({"adimlar": [{"komutlar": [ciz(veri)]}]}, **a))["content"][0]["text"])
+        return r, self.giden[-1]["adimlar"][0]["komutlar"][0]["veri"]
+
+    def test_kaynaksiz_grafik_oldugu_gibi_gider_uyari_almaz(self):
+        r, veri = self.gonder(ORNEK, ders="ornek-ders")
+        self.assertEqual(r, {"durum": "bitti"})
+        self.assertEqual(veri, ORNEK)
+
+    def test_dersin_makalesi_kisa_adiyla_gider(self):
+        r, veri = self.gonder(degis(kaynak={"makale": "ornek-2020", "sayfa": 7, "ad": "Elle yazılmış ad"}), ders="ornek-ders")
+        self.assertEqual(r, {"durum": "bitti"})
+        self.assertEqual(veri["kaynak"], {"makale": "ornek-2020", "sayfa": 7, "ad": "Örnek ve ark. 2020"})
+        self.assertEqual(self.sorulan, ["ornek-ders"])
+
+    def test_derste_olmayan_makale_taslak_olarak_gider_ve_uyarilir(self):
+        r, veri = self.gonder(degis(kaynak={"makale": "uydurma", "sayfa": 7, "ad": "Var olmayan dergi"}), ders="ornek-ders")
+        self.assertNotIn("kaynak", veri)
+        self.assertEqual(len(r["cizim_uyarilari"]), 1)
+        self.assertIn("'uydurma' bu dersin makaleleri arasında yok (dersin makaleleri: ornek-2020); grafik taslak notuyla çizildi",
+                      r["cizim_uyarilari"][0])
+
+    def test_ders_bilinmiyorsa_kaynak_dogrulanamaz(self):
+        self.m.OTURUM.ders = None
+        r, veri = self.gonder(degis(kaynak={"makale": "ornek-2020", "sayfa": 7}))
+        self.assertNotIn("kaynak", veri)
+        self.assertIn("derste tanımlı makale yok", r["cizim_uyarilari"][0])
+
+    def test_bozuk_veri_uyarisi_sonuca_eklenir_komut_yine_gider(self):
+        r, veri = self.gonder(degis(olcu="XX"), ders="ornek-ders")
+        self.assertEqual(veri["olcu"], "XX")
+        self.assertIn("orman-grafigi: veri.olcu RR|OR|HR|MD|SMD olmalı", r["cizim_uyarilari"][0])
 
 
 # ---------- Yerleşim hesabı (Node) ----------

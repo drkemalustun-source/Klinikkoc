@@ -2687,17 +2687,96 @@ def dersle_ilgili_sablonlar(ders, eg, d, en_cok=4):
     return sorted(puan, key=lambda a: -puan[a])[:en_cok]
 
 
+def _veri_alani_ozeti(tanim):
+    """Sözlükteki bir veri alanının Claude'a gösterilen özeti: tür, zorunluluk, seçenekler, açıklama; iç alanlar."""
+    tur = tanim.get("tur") or "herhangi"
+    parca = [" | ".join(tanim["secenekler"]) if tanim.get("secenekler") else
+             " ya da ".join(komut_denetle._TUR_ADI.get(t, t) for t in (tur if isinstance(tur, list) else [tur]))]
+    if tanim.get("zorunlu"):
+        parca.append("zorunlu")
+    if tanim.get("varsayilan") is not None:
+        parca.append("varsayılan %s" % tanim["varsayilan"])
+    ozet = ", ".join(parca) + (". " + tanim["aciklama"] if tanim.get("aciklama") else "")
+    ic = tanim.get("oge") or tanim.get("alanlar")
+    if not ic:
+        return ozet
+    return {"aciklama": ozet, "her_oge" if tanim.get("oge") else "alanlar": {k: _veri_alani_ozeti(v) for k, v in ic.items()}}
+
+
+# Örnek veri uydurmadır (hiçbir makaleden alınmadı); yalnız komutun biçimini gösterir.
+_KAVRAM_ORNEKLERI = {
+    "orman-grafigi": {"type": "draw", "template": "orman-grafigi", "veri": {
+        "olcu": "RR", "baslik": "Örnek (uydurma veri)",
+        "calismalar": [{"ad": "Örnek A 2001", "etki": 0.72, "alt": 0.51, "ust": 1.02, "agirlik": 40},
+                       {"ad": "Örnek B 2004", "etki": 0.90, "alt": 0.70, "ust": 1.16, "agirlik": 60}],
+        "ozet": {"etki": 0.83, "alt": 0.68, "ust": 1.01}, "sol_etiket": "Deney lehine", "sag_etiket": "Kontrol lehine",
+        "kaynak": {"makale": "<dersin makale kimliği>", "sayfa": 7}}},
+}
+_KAVRAM_KURALLARI = {
+    "orman-grafigi": [
+        "Koordinat yazma: eksen, kare boyutu, elmas ve sayı sütunu şablon tarafından hesaplanır. shapes ile orman grafiği çizme.",
+        "Sayıları kaynaktaki gibi ver (ondalık nokta ile: 0.75); tahtada Türkçe ondalık virgülle yazılır. alt ≤ etki ≤ ust.",
+        "Kaynak: veri.kaynak {makale, sayfa} dersin makale listesindeki bir makaleyi göstermeli (tahta aracına ders alanını da "
+        "ver). Kaynak yoksa, eksikse ya da makale derste yoksa grafiğin altına 'Taslak: veriler kaynaktan doğrulanmadı' yazılır. "
+        "Kaynakta olmayan sayı uydurma; kavramı anlatmak için örnek veri kullanıyorsan baslik'ta örnek olduğunu söyle.",
+        "En çok 15 çalışma; ad kısa olsun (yazar ve yıl), uzun ad kısaltılır.",
+        "Üstüne not ya da ok eklemek için sonraki komutta ekle:true ile şekil gönder (template yazmadan); viewBox 0 0 160 90.",
+    ],
+}
+
+
+def kavram_ozeti(ad):
+    """Kavramsal şablonun Claude'a gösterilen bilgisi (alanlar komut sözlüğünden gelir)."""
+    t = komut_denetle.kavram_sablonu(ad)
+    if not t:
+        return None
+    out = {"template": ad, "ad": t.get("ad"), "tur": "kavramsal (veriyle beslenen)", "aciklama": t.get("aciklama"),
+           "veri": {k: _veri_alani_ozeti(v) for k, v in (t.get("veri") or {}).items()},
+           "kullanim": "draw{template:'%s', veri:{...}, title?}. variant, labels, highlight, isaretle bu şablonda çalışmaz." % ad}
+    if _KAVRAM_KURALLARI.get(ad):
+        out["kurallar"] = _KAVRAM_KURALLARI[ad]
+    if _KAVRAM_ORNEKLERI.get(ad):
+        out["ornek"] = _KAVRAM_ORNEKLERI[ad]
+    return out
+
+
+def kavram_kaynaklarini_bagla(adimlar, ders):
+    """Kaynak kuralı: kavramsal şablonların veri.kaynak alanını dersin makale listesine bağlar (komutları yerinde
+    değiştirir; bkz. komut_denetle.kavram_kaynagini_bagla). Makalenin kısa adını program yazar; derste olmayan makale
+    kaynak sayılmaz ve grafik taslak notuyla çizilir. Döner: uyarılar."""
+    out, makaleler = [], None
+    for i, adim in enumerate(adimlar or [], 1):
+        for c in (adim or {}).get("komutlar") or [] if isinstance(adim, dict) else []:
+            if not isinstance(c, dict) or c.get("type") != "draw" or komut_denetle.kavram_sablonu(c.get("template")) is None:
+                continue
+            if makaleler is None:
+                try:
+                    makaleler = {str(k["id"]): k.get("kisa") or k.get("baslik") or str(k["id"])
+                                 for k in (makale_bulucu.kaynaklar(ders) if ders else [])}
+                except Exception:
+                    makaleler = {}
+            out += komut_denetle.kavram_kaynagini_bagla(c, makaleler, yer="adım %d" % i)
+    return out
+
+
 def ar_sablon_bilgisi(a):
     ad = (a.get("template") or "").strip()
     tum = sablonlar()
     if not tum:
         raise ValueError("Şablon dökümü (tools/sablonlar.json) bulunamadı.")
+    kavramsal = komut_denetle.kavram_sablonlari()
     if not ad:
-        return metin({"sablonlar": {k: {"ad": v["ad"], "varyantlar": v["varyantlar"]} for k, v in tum.items()},
-                      "not": "Parça adları için sablon_bilgisi(template: '<ad>') çağır."})
+        out = {"sablonlar": {k: {"ad": v["ad"], "varyantlar": v["varyantlar"]} for k, v in tum.items()},
+               "not": "Parça adları için sablon_bilgisi(template: '<ad>') çağır."}
+        if kavramsal:
+            out["kavramsal_sablonlar"] = {k: {"ad": v.get("ad")} for k, v in kavramsal.items()}
+            out["kavramsal_notu"] = "Kavramsal şablon veri alır (draw{template, veri}); alanları için sablon_bilgisi(template: '<ad>') çağır."
+        return metin(out)
+    if ad in kavramsal:
+        return metin(kavram_ozeti(ad))
     o = sablon_ozeti(ad, a.get("variant"))
     if not o:
-        raise ValueError("'%s' şablonu yok. Geçerli: %s" % (ad, ", ".join(sorted(tum))))
+        raise ValueError("'%s' şablonu yok. Geçerli: %s" % (ad, ", ".join(sorted(tum) + sorted(kavramsal))))
     o["kullanim"] = ("draw{template, variant, labels:'hepsi'|[parça], highlight:[parça], gecis:sn, olcu:false, "
                      "isaretle:{soru, dogru:[parça]}, etiket_surukle:{etiketler:[parça]}}. Parça KİMLİKLERİNİ (soldaki adlar) "
                      "kullan; tahtada sağdaki Türkçe ad görünür. olcu:false hazır etiketlerdeki şematik sayıları (mm) yazmaz: "
@@ -2712,6 +2791,9 @@ def ar_tahta(a):
     if _hedefler(a.get("hedef")):
         # Hedefli anlatım: vakadan derse dönüldü; vaka muafiyeti biter, "önce anlat" yeniden işler.
         OTURUM.vaka_dersleri.discard(a.get("ders") or OTURUM.ders)
+    # Kaynak kuralı (4.1.3): kavramsal şablonun kaynağı dersin makale listesine bağlanır. Günlükten önce yapılır:
+    # kaydedilen bölüm de yalnız doğrulanmış kaynağı taşır.
+    kaynak_uyari = kavram_kaynaklarini_bagla(adimlar, a.get("ders") or OTURUM.ders)
     # Günlük için adımların gönderilmeden önceki hâli (videolari_coz video kimliğini bu bilgisayardaki dosya yoluna çevirir).
     gunluk_kaydi = None
     if gunluk_acik():
@@ -2722,7 +2804,7 @@ def ar_tahta(a):
     komut = {"tur": "adimlar", "adimlar": adimlar}
     if a.get("ders"):
         komut["ders"] = a["ders"]
-    uyari = cizim_uyarilari(adimlar)
+    uyari = cizim_uyarilari(adimlar) + kaynak_uyari
     komut_uyari = komut_denetle.komut_uyarilari(adimlar)  # yalnız uyarır; komut olduğu gibi gider
     # Bölüm planı (4.1.3): bu anlatım planın hangi bölümü? Tahta, anlatım oynamaya başlayınca sayacı ilerletir.
     bolum = a.get("bolum")
