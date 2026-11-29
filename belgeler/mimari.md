@@ -113,7 +113,7 @@ yazın. `kutu`, `ekle` ya da `sil` kullanan ders `gereken_surum: "4.1.3"` taşı
 (`python tools/komut_denetle.py --damgala <ders.json>`).
 
 `gereken_surum` okunur (`tools/ders_paketi.py`; karşılaştırma `surum.yeni_mi`): `ders.json` ya da `egitmen.json`'ı bu
-programdan yeni bir sürüm isteyen **paket kurulmaz** (ders paketi sayfası, `ders_kur` aracı, komut satırı). Zaten
+programdan yeni bir sürüm isteyen **paket kurulmaz** (ders paketi sayfası, `ders_paketi_ekle` aracı, komut satırı). Zaten
 kurulu böyle bir ders açılır ama uyarılır: `egitmen_hazirla` sonucunda `ders.surum_uyarisi`, oynatıcıda bildirim,
 arşivden geri yüklemede uyarı. İki yer denetimin dışındadır: sihirbazın kendi Paketle'si (dersi bu program üretti) ve
 arşivden geri yükleme (öğrencinin kendi dersi ve kayıtları).
