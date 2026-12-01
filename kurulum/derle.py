@@ -87,9 +87,11 @@ def derle(dist=os.path.join(DERLEME, "dist")):
     if MAC:
         arg += ["--windowed", "--osx-bundle-identifier", "org.klinikkoc.kurulum"]
     else:
-        # Çift tıklanınca konsol penceresi gizlenir (yalnız KlinikKoç penceresi görünür); Claude'un başlattığı
-        # MCP sunucusu ve komut satırından çalıştırma etkilenmez (konsol onlarındır).
-        arg += ["--onefile", "--hide-console", "hide-early"]
+        # Konsolsuz (GUI) program: hiçbir zaman terminal penceresi açılmaz. ("--hide-console" yetmiyor: Windows 11'de
+        # varsayılan Windows Terminal'in penceresini gizleyemiyor.) Claude MCP sunucusunu boru (pipe) ile başlattığı
+        # için stdin/stdout yine çalışır (kurulum/dene.py bunu dener). Bedeli: komut satırından çalıştırınca
+        # çıktı terminalde görünmez.
+        arg += ["--onefile", "--windowed"]
     for ad in standart_moduller():
         arg += ["--collect-submodules", ad] if ad in EK_MODULLER else ["--hidden-import", ad]
     for ad in DISLA:

@@ -211,7 +211,7 @@ def kisayol_olustur(exe):
 
 
 def uyar(metin, baslik="KlinikKoç"):
-    """Windows'ta konsol gizli olduğundan iletiler kutu olarak gösterilir; öteki durumlarda yazılır."""
+    """Program konsolsuz olduğundan Windows'ta iletiler kutu olarak gösterilir; öteki durumlarda yazılır."""
     print(metin)
     if WIN and DONMUS and not os.environ.get("KLINIK_KOC_SESSIZ"):  # dene.py ve CI: kutu açılmaz
         try:

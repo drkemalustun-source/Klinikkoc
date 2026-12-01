@@ -20,7 +20,7 @@ etiketi itilince sürüm sayfasına eklenir).
 2. Kendini de oraya kopyalar (`C:\KlinikKoc\KlinikKoc.exe`); indirilen dosya sonra silinebilir.
    Windows'ta masaüstüne "KlinikKoç" kısayolu koyar.
 3. Claude masaüstü uygulamasına `klinik-koc` MCP sunucusunu kaydeder (`tools/tahta-mcp.py --kur`).
-4. Yerel sunucuyu başlatır ve ana sayfayı **KlinikKoç'un kendi penceresinde** açar (tarayıcı değil; konsol
+4. Yerel sunucuyu başlatır ve ana sayfayı **KlinikKoç'un kendi penceresinde** açar (tarayıcı değil; terminal
    penceresi de görünmez). Pencere kapanınca sunucu da kapanır.
 
 ## Kendi penceresi (`kurulum/pencere.py`)
@@ -73,10 +73,12 @@ açıldığını, `webbrowser.open`'ın pencereye gittiğini ve pencere kapanın
   notarizasyon. PyInstaller'ın tek dosya programlarını bazı antivirüsler yanlışlıkla işaretleyebilir.
 - **Tek dosya programı her açılışta kendini geçici klasöre açar** (~1-2 sn). Claude MCP sunucusunu başlatırken bu
   gecikme olur; sorun olursa Windows için de "tek klasör" (onedir) derlemesi kullanılabilir.
-- **Mac'te konsol yoktur**: çıktı `~/KlinikKoc-kurulum.log` dosyasına yazılır. Mac penceresi CI'da derleniyor,
+- **Konsol yok** (Windows'ta da konsolsuz "GUI" program): terminal penceresi hiç açılmaz; çift tıklamanın çıktısı
+  `~/KlinikKoc-kurulum.log` dosyasına yazılır. Komut satırından `KlinikKoc.exe betik.py` çalıştırılınca çıktı
+  terminalde görünmez (Claude'un boru ile başlattığı MCP sunucusu etkilenmez). Mac penceresi CI'da derleniyor,
   gerçek bir Mac'te denenmedi.
-- **Claude'un başlattığı sunucu** (`tahta-mcp.py` sunucuyu kendisi açarsa) artık görünmez çalışır (konsolu
-  gizlenir) ve pencere kapanınca kapanmaz; Claude kapanınca ya da oturum kapanınca kapanır.
+- **Claude'un başlattığı sunucu** (`tahta-mcp.py` sunucuyu kendisi açarsa) görünmez çalışır ve pencere kapanınca
+  kapanmaz; Claude kapanınca ya da oturum kapanınca kapanır.
 - Sesle yazma: pencerede `getUserMedia` ve `SpeechRecognition` var, ama mikrofon izni ve dikte pencerede elle
   denenmedi.
 - Güncelleme: kurulu klasörün üstüne yazılmaz; yeni sürüm programın kendi güncellemesiyle gelir (bugünkü gibi).
