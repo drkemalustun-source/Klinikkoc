@@ -135,7 +135,10 @@ def pencere_dene(exe, o, gecici, kur):
     print("4) Pencere açık; KlinikKoç kodunun açtığı sayfa (webbrowser.open) pencereye gitti.")
     # Pencereyi kapat (zorlamadan: WM_CLOSE / SIGTERM) ve sunucunun da kapandığını gör.
     if WIN:
-        subprocess.call(["taskkill", "/T", "/PID", str(kur.pid)], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        # Kullanıcının kapat düğmesine basması gibi: pencereye WM_CLOSE (tek dosya programında pencere çocuk süreçtedir).
+        ps = ("Get-Process KlinikKoc | Where-Object { $_.MainWindowTitle -like 'KlinikKo*' } | "
+              "ForEach-Object { $null = $_.CloseMainWindow() }")
+        subprocess.call(["powershell", "-NoProfile", "-Command", ps], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
     else:
         os.killpg(kur.pid, signal.SIGTERM)
     son = time.time() + 30
