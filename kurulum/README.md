@@ -61,6 +61,23 @@ ayarına da bu yüzden şu yazılır:
 
 Program `.python/secilen.txt`'ye kendini yazar; böylece `BASLAT-Windows.bat` da bu "Python"u kullanır.
 
+## Güncelleme
+
+İki katman vardır:
+
+1. **KlinikKoç'un dosyaları**: programın kendi güncellemesi (`tools/surum.py`), exe'de de aynen çalışır. GitHub'daki
+   `SURUM`'a bakar, ana ekranda "Güncelle" düğmesi çıkar; dersler, kayıtlar ve modeller korunur.
+2. **Programın kendisi** (gömülü Python, başlatıcı, pencere; `kurulum/guncelleme.py`): her açılışta arka planda
+   GitHub Releases'taki son sürüme bakar (en çok ~4 sn, açılışı bekletmez; internet ya da release yoksa sessiz).
+   Daha yeni sürüm ve bu sürüme/sisteme uygun dosya varsa sorar; "Evet" denirse indirir, GitHub'ın verdiği SHA-256
+   ile doğrular, `KlinikKoc.exe`'yi değiştirir (çalışan eski dosya `KlinikKoc.exe.eski` olur, sonraki açılışta
+   silinir). Yeni program bir sonraki açılışta çalışır. "Hayır" denen sürüm bir daha sorulmaz. Dersler, kayıtlar,
+   indirilen modeller, ses ortamı ve KlinikKoç dosyaları değişmez.
+
+Release'leri CI yapar: `v<SURUM>` etiketi itilince (etiket `SURUM` ile aynı olmalı) dört dosya eklenir:
+`KlinikKoc-<Ogretmen|Ogrenci>-Windows.exe`, `…-Mac-AppleSilicon.zip`, `…-Mac-Intel.zip`. Depo
+`KLINIK_KOC_DEPO` ile değiştirilir (vars. `drkemalustun-source/klinikkoc`); `KLINIK_KOC_GUNCELLEME=0` kapatır.
+
 ## Deneme
 
 ```

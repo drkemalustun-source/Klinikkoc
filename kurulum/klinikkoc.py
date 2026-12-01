@@ -30,6 +30,7 @@ try:
     import pencere  # kurulum/pencere.py: tarayıcı yerine KlinikKoç'un kendi penceresi
 except ImportError:  # pragma: no cover
     pencere = None
+import guncelleme  # noqa: E402  (kurulum/guncelleme.py: programın kendi güncellemesi)
 
 AD = "KlinikKoc"
 DONMUS = getattr(sys, "frozen", False)
@@ -191,6 +192,10 @@ def programi_kopyala(kok):
         return sys.executable  # geliştirirken: düz Python
     if _ayni(kaynak, hedef):
         return sys.executable
+    bu, kurulu = _surum(_gomulu_klasor()), guncelleme.program_surumu(kok)
+    if os.path.exists(hedef) and bu and kurulu and guncelleme._sayilar(kurulu) > guncelleme._sayilar(bu):
+        # Kurulu program daha yeni (ör. kendi güncellemesiyle): eski indirme dosyası onun üstüne yazmaz.
+        return os.path.join(hedef, "Contents", "MacOS", AD) if hedef.endswith(".app") else hedef
     try:
         if MAC and kaynak.endswith(".app"):
             if os.path.isdir(hedef):
@@ -205,6 +210,8 @@ def programi_kopyala(kok):
         else:
             print("Not: program %s klasörüne kopyalanamadı (%s); bu dosya kullanılıyor." % (kok, e))
             return sys.executable
+    else:
+        guncelleme.program_surumu_yaz(kok, bu)
     if MAC and hedef.endswith(".app"):
         return os.path.join(hedef, "Contents", "MacOS", AD)
     return hedef
@@ -284,6 +291,10 @@ def ac():
     print()
     print("KlinikKoç açılıyor. Bu pencere açık kaldıkça KlinikKoç çalışır; işiniz bitince pencereyi kapatın.")
     os.chdir(kok)
+    if DONMUS:
+        guncelleme.eskileri_temizle(kok)
+        # Programın yeni sürümüne arka planda bakılır (en çok birkaç saniye; internet yoksa sessiz).
+        guncelleme.arka_planda(kok, guncelleme.program_surumu(kok) or _surum(_gomulu_klasor()), _tur(kok))
     if pencere and pencere.kullanilabilir():
         try:
             return pencere.ac("http://localhost:8810/ana.html", kok, exe)

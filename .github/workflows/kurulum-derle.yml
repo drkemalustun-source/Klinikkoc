@@ -29,6 +29,11 @@ jobs:
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4
+      - name: Etiket SURUM ile aynı mı (programın kendi güncellemesi sürümü SURUM'dan okur)
+        if: startsWith(github.ref, 'refs/tags/v')
+        shell: bash
+        run: |
+          test "${GITHUB_REF_NAME#v}" = "$(tr -d '[:space:]' < SURUM)" || { echo "Etiket $GITHUB_REF_NAME, SURUM $(cat SURUM): aynı olmalı."; exit 1; }
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"

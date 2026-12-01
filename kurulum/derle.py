@@ -90,7 +90,7 @@ def derle(tur, dist=os.path.join(DERLEME, "dist")):
            "--specpath", gecici,
            "--add-data", "%s:uygulama" % UYGULAMA,
            "--paths", BURASI,
-           "--hidden-import", "pencere",
+           "--hidden-import", "pencere", "--hidden-import", "guncelleme",
            "--python-option", "X utf8"]
     try:
         import PIL  # noqa: F401  (simgeyi .png'den .ico/.icns'e çevirmek için)
