@@ -86,6 +86,17 @@ def main():
     bas = "\n".join(x for x in bas.splitlines() if "<meta " not in x)
     govde = re.search(r"<body>(.*)</body>", sayfa, re.S).group(1)
     sayfa = bas.strip() + "\n" + govde.strip() + "\n"
+    # Önbellek kırıcı: kurulu uygulama ve tarayıcı eski betiği tutmasın diye her yerel betik/stil ?v=<içerik özeti> alır.
+    import hashlib
+
+    def surumle(m):
+        yol = m.group(2)
+        tam = os.path.join(g.cikis, yol)
+        if yol.startswith(("http", "//")) or not os.path.isfile(tam):
+            return m.group(0)
+        ozet = hashlib.sha256(open(tam, "rb").read()).hexdigest()[:8]
+        return '%s="%s?v=%s"' % (m.group(1), yol, ozet)
+    sayfa = re.sub(r'(src|href)="([^"?#]+\.(?:js|css))"', surumle, sayfa)
     open(os.path.join(g.cikis, "index.html"), "w", encoding="utf-8").write(sayfa)
 
     hedef_ders = os.path.join(g.cikis, "lessons", ders_id)

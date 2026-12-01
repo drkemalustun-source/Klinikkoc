@@ -115,10 +115,27 @@
   // sample araç şeması en çok 4 KB. Büyük şemalarda (tahta ~14 KB) iç açıklamalar şemadan çıkarılıp
   // talimat turuna "alan açıklamaları" olarak eklenir; şemanın yapısı (tipler, enum'lar) aynen kalır.
   const SEMA_SINIRI = 4000;
+  // sample şeması en çok 8 kat iç içe olabilir (nesne ve dizi katları birlikte sayılır, güvenli tarafta kalınır).
+  // Daha derindeki düğüm yalnız tipiyle kalır; ayrıntısı talimat turundaki alan açıklamalarında.
+  const DERINLIK_SINIRI = 7;
+  function derinlik(o) {
+    if (!o || typeof o !== 'object') return 0;
+    let d = 0;
+    for (const v of Object.values(o)) d = Math.max(d, derinlik(v));
+    return d + 1;
+  }
+  function derinlikKes(o, d) {
+    if (!o || typeof o !== 'object') return o;
+    if (Array.isArray(o)) return d + 1 >= DERINLIK_SINIRI ? [] : o.map((x) => derinlikKes(x, d + 1));
+    if (d + 2 >= DERINLIK_SINIRI) return typeof o.type === 'string' ? { type: o.type } : {};
+    const y = {};
+    for (const [k, v] of Object.entries(o)) y[k] = derinlikKes(v, d + 1);
+    return y;
+  }
   const SEMA_NOTLARI = [];
   function semaKucult(ad, sema) {
     const enc = new TextEncoder();
-    if (enc.encode(JSON.stringify(sema)).length <= SEMA_SINIRI) return sema;
+    if (enc.encode(JSON.stringify(sema)).length <= SEMA_SINIRI && derinlik(sema) <= DERINLIK_SINIRI) return sema;
     const notlar = [];
     function gez(o, yol) {
       if (Array.isArray(o)) return o.map((x) => gez(x, yol));
@@ -135,7 +152,7 @@
       }
       return y;
     }
-    const kucuk = gez(sema, '');
+    const kucuk = derinlikKes(gez(sema, ''), 0);
     SEMA_NOTLARI.push('### ' + ad + ' aracının alanları (şema kısaltıldı; alanları bu açıklamalara göre doldur)\n' + notlar.join('\n'));
     if (enc.encode(JSON.stringify(kucuk)).length > SEMA_SINIRI) return { type: 'object', additionalProperties: true };
     return kucuk;
