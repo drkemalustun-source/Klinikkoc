@@ -1,13 +1,18 @@
-"""KlinikKoç tek dosya kurulumunu derler: Windows'ta KlinikKoc.exe, Mac'te KlinikKoc.app (+ .zip).
+"""KlinikKoç tek dosya kurulumunu derler: öğretmen ve öğrenci sürümü, Windows'ta .exe, Mac'te .app (zip).
 
-Gereken: Python 3.12, PyInstaller ve pywebview (pip install pyinstaller pywebview pillow). Derleme, çalıştırıldığı işletim sisteminin
-programını üretir (Windows'ta .exe, Mac'te .app); öteki sistemin programı GitHub Actions ile derlenir
-(.github/workflows/kurulum-derle.yml).
+Gereken: Python 3.12, PyInstaller ve pywebview (pip install pyinstaller pywebview pillow). Derleme, çalıştırıldığı
+işletim sisteminin programını üretir (Windows'ta .exe, Mac'te .app); öteki sistemin programı GitHub Actions ile
+derlenir (.github/workflows/kurulum-derle.yml).
 
-  python kurulum/derle.py [çıktı klasörü]   → kurulum/derleme/dist/KlinikKoc.exe  (Mac: KlinikKoc.app ve KlinikKoc-mac.zip)
+  python kurulum/derle.py [--tur ogretmen|ogrenci] [çıktı klasörü]
+    Windows → kurulum/derleme/dist/KlinikKoc-Ogretmen.exe ve KlinikKoc-Ogrenci.exe
+    Mac     → kurulum/derleme/dist/KlinikKoc-Ogretmen-mac.zip ve KlinikKoc-Ogrenci-mac.zip (içlerinde KlinikKoc.app)
+  --tur verilmezse ikisi de derlenir.
 
 Program, depodaki dosyaların (git ls-files) bir kopyasını içine gömer; kurulumda bu kopya C:\\KlinikKoc'a
 (Mac: ~/KlinikKoc) açılır. KlinikKoç'un kodu derlenmez, olduğu gibi kopyalanır: program yalnız Python'u taşır.
+Öğrenci sürümünün kopyası, öğrenci ZIP'iyle aynı yoldan geçer (tools/surum.py ogrenci_surumu_yap: öğretmen
+dosyaları çıkarılır, SURUM-TURU'ya "ogrenci" yazılır). Kurulan program her iki sürümde de KlinikKoc.exe adını alır.
 """
 import ast
 import glob
@@ -19,7 +24,7 @@ import sys
 BURASI = os.path.dirname(os.path.abspath(__file__))
 KOK = os.path.dirname(BURASI)
 DERLEME = os.path.join(BURASI, "derleme")
-UYGULAMA = os.path.join(DERLEME, "uygulama")
+TURLER = {"ogretmen": "Ogretmen", "ogrenci": "Ogrenci"}
 MAC = sys.platform == "darwin"
 # Gömülmeyenler: programın çalışmasına gerekmez.
 GOMULMEZ = (".github/", "kurulum/", "qa-testi/", "tools/testler/")
@@ -29,8 +34,9 @@ EK_MODULLER = ("encodings", "json", "http", "urllib", "email", "xml", "html", "c
 DISLA = {"tkinter", "turtle", "turtledemo", "idlelib", "test", "lib2to3", "pydoc_data", "ensurepip", "venv"}
 
 
-def dosyalari_kopyala():
-    """Depodaki (git'in izlediği) dosyaları derleme/uygulama klasörüne kopyalar."""
+def dosyalari_kopyala(tur):
+    """Depodaki (git'in izlediği) dosyaları derleme/uygulama-<tür> klasörüne kopyalar. Döner: klasör."""
+    UYGULAMA = os.path.join(DERLEME, "uygulama-" + tur)
     if os.path.isdir(UYGULAMA):
         shutil.rmtree(UYGULAMA)
     cikti = subprocess.check_output(["git", "ls-files", "-z"], cwd=KOK)
@@ -46,7 +52,13 @@ def dosyalari_kopyala():
         os.makedirs(os.path.dirname(hedef), exist_ok=True)
         shutil.copy2(kaynak, hedef)
         sayi += 1
-    print("Gömülecek dosya: %d" % sayi)
+    if tur == "ogrenci":
+        sys.path.insert(0, os.path.join(KOK, "tools"))
+        import surum  # noqa: E402  (KlinikKoç'un kendi öğrenci sürümü kuralı)
+        surum.ogrenci_surumu_yap(UYGULAMA)
+        sayi = sum(len(f) for _, _, f in os.walk(UYGULAMA))
+    print("%s sürümü, gömülecek dosya: %d" % (TURLER[tur], sayi))
+    return UYGULAMA
 
 
 def standart_moduller():
@@ -66,15 +78,16 @@ def standart_moduller():
     return sorted((adlar & set(sys.stdlib_module_names)) - DISLA)
 
 
-def derle(dist=os.path.join(DERLEME, "dist")):
+def derle(tur, dist=os.path.join(DERLEME, "dist")):
     import PyInstaller.__main__  # noqa: E402  (yalnız derlerken gerekir)
 
-    dosyalari_kopyala()
+    UYGULAMA = dosyalari_kopyala(tur)
+    gecici = os.path.join(DERLEME, "is-" + tur)
     arg = [os.path.join(BURASI, "klinikkoc.py"),
            "--name", "KlinikKoc", "--noconfirm", "--clean",
-           "--distpath", dist,
-           "--workpath", os.path.join(DERLEME, "is"),
-           "--specpath", DERLEME,
+           "--distpath", gecici + "-dist",
+           "--workpath", gecici,
+           "--specpath", gecici,
            "--add-data", "%s:uygulama" % UYGULAMA,
            "--paths", BURASI,
            "--hidden-import", "pencere",
@@ -98,14 +111,32 @@ def derle(dist=os.path.join(DERLEME, "dist")):
         arg += ["--exclude-module", ad]
     PyInstaller.__main__.run(arg)
 
+    # Program içeride hep "KlinikKoc" adını taşır (kurulum kendini KlinikKoc.exe / KlinikKoc.app olarak kopyalar);
+    # indirilen dosyanın adı sürümü söyler.
+    os.makedirs(dist, exist_ok=True)
+    ad = "KlinikKoc-" + TURLER[tur]
     if MAC:
-        app = os.path.join(dist, "KlinikKoc.app")
-        zipyol = os.path.join(dist, "KlinikKoc-mac.zip")
-        subprocess.check_call(["ditto", "-c", "-k", "--keepParent", app, zipyol])
-        print("Hazır: %s\n       %s" % (app, zipyol))
+        zipyol = os.path.join(dist, ad + "-mac.zip")
+        if os.path.exists(zipyol):
+            os.remove(zipyol)
+        subprocess.check_call(["ditto", "-c", "-k", "--keepParent", os.path.join(gecici + "-dist", "KlinikKoc.app"), zipyol])
+        print("Hazır: %s" % zipyol)
     else:
-        print("Hazır: %s" % os.path.join(dist, "KlinikKoc.exe"))
+        exe = os.path.join(dist, ad + ".exe")
+        if os.path.exists(exe):
+            os.remove(exe)
+        shutil.move(os.path.join(gecici + "-dist", "KlinikKoc.exe"), exe)
+        print("Hazır: %s" % exe)
 
 
 if __name__ == "__main__":
-    derle(*[os.path.abspath(a) for a in sys.argv[1:2]])
+    argv = sys.argv[1:]
+    turler = list(TURLER)
+    if "--tur" in argv:
+        i = argv.index("--tur")
+        turler = [argv[i + 1]]
+        del argv[i:i + 2]
+    if any(t not in TURLER for t in turler):
+        sys.exit("--tur ogretmen ya da ogrenci olmalı.")
+    for t in turler:
+        derle(t, *[os.path.abspath(a) for a in argv[:1]])

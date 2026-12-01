@@ -3,17 +3,22 @@
 Öğrencinin Python kurmasına gerek kalmasın diye KlinikKoç'u Python gömülü **tek bir programla** dağıtma denemesi.
 KlinikKoç'un kodu değişmez: program yalnız Python'u taşır, KlinikKoç'un dosyalarını olduğu gibi içinde getirir.
 
-| Sistem  | Dosya                           | Nasıl derlenir                         |
-|---------|---------------------------------|----------------------------------------|
-| Windows | `KlinikKoc.exe` (~23 MB)        | Windows'ta `python kurulum/derle.py`   |
-| Mac     | `KlinikKoc.app` (zip olarak)    | Mac'te `python kurulum/derle.py`       |
+| Sistem  | Dosyalar                                                    | Nasıl derlenir                         |
+|---------|-------------------------------------------------------------|----------------------------------------|
+| Windows | `KlinikKoc-Ogretmen.exe`, `KlinikKoc-Ogrenci.exe` (~23 MB)  | Windows'ta `python kurulum/derle.py`   |
+| Mac     | `KlinikKoc-Ogretmen-mac.zip`, `KlinikKoc-Ogrenci-mac.zip`   | Mac'te `python kurulum/derle.py`       |
 
-İkisi birden GitHub Actions ile derlenir: `.github/workflows/kurulum-derle.yml` (elle çalıştırılır ya da `v…`
-etiketi itilince sürüm sayfasına eklenir).
+`derle.py` iki sürümü de derler (`--tur ogretmen|ogrenci` ile yalnız biri). Öğrenci sürümü, öğrenci ZIP'iyle aynı
+kuraldan geçer (`tools/surum.py` `ogrenci_surumu_yap`): ders hazırlama dosyaları çıkarılır, `SURUM-TURU`'ya
+"ogrenci" yazılır, öğretmen araçları Claude'a gösterilmez. İkisi de aynı yere kurulur (`C:\KlinikKoc`) ve kurulan
+program her ikisinde de `KlinikKoc.exe` adını alır; orada zaten KlinikKoç varsa üstüne yazılmaz.
+
+Hepsi GitHub Actions ile derlenir: `.github/workflows/kurulum-derle.yml` (elle çalıştırılır ya da `v…` etiketi
+itilince sürüm sayfasına eklenir).
 
 ## Öğrenci ne yapar
 
-`KlinikKoc.exe`'ye (Mac'te `KlinikKoc.app`'e) çift tıklar. Program:
+Kendi sürümünün dosyasına (ör. `KlinikKoc-Ogrenci.exe`; Mac'te zipten çıkan `KlinikKoc.app`) çift tıklar. Program:
 
 1. İçindeki KlinikKoç klasörünü sabit yerine açar: Windows'ta `C:\KlinikKoc`, Mac'te `~/KlinikKoc`.
    Orada zaten KlinikKoç varsa üstüne yazmaz, onu kullanır (dersler ve kayıtlar yerinde kalır).
@@ -54,7 +59,7 @@ Program `.python/secilen.txt`'ye kendini yazar; böylece `BASLAT-Windows.bat` da
 ## Deneme
 
 ```
-python kurulum/dene.py kurulum/derleme/dist/KlinikKoc.exe
+python kurulum/dene.py kurulum/derleme/dist/KlinikKoc-Ogrenci.exe
 ```
 
 Geçici bir klasörde (gerçek Claude ayarına ve `C:\KlinikKoc`'a dokunmadan) programın Python yerine geçtiğini,

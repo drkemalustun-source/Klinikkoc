@@ -1,6 +1,6 @@
 name: Kurulum dosyalarını derle
 
-# Python gömülü tek dosya kurulum: Windows'ta KlinikKoc.exe, Mac'te KlinikKoc.app (zip).
+# Python gömülü tek dosya kurulum, öğretmen ve öğrenci sürümü: Windows'ta .exe, Mac'te .app (zip).
 # Elle (Actions › Kurulum dosyalarını derle › Run workflow) ya da "v" ile başlayan bir sürüm etiketi itilince çalışır;
 # etiket itilince dosyalar o sürümün GitHub Releases sayfasına eklenir.
 on:
@@ -18,14 +18,14 @@ jobs:
       matrix:
         include:
           - os: windows-latest
-            ad: KlinikKoc-Windows
-            dosya: kurulum/derleme/dist/KlinikKoc.exe
+            ad: Windows
+            uzanti: .exe
           - os: macos-latest        # Apple Silicon (M1 ve sonrası)
-            ad: KlinikKoc-Mac-AppleSilicon
-            dosya: kurulum/derleme/dist/KlinikKoc-mac.zip
+            ad: Mac-AppleSilicon
+            uzanti: -mac.zip
           - os: macos-15-intel      # Intel Mac
-            ad: KlinikKoc-Mac-Intel
-            dosya: kurulum/derleme/dist/KlinikKoc-mac.zip
+            ad: Mac-Intel
+            uzanti: -mac.zip
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4
@@ -34,15 +34,24 @@ jobs:
           python-version: "3.12"
       - name: PyInstaller ve pywebview
         run: python -m pip install "pyinstaller==6.*" "pywebview==6.*" pillow
-      - name: Derle
+      - name: Derle (öğretmen ve öğrenci)
         run: python kurulum/derle.py
-      - name: Dene (Python yerine geçme ve MCP sunucusunun açılması)
+      - name: Dene (öğretmen)
         shell: bash
-        run: python kurulum/dene.py "${{ matrix.dosya }}"
+        run: python kurulum/dene.py "kurulum/derleme/dist/KlinikKoc-Ogretmen${{ matrix.uzanti }}"
+      - name: Dene (öğrenci)
+        shell: bash
+        run: python kurulum/dene.py "kurulum/derleme/dist/KlinikKoc-Ogrenci${{ matrix.uzanti }}"
+      - name: Dosya adlarına sistemi ekle
+        shell: bash
+        run: |
+          cd kurulum/derleme/dist
+          for t in Ogretmen Ogrenci; do mv "KlinikKoc-$t${{ matrix.uzanti }}" "KlinikKoc-$t-${{ matrix.ad }}${{ matrix.uzanti == '.exe' && '.exe' || '.zip' }}"; done
+          ls -la
       - uses: actions/upload-artifact@v4
         with:
-          name: ${{ matrix.ad }}
-          path: ${{ matrix.dosya }}
+          name: KlinikKoc-${{ matrix.ad }}
+          path: kurulum/derleme/dist/KlinikKoc-*-${{ matrix.ad }}.*
 
   yayinla:
     if: startsWith(github.ref, 'refs/tags/v')
@@ -52,14 +61,9 @@ jobs:
       contents: write
     steps:
       - uses: actions/download-artifact@v4
-      - name: Dosya adları
-        run: |
-          mv KlinikKoc-Windows/KlinikKoc.exe KlinikKoc-Windows.exe
-          mv KlinikKoc-Mac-AppleSilicon/KlinikKoc-mac.zip KlinikKoc-Mac-AppleSilicon.zip
-          mv KlinikKoc-Mac-Intel/KlinikKoc-mac.zip KlinikKoc-Mac-Intel.zip
+        with:
+          merge-multiple: true
+          path: dosyalar
       - uses: softprops/action-gh-release@v2
         with:
-          files: |
-            KlinikKoc-Windows.exe
-            KlinikKoc-Mac-AppleSilicon.zip
-            KlinikKoc-Mac-Intel.zip
+          files: dosyalar/*

@@ -106,7 +106,7 @@ def mcp_dene(exe, betik, o):
     p.wait(20)
     if "error" in sonuc:
         raise SystemExit("dersler aracı hata verdi: %s" % sonuc["error"])
-    return bilgi, len(araclar)
+    return bilgi, [a["name"] for a in araclar]
 
 
 def _kontrol(adres):
@@ -136,7 +136,7 @@ def pencere_dene(exe, o, gecici, kur):
     # Pencereyi kapat (zorlamadan: WM_CLOSE / SIGTERM) ve sunucunun da kapandığını gör.
     if WIN:
         # Kullanıcının kapat düğmesine basması gibi: pencereye WM_CLOSE (tek dosya programında pencere çocuk süreçtedir).
-        ps = ("Get-Process KlinikKoc | Where-Object { $_.MainWindowTitle -like 'KlinikKo*' } | "
+        ps = ("Get-Process KlinikKoc* | Where-Object { $_.MainWindowTitle -like 'KlinikKo*' } | "
               "ForEach-Object { $null = $_.CloseMainWindow() }")
         subprocess.call(["powershell", "-NoProfile", "-Command", ps], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
     else:
@@ -177,8 +177,21 @@ def main(yol):
         print("2) Kurulum: sunucu açık; Claude ayarı:", girdi["command"], girdi["args"])
         assert os.path.exists(girdi["command"]), girdi["command"]
         assert os.path.exists(girdi["args"][0]), girdi["args"][0]
-        bilgi, sayi = mcp_dene(girdi["command"], girdi["args"][0], dict(o, **girdi.get("env", {})))
-        print("3) MCP:", bilgi, "araç sayısı:", sayi)
+        bilgi, adlar = mcp_dene(girdi["command"], girdi["args"][0], dict(o, **girdi.get("env", {})))
+        print("3) MCP:", bilgi, "araç sayısı:", len(adlar))
+        # Sürüm türü: dosya adında "Ogrenci" varsa öğrenci sürümü beklenir.
+        kok = os.path.dirname(girdi["args"][0].rstrip("\\/")).rsplit(os.sep, 1)[0]
+        ogrenci = "ogrenci" in os.path.basename(yol).lower()
+        try:
+            with open(os.path.join(kok, "SURUM-TURU"), encoding="utf-8") as f:
+                tur = f.read().strip()
+        except OSError:
+            tur = "ogretmen"
+        sihirbaz = os.path.exists(os.path.join(kok, "sihirbaz.html"))
+        assert tur == ("ogrenci" if ogrenci else "ogretmen"), "Beklenmeyen sürüm türü: %s" % tur
+        assert sihirbaz != ogrenci and ("sihirbaz_oku" in adlar) != ogrenci, "Öğretmen dosyaları/araçları yanlış"
+        print("   Sürüm türü: %s (sihirbaz %s, öğretmen araçları %s)" % (
+            tur, "var" if sihirbaz else "yok", "görünüyor" if "sihirbaz_oku" in adlar else "gizli"))
         pencere_dene(girdi["command"], o, gecici, kur)
     finally:
         durdur(kur)
