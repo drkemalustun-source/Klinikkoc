@@ -5,7 +5,7 @@ KlinikKoç'un kodu değişmez: program yalnız Python'u taşır, KlinikKoç'un d
 
 | Sistem  | Dosya                           | Nasıl derlenir                         |
 |---------|---------------------------------|----------------------------------------|
-| Windows | `KlinikKoc.exe` (~20 MB)        | Windows'ta `python kurulum/derle.py`   |
+| Windows | `KlinikKoc.exe` (~23 MB)        | Windows'ta `python kurulum/derle.py`   |
 | Mac     | `KlinikKoc.app` (zip olarak)    | Mac'te `python kurulum/derle.py`       |
 
 İkisi birden GitHub Actions ile derlenir: `.github/workflows/kurulum-derle.yml` (elle çalıştırılır ya da `v…`
@@ -20,7 +20,22 @@ etiketi itilince sürüm sayfasına eklenir).
 2. Kendini de oraya kopyalar (`C:\KlinikKoc\KlinikKoc.exe`); indirilen dosya sonra silinebilir.
    Windows'ta masaüstüne "KlinikKoç" kısayolu koyar.
 3. Claude masaüstü uygulamasına `klinik-koc` MCP sunucusunu kaydeder (`tools/tahta-mcp.py --kur`).
-4. Yerel sunucuyu başlatır ve ana sayfayı tarayıcıda açar (`tools/sunucu.py --sayfa ana.html`).
+4. Yerel sunucuyu başlatır ve ana sayfayı **KlinikKoç'un kendi penceresinde** açar (tarayıcı değil; konsol
+   penceresi de görünmez). Pencere kapanınca sunucu da kapanır.
+
+## Kendi penceresi (`kurulum/pencere.py`)
+
+Pencere pywebview ile yapılır: Windows'ta Edge WebView2 (Windows 10/11'de hazır), Mac'te sistemin WebKit'i.
+
+- Sunucu açık değilse pencere onu konsolsuz başlatır, pencere kapanınca kapatır. Sunucuyu başka biri (ör. Claude)
+  başlattıysa ona dokunmaz.
+- KlinikKoç'un kodu sayfa açtığında (`webbrowser.open`; ör. Claude "tahtayı aç" dediğinde `canli.html`) sayfa
+  tarayıcı yerine bu pencerede açılır; pencere kapalıysa yeni pencere açılır. Program Python yerine geçerken
+  `webbrowser.open`'ı yönlendirir: KlinikKoç'un koduna dokunulmaz. Başka sitelerin adresleri tarayıcıda açılır.
+- Açık pencere 127.0.0.1:8811'de yalnız KlinikKoç adreslerini açma isteğini dinler.
+- Sayfaların yerel verisi (localStorage) `KlinikKoc\.pencere` klasöründe kalır. Tarayıcıda kalan eski veri
+  pencereye taşınmaz.
+- Pencere açılamazsa (WebView2 yoksa) program eskisi gibi tarayıcıya döner.
 
 ## Nasıl çalışıyor
 
@@ -43,7 +58,8 @@ python kurulum/dene.py kurulum/derleme/dist/KlinikKoc.exe
 ```
 
 Geçici bir klasörde (gerçek Claude ayarına ve `C:\KlinikKoc`'a dokunmadan) programın Python yerine geçtiğini,
-kurulumun sunucuyu açıp Claude ayarını yazdığını ve kurulan programın MCP sunucusu olarak yanıt verdiğini dener.
+kurulumun sunucuyu açıp Claude ayarını yazdığını, kurulan programın MCP sunucusu olarak yanıt verdiğini, penceresinin
+açıldığını, `webbrowser.open`'ın pencereye gittiğini ve pencere kapanınca sunucunun kapandığını dener (8810 boş olmalı).
 
 ## Bilinen sınırlar (deneme sürümü)
 
@@ -57,6 +73,10 @@ kurulumun sunucuyu açıp Claude ayarını yazdığını ve kurulan programın M
   notarizasyon. PyInstaller'ın tek dosya programlarını bazı antivirüsler yanlışlıkla işaretleyebilir.
 - **Tek dosya programı her açılışta kendini geçici klasöre açar** (~1-2 sn). Claude MCP sunucusunu başlatırken bu
   gecikme olur; sorun olursa Windows için de "tek klasör" (onedir) derlemesi kullanılabilir.
-- **Mac'te pencere yoktur**: `.app` arka planda çalışır, çıktı `~/KlinikKoc-kurulum.log` dosyasına yazılır.
-  Sunucu oturum kapanana kadar açık kalır.
+- **Mac'te konsol yoktur**: çıktı `~/KlinikKoc-kurulum.log` dosyasına yazılır. Mac penceresi CI'da derleniyor,
+  gerçek bir Mac'te denenmedi.
+- **Claude'un başlattığı sunucu** (`tahta-mcp.py` sunucuyu kendisi açarsa) artık görünmez çalışır (konsolu
+  gizlenir) ve pencere kapanınca kapanmaz; Claude kapanınca ya da oturum kapanınca kapanır.
+- Sesle yazma: pencerede `getUserMedia` ve `SpeechRecognition` var, ama mikrofon izni ve dikte pencerede elle
+  denenmedi.
 - Güncelleme: kurulu klasörün üstüne yazılmaz; yeni sürüm programın kendi güncellemesiyle gelir (bugünkü gibi).

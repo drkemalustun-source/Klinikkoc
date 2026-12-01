@@ -47,3 +47,5 @@ lessons/*.eski/
 
 # Tek dosya kurulumunun derleme çıktısı (kurulum/derle.py)
 kurulum/derleme/
+# KlinikKoç penceresinin (pywebview) yerel verisi
+.pencere/

@@ -1,10 +1,10 @@
 """KlinikKoç tek dosya kurulumunu derler: Windows'ta KlinikKoc.exe, Mac'te KlinikKoc.app (+ .zip).
 
-Gereken: Python 3.12 ve PyInstaller (pip install pyinstaller). Derleme, çalıştırıldığı işletim sisteminin
+Gereken: Python 3.12, PyInstaller ve pywebview (pip install pyinstaller pywebview pillow). Derleme, çalıştırıldığı işletim sisteminin
 programını üretir (Windows'ta .exe, Mac'te .app); öteki sistemin programı GitHub Actions ile derlenir
 (.github/workflows/kurulum-derle.yml).
 
-  python kurulum/derle.py            → kurulum/derleme/dist/KlinikKoc.exe  (Mac: KlinikKoc.app ve KlinikKoc-mac.zip)
+  python kurulum/derle.py [çıktı klasörü]   → kurulum/derleme/dist/KlinikKoc.exe  (Mac: KlinikKoc.app ve KlinikKoc-mac.zip)
 
 Program, depodaki dosyaların (git ls-files) bir kopyasını içine gömer; kurulumda bu kopya C:\\KlinikKoc'a
 (Mac: ~/KlinikKoc) açılır. KlinikKoç'un kodu derlenmez, olduğu gibi kopyalanır: program yalnız Python'u taşır.
@@ -66,27 +66,36 @@ def standart_moduller():
     return sorted((adlar & set(sys.stdlib_module_names)) - DISLA)
 
 
-def derle():
+def derle(dist=os.path.join(DERLEME, "dist")):
     import PyInstaller.__main__  # noqa: E402  (yalnız derlerken gerekir)
 
     dosyalari_kopyala()
     arg = [os.path.join(BURASI, "klinikkoc.py"),
            "--name", "KlinikKoc", "--noconfirm", "--clean",
-           "--distpath", os.path.join(DERLEME, "dist"),
+           "--distpath", dist,
            "--workpath", os.path.join(DERLEME, "is"),
            "--specpath", DERLEME,
            "--add-data", "%s:uygulama" % UYGULAMA,
+           "--paths", BURASI,
+           "--hidden-import", "pencere",
            "--python-option", "X utf8"]
+    try:
+        import PIL  # noqa: F401  (simgeyi .png'den .ico/.icns'e çevirmek için)
+        arg += ["--icon", os.path.join(KOK, "icons", "icon-512.png")]
+    except ImportError:
+        print("Not: Pillow yok; program simgesiz derleniyor (pip install pillow).")
     if MAC:
         arg += ["--windowed", "--osx-bundle-identifier", "org.klinikkoc.kurulum"]
     else:
-        arg += ["--onefile"]
+        # Çift tıklanınca konsol penceresi gizlenir (yalnız KlinikKoç penceresi görünür); Claude'un başlattığı
+        # MCP sunucusu ve komut satırından çalıştırma etkilenmez (konsol onlarındır).
+        arg += ["--onefile", "--hide-console", "hide-early"]
     for ad in standart_moduller():
         arg += ["--collect-submodules", ad] if ad in EK_MODULLER else ["--hidden-import", ad]
     for ad in DISLA:
         arg += ["--exclude-module", ad]
     PyInstaller.__main__.run(arg)
-    dist = os.path.join(DERLEME, "dist")
+
     if MAC:
         app = os.path.join(dist, "KlinikKoc.app")
         zipyol = os.path.join(dist, "KlinikKoc-mac.zip")
@@ -97,4 +106,4 @@ def derle():
 
 
 if __name__ == "__main__":
-    derle()
+    derle(*[os.path.abspath(a) for a in sys.argv[1:2]])

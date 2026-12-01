@@ -32,8 +32,8 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
-      - name: PyInstaller
-        run: python -m pip install "pyinstaller==6.*"
+      - name: PyInstaller ve pywebview
+        run: python -m pip install "pyinstaller==6.*" "pywebview==6.*" pillow
       - name: Derle
         run: python kurulum/derle.py
       - name: Dene (Python yerine geçme ve MCP sunucusunun açılması)

@@ -5,7 +5,9 @@
 
 Gerçek Claude ayarına, C:\\KlinikKoc'a ya da ev klasörüne dokunmaz: hepsi geçici bir klasöre yönlendirilir.
 Denenen: 1) program Python yerine geçiyor mu, 2) çift tıklama kurulumu klasörü açıp Claude ayarına "klinik-koc"u
-yazıyor ve sunucuyu (8810) başlatıyor mu, 3) kurulan program MCP sunucusu olarak Claude'a yanıt veriyor mu.
+yazıyor ve sunucuyu (8810) başlatıyor mu, 3) kurulan program MCP sunucusu olarak Claude'a yanıt veriyor mu,
+4) KlinikKoç penceresi açılıyor ve Claude'un açtığı sayfalar oraya gidiyor mu, 5) pencere kapanınca sunucu kapanıyor mu.
+8810 kapısı boş olmalı (açık bir KlinikKoç varsa önce kapatın).
 """
 import json
 import os
@@ -15,6 +17,7 @@ import subprocess
 import sys
 import tempfile
 import time
+import urllib.parse
 import urllib.request
 
 WIN = os.name == "nt"
@@ -33,7 +36,7 @@ def program(yol, gecici):
 def ortam(gecici):
     ev = os.path.join(gecici, "ev")
     o = dict(os.environ, HOME=ev, USERPROFILE=ev, KLINIK_KOC_KURULUM_YERI=os.path.join(gecici, "KlinikKoc"),
-             BROWSER="true" if not WIN else "")
+             BROWSER="true" if not WIN else "", KLINIK_KOC_SESSIZ="1")
     if WIN:
         o["APPDATA"] = os.path.join(gecici, "appdata")
         o["LOCALAPPDATA"] = os.path.join(gecici, "local")
@@ -106,6 +109,50 @@ def mcp_dene(exe, betik, o):
     return bilgi, len(araclar)
 
 
+def _kontrol(adres):
+    q = urllib.parse.urlencode({"adres": adres})
+    try:
+        with urllib.request.urlopen("http://127.0.0.1:8811/ac?" + q, timeout=5) as y:
+            return y.status == 200
+    except Exception:
+        return False
+
+
+def pencere_dene(exe, o, gecici, kur):
+    """4) KlinikKoç penceresi açık mı, Claude'un açtığı sayfa pencereye gidiyor mu, pencere kapanınca sunucu kapanıyor mu.
+    Pencere açılamayan ortamda (ör. ekransız CI) program tarayıcıya döner: bu adım uyarı verip geçer."""
+    son = time.time() + 30
+    while not _kontrol("http://localhost:8810/ana.html") and time.time() < son:
+        time.sleep(1)
+    if not _kontrol("http://localhost:8810/ana.html"):
+        print("4) UYARI: KlinikKoç penceresi açılmadı (ekransız ortam?); program tarayıcıya döndü.")
+        return
+    betik = os.path.join(gecici, "ac.py")
+    with open(betik, "w", encoding="utf-8") as f:
+        f.write("import sys, webbrowser\nsys.exit(0 if webbrowser.open('http://localhost:8810/canli.html') else 1)\n")
+    kod = subprocess.call([exe, betik], env=o, timeout=60)
+    assert kod == 0, "webbrowser.open yönlendirilemedi"
+    print("4) Pencere açık; KlinikKoç kodunun açtığı sayfa (webbrowser.open) pencereye gitti.")
+    # Pencereyi kapat (zorlamadan: WM_CLOSE / SIGTERM) ve sunucunun da kapandığını gör.
+    if WIN:
+        subprocess.call(["taskkill", "/T", "/PID", str(kur.pid)], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    else:
+        os.killpg(kur.pid, signal.SIGTERM)
+    son = time.time() + 30
+    while time.time() < son and _sunucu_yanitliyor():
+        time.sleep(1)
+    assert not _sunucu_yanitliyor(), "Pencere kapandı ama sunucu açık kaldı."
+    print("5) Pencere kapanınca sunucu da kapandı.")
+
+
+def _sunucu_yanitliyor():
+    try:
+        with urllib.request.urlopen("http://127.0.0.1:8810/ana.html", timeout=2):
+            return True
+    except Exception:
+        return False
+
+
 def main(yol):
     gecici = tempfile.mkdtemp(prefix="klinikkoc-dene-")
     exe = program(os.path.abspath(yol), gecici)
@@ -129,6 +176,7 @@ def main(yol):
         assert os.path.exists(girdi["args"][0]), girdi["args"][0]
         bilgi, sayi = mcp_dene(girdi["command"], girdi["args"][0], dict(o, **girdi.get("env", {})))
         print("3) MCP:", bilgi, "araç sayısı:", sayi)
+        pencere_dene(girdi["command"], o, gecici, kur)
     finally:
         durdur(kur)
     shutil.rmtree(gecici, ignore_errors=True)

@@ -7,7 +7,8 @@
      Orada zaten KlinikKoç varsa üstüne yazmaz, onu kullanır (dersler, kayıtlar yerinde kalır).
    - Kendini de oraya kopyalar (KlinikKoc.exe / KlinikKoc.app): indirilen dosya sonra silinebilir.
    - Claude masaüstü uygulamasına "klinik-koc" MCP sunucusunu kaydeder (tools/tahta-mcp.py --kur).
-   - Yerel sunucuyu başlatır ve ana sayfayı tarayıcıda açar (tools/sunucu.py --sayfa ana.html).
+   - Yerel sunucuyu başlatır ve ana sayfayı KlinikKoç'un kendi penceresinde açar (kurulum/pencere.py;
+     pencere açılamazsa tarayıcıda). Pencere kapanınca sunucu da kapanır.
 
 2. Python yerine geçer: "KlinikKoc.exe betik.py ...", "-c ...", "-m modül ..." Python gibi çalışır.
    KlinikKoç'un kodu alt süreçleri [sys.executable, betik, ...] ile başlatır; donmuş programda sys.executable
@@ -24,6 +25,11 @@ import shutil
 import subprocess
 import sys
 import traceback
+
+try:
+    import pencere  # kurulum/pencere.py: tarayıcı yerine KlinikKoç'un kendi penceresi
+except ImportError:  # pragma: no cover
+    pencere = None
 
 AD = "KlinikKoc"
 DONMUS = getattr(sys, "frozen", False)
@@ -76,6 +82,8 @@ def python_gibi(argv):
         runpy.run_module(modul, run_name="__main__", alter_sys=True)
         return 0
     betik = os.path.abspath(kalan[0])
+    if pencere:
+        pencere.tarayiciyi_yonlendir()
     if not os.path.isfile(betik):
         print("Dosya yok: %s" % kalan[0])
         return 2
@@ -202,22 +210,50 @@ def kisayol_olustur(exe):
                     stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
 
 
+def uyar(metin, baslik="KlinikKoç"):
+    """Windows'ta konsol gizli olduğundan iletiler kutu olarak gösterilir; öteki durumlarda yazılır."""
+    print(metin)
+    if WIN and DONMUS and not os.environ.get("KLINIK_KOC_SESSIZ"):  # dene.py ve CI: kutu açılmaz
+        try:
+            import ctypes
+            ctypes.windll.user32.MessageBoxW(None, metin, baslik, 0x40)
+        except Exception:
+            pass
+    elif MAC and DONMUS and not os.environ.get("KLINIK_KOC_SESSIZ"):
+        betik = 'display dialog (system attribute "KK_METIN") with title "%s" buttons {"Tamam"}' % baslik
+        subprocess.call(["osascript", "-e", betik], env=dict(os.environ, KK_METIN=metin),
+                        stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+
+
 def calistir(exe, kok, *arg):
     return subprocess.call([exe, os.path.join(kok, "tools", arg[0])] + list(arg[1:]), cwd=kok)
 
 
 def ac():
+    yeni = not os.path.isfile(os.path.join(_hedef(), IMZA))
     kok = klasoru_hazirla()
     exe = programi_kopyala(kok)
     python_isaretle(kok, exe)
     print("KlinikKoç klasörü: %s" % kok)
     print("Claude masaüstü uygulamasına KlinikKoç araçları ekleniyor...")
-    if calistir(exe, kok, "tahta-mcp.py", "--kur") != 0:
-        print("Claude'a eklenemedi; KlinikKoç yine açılıyor. Claude'u kurduktan sonra bu programı yeniden çalıştırın.")
+    eklendi = calistir(exe, kok, "tahta-mcp.py", "--kur") == 0
     kisayol_olustur(exe)
+    if not eklendi:
+        uyar("KlinikKoç Claude'a eklenemedi (Claude masaüstü uygulaması kurulu mu?). KlinikKoç yine açılıyor; "
+             "Claude'u kurduktan sonra bu programı yeniden çalıştırın.")
+    elif yeni:
+        uyar("KlinikKoç kuruldu ve Claude'a eklendi.\n\nClaude açıksa TAMAMEN kapatıp yeniden açın: saatin yanındaki ^ "
+             "işareti › Claude simgesi › sağ tık › Çık (Mac'te Cmd+Q).\n\nKlinikKoç bundan sonra masaüstündeki "
+             "\"KlinikKoç\" kısayolundan açılır.")
     print()
     print("KlinikKoç açılıyor. Bu pencere açık kaldıkça KlinikKoç çalışır; işiniz bitince pencereyi kapatın.")
     os.chdir(kok)
+    if pencere and pencere.kullanilabilir():
+        try:
+            return pencere.ac("http://localhost:8810/ana.html", kok, exe)
+        except Exception as e:
+            traceback.print_exc()
+            uyar("KlinikKoç penceresi açılamadı (%s); tarayıcıda açılıyor." % e)
     if _ayni(exe, sys.executable) or not DONMUS:
         return python_gibi([os.path.join(kok, "tools", "sunucu.py"), "--sayfa", "ana.html"])
     return calistir(exe, kok, "sunucu.py", "--sayfa", "ana.html")
@@ -235,6 +271,12 @@ def main():
     if MAC:
         # Finder bazen "-psn_0_12345" ekler.
         argv = [a for a in argv if not a.startswith("-psn_")]
+    if argv[:1] == ["--pencere"]:
+        _mac_gunluk()
+        yan = os.path.dirname(_kendi_yeri())
+        kok = yan if os.path.isfile(os.path.join(yan, IMZA)) else _hedef()
+        adres = argv[1] if len(argv) > 1 else "http://localhost:8810/ana.html"
+        return pencere.ac(adres, kok, sys.executable)
     if argv:
         return python_gibi(argv)
     _mac_gunluk()
@@ -243,15 +285,11 @@ def main():
     except SystemExit as e:
         if not isinstance(e.code, str):
             raise
-        print(e.code)
-        if WIN and DONMUS:
-            input("Kapatmak için Enter'a basın...")
+        uyar(e.code)
         return 1
-    except BaseException:
+    except BaseException as e:
         traceback.print_exc()
-        print("\nKlinikKoç açılamadı. Bu pencerenin ekran görüntüsünü gönderin.")
-        if WIN and DONMUS:
-            input("Kapatmak için Enter'a basın...")
+        uyar("KlinikKoç açılamadı:\n\n%s: %s" % (type(e).__name__, e))
         return 1
 
 
