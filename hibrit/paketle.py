@@ -72,6 +72,12 @@ def main():
                           '  <script type="application/json" id="kk-araclar">%s</script>\n'
                           '  <script type="text/plain" id="kk-ders">%s</script>\n'
                           '  <script src="hibrit/sohbet.js"></script>' % (manifest, araclar_json, html.escape(ders_id)))
+    # Artifact yayımı sayfayı kendi <!doctype html><head><body> iskeletine sarar: iskelet çıkarılır, başlık,
+    # stiller ve gövde içeriği kalır (charset/viewport iskelette var).
+    bas = re.search(r"<head>(.*?)</head>", sayfa, re.S).group(1)
+    bas = "\n".join(x for x in bas.splitlines() if "<meta " not in x)
+    govde = re.search(r"<body>(.*)</body>", sayfa, re.S).group(1)
+    sayfa = bas.strip() + "\n" + govde.strip() + "\n"
     open(os.path.join(g.cikis, "index.html"), "w", encoding="utf-8").write(sayfa)
 
     hedef_ders = os.path.join(g.cikis, "lessons", ders_id)
