@@ -18,6 +18,7 @@ import subprocess
 import sys
 import threading
 import time
+import urllib.error
 import urllib.parse
 import urllib.request
 import webbrowser
@@ -48,9 +49,29 @@ def yerel_mi(adres):
         return False
 
 
-def pencereye_gonder(adres):
-    """Açık bir KlinikKoç penceresi varsa adresi orada açar. Döner: açıldı mı."""
-    return _yanit("http://127.0.0.1:%d/ac?%s" % (KONTROL, urllib.parse.urlencode({"adres": adres})), zaman=3)
+class OtekiSurumAcik(Exception):
+    """Açık pencere başka bir KlinikKoç klasörüne (ör. öteki sürüme: öğretmen/öğrenci) ait."""
+
+
+def _ayni_klasor(a, b):
+    return os.path.normcase(os.path.realpath(a)) == os.path.normcase(os.path.realpath(b))
+
+
+def pencereye_gonder(adres, kok=None):
+    """Açık bir KlinikKoç penceresi varsa adresi orada açar. Döner: açıldı mı.
+    kok verilirse ve açık pencere başka bir KlinikKoç klasörününse OtekiSurumAcik yükselir (adres açılmaz)."""
+    q = {"adres": adres}
+    if kok:
+        q["kok"] = kok
+    try:
+        with urllib.request.urlopen("http://127.0.0.1:%d/ac?%s" % (KONTROL, urllib.parse.urlencode(q)), timeout=3) as y:
+            return y.status == 200
+    except urllib.error.HTTPError as e:
+        if e.code == 409:
+            raise OtekiSurumAcik(e.read().decode("utf-8", "replace"))
+        return False
+    except Exception:
+        return False
 
 
 def kullanilabilir():
@@ -108,6 +129,14 @@ class _Kontrol(http.server.BaseHTTPRequestHandler):
             self.send_response(400)
             self.end_headers()
             return
+        kok = (q.get("kok") or [""])[0]
+        if kok and self.server.kok and not _ayni_klasor(kok, self.server.kok):
+            govde = self.server.kok.encode("utf-8")
+            self.send_response(409)
+            self.send_header("Content-Length", str(len(govde)))
+            self.end_headers()
+            self.wfile.write(govde)
+            return
         w = self.server.pencere
         try:
             w.load_url(adres)
@@ -122,12 +151,13 @@ class _Kontrol(http.server.BaseHTTPRequestHandler):
         pass
 
 
-def _kontrol_baslat(w):
+def _kontrol_baslat(w, kok=None):
     try:
         k = http.server.ThreadingHTTPServer(("127.0.0.1", KONTROL), _Kontrol)
     except OSError:
         return None
     k.pencere = w
+    k.kok = kok
     threading.Thread(target=k.serve_forever, daemon=True).start()
     return k
 
@@ -169,7 +199,7 @@ def _kapat(s):
 
 def ac(adres, kok, exe):
     """Adresi KlinikKoç penceresinde açar; pencere kapanana kadar bekler. Döner: 0."""
-    if pencereye_gonder(adres):
+    if pencereye_gonder(adres, kok):
         return 0
     import webview
 
@@ -180,7 +210,7 @@ def ac(adres, kok, exe):
     except Exception:
         pass
     w = webview.create_window("KlinikKoç", adres, width=1280, height=860, min_size=(900, 600))
-    kontrol = _kontrol_baslat(w)
+    kontrol = _kontrol_baslat(w, kok)
     try:
         # private_mode=False: sayfaların yerel verisi (localStorage) açılışlar arasında korunur.
         webview.start(private_mode=False, storage_path=os.path.join(kok, ".pencere"))

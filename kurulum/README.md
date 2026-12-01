@@ -10,8 +10,13 @@ KlinikKoç'un kodu değişmez: program yalnız Python'u taşır, KlinikKoç'un d
 
 `derle.py` iki sürümü de derler (`--tur ogretmen|ogrenci` ile yalnız biri). Öğrenci sürümü, öğrenci ZIP'iyle aynı
 kuraldan geçer (`tools/surum.py` `ogrenci_surumu_yap`): ders hazırlama dosyaları çıkarılır, `SURUM-TURU`'ya
-"ogrenci" yazılır, öğretmen araçları Claude'a gösterilmez. İkisi de aynı yere kurulur (`C:\KlinikKoc`) ve kurulan
-program her ikisinde de `KlinikKoc.exe` adını alır; orada zaten KlinikKoç varsa üstüne yazılmaz.
+"ogrenci" yazılır, öğretmen araçları Claude'a gösterilmez. Kurulum yeri `C:\KlinikKoc`'tur (Mac:
+`~/KlinikKoc`); orada aynı sürüm varsa o kullanılır, **öteki sürüm** varsa ona dokunulmaz ve bu sürüm yanına kurulur:
+`C:\KlinikKoc-Ogrenci` ya da `C:\KlinikKoc-Ogretmen` (masaüstü kısayolu "KlinikKoç (Öğrenci)" / "(Öğretmen)").
+Claude'daki kayıt tektir (`klinik-koc`): en son açılan sürüm kendini yazar, Claude yeniden başlatılınca o kullanılır.
+İki ayrı kayıt bilerek yapılmadı: araç adları aynı olduğundan Claude yanlış sürümün aracını çağırabilir (KlinikKoç'un
+kendi KUR'u da aynı araç adlı ikinci kaydı bu yüzden siler). İkisi aynı anda açılamaz (aynı kapı, 8810): öteki
+sürümün penceresi açıkken açılan program bunu söyleyip çıkar. Kurulan program her iki klasörde de `KlinikKoc.exe`.
 
 Hepsi GitHub Actions ile derlenir: `.github/workflows/kurulum-derle.yml` (elle çalıştırılır ya da `v…` etiketi
 itilince sürüm sayfasına eklenir).

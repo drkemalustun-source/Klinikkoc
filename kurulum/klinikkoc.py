@@ -101,12 +101,37 @@ def _gomulu_klasor():
     return os.path.join(taban, "uygulama")
 
 
+TUR_ADI = {"ogretmen": "Öğretmen", "ogrenci": "Öğrenci"}
+
+
+def _tur(klasor):
+    """'ogrenci' ya da 'ogretmen' (tools/surum.py ile aynı kural: SURUM-TURU, yoksa sihirbaz.html var mı)."""
+    try:
+        with open(os.path.join(klasor, "SURUM-TURU"), encoding="utf-8") as f:
+            t = f.read().strip().lower()
+        if t in TUR_ADI:
+            return t
+    except OSError:
+        pass
+    return "ogretmen" if os.path.isfile(os.path.join(klasor, "sihirbaz.html")) else "ogrenci"
+
+
+def _taban():
+    if os.environ.get("KLINIK_KOC_TABAN"):  # deneme için
+        return os.environ["KLINIK_KOC_TABAN"]
+    return r"C:\KlinikKoc" if WIN else os.path.join(os.path.expanduser("~"), "KlinikKoc")
+
+
 def _hedef():
+    """Kurulum yeri: C:\\KlinikKoc (Mac: ~/KlinikKoc). Orada ÖTEKİ sürüm (öğretmen/öğrenci) kuruluysa ona dokunulmaz,
+    bu sürüm yanına kurulur: C:\\KlinikKoc-Ogrenci ya da C:\\KlinikKoc-Ogretmen. Aynı sürüm kuruluysa o kullanılır."""
     if os.environ.get("KLINIK_KOC_KURULUM_YERI"):
         return os.environ["KLINIK_KOC_KURULUM_YERI"]
-    if WIN:
-        return r"C:\KlinikKoc"
-    return os.path.join(os.path.expanduser("~"), "KlinikKoc")
+    taban = _taban()
+    tur = _tur(_gomulu_klasor())
+    if os.path.isfile(os.path.join(taban, IMZA)) and _tur(taban) != tur:
+        return taban + "-" + {"ogretmen": "Ogretmen", "ogrenci": "Ogrenci"}[tur]
+    return taban
 
 
 def _surum(klasor):
@@ -195,12 +220,19 @@ def python_isaretle(kok, exe):
         pass
 
 
-def kisayol_olustur(exe):
-    """Windows masaüstüne 'KlinikKoç' kısayolu (bir kez; hata olursa geçilir)."""
+def kisayol_adi(kok):
+    """'KlinikKoç'; ikinci sürüm yan klasöre kurulduysa 'KlinikKoç (Öğrenci)' / 'KlinikKoç (Öğretmen)'."""
+    if _ayni(kok, _taban()) or not os.path.basename(os.path.normpath(kok)).startswith("KlinikKoc-"):
+        return "KlinikKoç"
+    return "KlinikKoç (%s)" % TUR_ADI[_tur(kok)]
+
+
+def kisayol_olustur(exe, kok):
+    """Windows masaüstüne kısayol (bir kez; hata olursa geçilir)."""
     if not WIN:
         return
     masaustu = os.path.join(os.path.expanduser("~"), "Desktop")
-    lnk = os.path.join(masaustu, "KlinikKoç.lnk")
+    lnk = os.path.join(masaustu, kisayol_adi(kok) + ".lnk")
     if os.path.exists(lnk) or not os.path.isdir(masaustu):
         return
     ps = ("$s=(New-Object -ComObject WScript.Shell).CreateShortcut($env:KK_LNK);$s.TargetPath=$env:KK_EXE;"
@@ -237,20 +269,27 @@ def ac():
     print("KlinikKoç klasörü: %s" % kok)
     print("Claude masaüstü uygulamasına KlinikKoç araçları ekleniyor...")
     eklendi = calistir(exe, kok, "tahta-mcp.py", "--kur") == 0
-    kisayol_olustur(exe)
+    kisayol_olustur(exe, kok)
     if not eklendi:
         uyar("KlinikKoç Claude'a eklenemedi (Claude masaüstü uygulaması kurulu mu?). KlinikKoç yine açılıyor; "
              "Claude'u kurduktan sonra bu programı yeniden çalıştırın.")
     elif yeni:
-        uyar("KlinikKoç kuruldu ve Claude'a eklendi.\n\nClaude açıksa TAMAMEN kapatıp yeniden açın: saatin yanındaki ^ "
-             "işareti › Claude simgesi › sağ tık › Çık (Mac'te Cmd+Q).\n\nKlinikKoç bundan sonra masaüstündeki "
-             "\"KlinikKoç\" kısayolundan açılır.")
+        ek = ""
+        if not _ayni(kok, _taban()) and os.path.isfile(os.path.join(_taban(), IMZA)):
+            ek = ("\n\nBu bilgisayarda KlinikKoç'un %s sürümü de var (%s). İkisi aynı anda açılamaz. Claude en son "
+                  "açtığınız sürümü kullanır (Claude yeniden başlatılınca)." % (TUR_ADI[_tur(_taban())].lower(), _taban()))
+        uyar("KlinikKoç (%s sürümü) %s klasörüne kuruldu ve Claude'a eklendi.\n\nClaude açıksa TAMAMEN kapatıp yeniden "
+             "açın: saatin yanındaki ^ işareti › Claude simgesi › sağ tık › Çık (Mac'te Cmd+Q).\n\nKlinikKoç bundan "
+             "sonra masaüstündeki \"%s\" kısayolundan açılır.%s" % (TUR_ADI[_tur(kok)].lower(), kok, kisayol_adi(kok), ek))
     print()
     print("KlinikKoç açılıyor. Bu pencere açık kaldıkça KlinikKoç çalışır; işiniz bitince pencereyi kapatın.")
     os.chdir(kok)
     if pencere and pencere.kullanilabilir():
         try:
             return pencere.ac("http://localhost:8810/ana.html", kok, exe)
+        except pencere.OtekiSurumAcik as e:
+            raise SystemExit("KlinikKoç'un öteki sürümü açık (%s). İkisi aynı anda açılamaz: önce o pencereyi kapatın, "
+                             "sonra bunu yeniden açın." % e)
         except Exception as e:
             traceback.print_exc()
             uyar("KlinikKoç penceresi açılamadı (%s); tarayıcıda açılıyor." % e)
