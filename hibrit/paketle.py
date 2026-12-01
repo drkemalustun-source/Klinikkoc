@@ -55,6 +55,14 @@ def main():
         ekle(g.cikis, yol)
     for ad in ("kopru.js", "sohbet.js", "hibrit.css"):
         ekle(g.cikis, os.path.join("hibrit", ad))
+    # Açılış yazısı masaüstü uygulamasını anıyor; uygulamada sohbet sağ paneldedir.
+    canli_js = os.path.join(g.cikis, "js", "canli.js")
+    with open(canli_js, encoding="utf-8") as f:
+        icerik = f.read()
+    icerik = icerik.replace("Claude masaüstü uygulamasında bir konu isteyin; tahtayı Claude yönetecek.",
+                            "Sağdaki panelden \"Derse başla\"ya basın ya da aşağıya yazın; tahtayı Claude yönetecek.")
+    with open(canli_js, "w", encoding="utf-8") as f:
+        f.write(icerik)
 
     tanimlar = {t["name"]: t for t in ARACLAR}
     araclar = [{"name": n, "description": tanimlar[n]["description"], "inputSchema": tanimlar[n]["inputSchema"]}

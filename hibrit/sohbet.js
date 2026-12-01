@@ -103,12 +103,54 @@
     return t;
   }
 
+  // sample araç açıklaması en çok 1 KB (UTF-8 bayt); Türkçe harfler 2 bayt tutar.
+  function baytKes(metin, sinir) {
+    const enc = new TextEncoder();
+    if (enc.encode(metin).length <= sinir) return metin;
+    let m = metin.slice(0, sinir);
+    while (enc.encode(m + '…').length > sinir) m = m.slice(0, -20);
+    return m + '…';
+  }
+
+  // sample araç şeması en çok 4 KB. Büyük şemalarda (tahta ~14 KB) iç açıklamalar şemadan çıkarılıp
+  // talimat turuna "alan açıklamaları" olarak eklenir; şemanın yapısı (tipler, enum'lar) aynen kalır.
+  const SEMA_SINIRI = 4000;
+  const SEMA_NOTLARI = [];
+  function semaKucult(ad, sema) {
+    const enc = new TextEncoder();
+    if (enc.encode(JSON.stringify(sema)).length <= SEMA_SINIRI) return sema;
+    const notlar = [];
+    function gez(o, yol) {
+      if (Array.isArray(o)) return o.map((x) => gez(x, yol));
+      if (!o || typeof o !== 'object') return o;
+      const y = {};
+      for (const [k, v] of Object.entries(o)) {
+        if ((k === 'description' || k === 'title' || k === 'examples') && typeof v !== 'object') {
+          if (k === 'description') notlar.push('- ' + (yol || '(kök)') + ': ' + v);
+          continue;
+        }
+        if (k === 'examples') continue;
+        const altYol = k === 'properties' || k === 'items' || k === 'anyOf' || k === 'oneOf' ? yol : (yol ? yol + '.' + k : k);
+        y[k] = gez(v, k === 'properties' ? yol : (k === 'items' ? yol + '[]' : altYol));
+      }
+      return y;
+    }
+    const kucuk = gez(sema, '');
+    SEMA_NOTLARI.push('### ' + ad + ' aracının alanları (şema kısaltıldı; alanları bu açıklamalara göre doldur)\n' + notlar.join('\n'));
+    if (enc.encode(JSON.stringify(kucuk)).length > SEMA_SINIRI) return { type: 'object', additionalProperties: true };
+    return kucuk;
+  }
+  const SEMALAR = Object.fromEntries(ARACLAR.map((a) => [a.name, semaKucult(a.name, a.inputSchema)]));
+  for (const a of ARACLAR) {
+    if (baytKes(a.description, 1000) !== a.description) SEMA_NOTLARI.push('### ' + a.name + ' aracının tam açıklaması\n' + a.description);
+  }
+
   async function aracTanimlari(gunluk) {
     const mcp = await H.mcp();
     return ARACLAR.map((a) => ({
       name: a.name,
-      description: a.description.slice(0, 1000),
-      inputSchema: a.inputSchema,
+      description: baytKes(a.description, 1000),
+      inputSchema: SEMALAR[a.name],
       async execute(girdi, ctx) {
         const satir = aracSatiri('⚙ ' + a.name + ' …');
         const t0 = performance.now();
@@ -141,6 +183,7 @@
   function girdiKur() {
     let ilk = '[KlinikKoç eğitmen talimatı]\n' + talimat + '\n\n' + HIBRIT_NOTU;
     if (DERS) ilk += '\n\nBu uygulamada açık ders: ' + DERS;
+    if (SEMA_NOTLARI.length) ilk += '\n\n' + SEMA_NOTLARI.join('\n\n');
     if (kurallar) ilk += '\n\n[Bu oturumda egitmen_hazirla\'nın döndürdüğü kurallar ve öğrenci bilgisi]\n' + kurallar;
     const son = turlar.slice(-GECMIS_TUR);
     while (son.length && son[0].role !== 'user') son.shift();
