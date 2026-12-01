@@ -103,11 +103,26 @@
     return t;
   }
 
+  // sample araç açıklaması en çok 1 KB (UTF-8 bayt). Türkçe harfler 2 bayt olduğundan karakterle değil baytla kes.
+  const ACIKLAMA_BAYT = 1000;
+  const kodla = new TextEncoder();
+  function aciklamaKes(t) {
+    t = String(t || '');
+    if (kodla.encode(t).length <= ACIKLAMA_BAYT) return t;
+    let n = 0, i = 0;
+    for (const ch of t) {                       // kod noktası kod noktası: vekil çiftleri bölünmez
+      const b = kodla.encode(ch).length;
+      if (n + b > ACIKLAMA_BAYT - 3) break;     // "…" 3 bayt
+      n += b; i += ch.length;
+    }
+    return t.slice(0, i) + '…';
+  }
+
   async function aracTanimlari(gunluk) {
     const mcp = await H.mcp();
     return ARACLAR.map((a) => ({
       name: a.name,
-      description: a.description.slice(0, 1000),
+      description: aciklamaKes(a.description),
       inputSchema: a.inputSchema,
       async execute(girdi, ctx) {
         const satir = aracSatiri('⚙ ' + a.name + ' …');
