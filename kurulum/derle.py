@@ -75,7 +75,26 @@ def standart_moduller():
                 adlar.update(a.name.split(".")[0] for a in n.names)
             elif isinstance(n, ast.ImportFrom) and n.module and n.level == 0:
                 adlar.add(n.module.split(".")[0])
-    return sorted((adlar & set(sys.stdlib_module_names)) - DISLA)
+    # Sonradan kurulan dış paketler (numpy, onnxruntime, piper, pypdf…) de programın Python'unda çalışır
+    # (kurulum/paketler.py); onların içe aktarabileceği her standart modül de bulunsun diye kitaplığın tamamı eklenir.
+    adlar |= set(sys.stdlib_module_names)
+    import importlib.util
+    out = []
+    for ad in sorted(adlar - DISLA):
+        if ad.startswith("_") or ad not in sys.stdlib_module_names:
+            continue
+        try:
+            if importlib.util.find_spec(ad) is not None:
+                out.append(ad)
+        except (ImportError, ValueError):
+            pass
+    return out
+
+
+def paket_mi(ad):
+    import importlib.util
+    s = importlib.util.find_spec(ad)
+    return bool(s and s.submodule_search_locations)
 
 
 def derle(tur, dist=os.path.join(DERLEME, "dist")):
@@ -90,8 +109,14 @@ def derle(tur, dist=os.path.join(DERLEME, "dist")):
            "--specpath", gecici,
            "--add-data", "%s:uygulama" % UYGULAMA,
            "--paths", BURASI,
-           "--hidden-import", "pencere", "--hidden-import", "guncelleme",
+           "--hidden-import", "pencere", "--hidden-import", "guncelleme", "--hidden-import", "paketler",
            "--python-option", "X utf8"]
+    if not MAC:
+        # Kararlı ABI (abi3) ile derlenmiş dış paketler (tokenizers, hf_xet…) python3.dll'e bağlanır; PyInstaller onu
+        # kendiliğinden koymaz. Yoksa "DLL load failed" olur (kurulum/paketler.py ile sonradan kurulanlar için).
+        py3 = os.path.join(sys.base_prefix, "python3.dll")
+        if os.path.isfile(py3):
+            arg += ["--add-binary", "%s:." % py3]
     try:
         import PIL  # noqa: F401  (simgeyi .png'den .ico/.icns'e çevirmek için)
         arg += ["--icon", os.path.join(KOK, "icons", "icon-512.png")]
@@ -106,7 +131,7 @@ def derle(tur, dist=os.path.join(DERLEME, "dist")):
         # çıktı terminalde görünmez.
         arg += ["--onefile", "--windowed"]
     for ad in standart_moduller():
-        arg += ["--collect-submodules", ad] if ad in EK_MODULLER else ["--hidden-import", ad]
+        arg += ["--collect-submodules", ad] if paket_mi(ad) else ["--hidden-import", ad]
     for ad in DISLA:
         arg += ["--exclude-module", ad]
     PyInstaller.__main__.run(arg)

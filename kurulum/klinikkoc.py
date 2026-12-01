@@ -15,8 +15,8 @@
    bu dosyadır. Böylece mevcut Python koduna hiç dokunmadan her şey (MCP sunucusu, sunucunun yeniden
    başlatılması, BASLAT-Windows.bat) aynen çalışır.
 
-Sınır (deneme sürümü): "-m pip" yoktur. Sonradan pip ile kurulan isteğe bağlı paketler (Piper ve Pocket sesi,
-anlam araması, Duyu dikte, PDF okuma) bu kurulumla gelmez; bkz. kurulum/README.md.
+"-m pip install" uv'ye devredilir, "-m venv" uv'nin Python 3.12'si ile çalışır (kurulum/paketler.py): sonradan
+kurulan ses ve dil paketleri (Piper ve Pocket sesi, anlam araması, Duyu dikte, PDF okuma) böylece çalışır.
 Yalnız Python'un kendi kitaplığını kullanır.
 """
 import os
@@ -31,6 +31,7 @@ try:
 except ImportError:  # pragma: no cover
     pencere = None
 import guncelleme  # noqa: E402  (kurulum/guncelleme.py: programın kendi güncellemesi)
+import paketler  # noqa: E402  (kurulum/paketler.py: pip yerine uv; ses ve dil paketleri)
 
 AD = "KlinikKoc"
 DONMUS = getattr(sys, "frozen", False)
@@ -58,6 +59,7 @@ def python_gibi(argv):
         else:
             break
     kalan = argv[i:]
+    paketler.yola_ekle()  # sonradan kurulan paketler (KlinikKoc\.paketler)
     if not kalan:
         print("KlinikKoç: etkileşimli Python yok. Kullanım: %s betik.py [argümanlar]" % os.path.basename(sys.executable))
         return 2
@@ -74,10 +76,10 @@ def python_gibi(argv):
             print("-m'den sonra modül adı yazın.")
             return 2
         modul = kalan[1]
-        if modul.split(".")[0] in ("pip", "venv", "ensurepip"):
-            print("KlinikKoç'un tek dosya kurulumunda '%s' yok: bu isteğe bağlı özellik için bilgisayara Python 3.12 "
-                  "kurup KUR betiğini çalıştırın (bkz. kurulum/README.md)." % modul)
-            return 1
+        if modul == "pip":
+            return paketler.pip(kalan[2:])  # uv ile (kurulum/paketler.py)
+        if modul in ("venv", "ensurepip"):
+            return paketler.gercek_python(modul, kalan[2:])
         sys.argv = [modul] + kalan[2:]
         sys.path.insert(0, os.getcwd())
         runpy.run_module(modul, run_name="__main__", alter_sys=True)
@@ -281,7 +283,65 @@ def menu_islevleri(kok):
         uyar("KlinikKoç %s sürümü\n\nKlinikKoç dosyaları: %s\nProgram: %s\nKlasör: %s" % (
             TUR_ADI[_tur(kok)].lower(), _surum(kok) or "?", program_surumu() or "?", kok))
 
-    return [("Güncellemeleri denetle", denetle), ("Hakkında", hakkinda)]
+    def paketleri(w):
+        _PAKET_IS.append(__import__("threading").Thread(target=paket_kurulumu, args=(kok, _kurulu_exe(kok)),
+                                                         daemon=True))
+        _PAKET_IS[-1].start()
+
+    return [("Güncellemeleri denetle", denetle), ("Ses ve dil paketlerini kur", paketleri), ("Hakkında", hakkinda)]
+
+
+def _kurulu_exe(kok):
+    yol = (os.path.join(kok, AD + ".app", "Contents", "MacOS", AD) if MAC else os.path.join(kok, AD + ".exe"))
+    return yol if (DONMUS and os.path.isfile(yol)) else sys.executable
+
+
+def _sor(metin):
+    """Evet/Hayır sorusu (Windows kutusu, Mac iletişim kutusu)."""
+    if WIN and DONMUS:
+        import ctypes
+        return ctypes.windll.user32.MessageBoxW(None, metin, "KlinikKoç", 0x4 | 0x20 | 0x40000) == 6
+    if MAC and DONMUS:
+        betik = ('button returned of (display dialog (system attribute "KK_METIN") with title "KlinikKoç" '
+                 'buttons {"Hayır", "Evet"} default button "Evet")')
+        r = subprocess.run(["osascript", "-e", betik], env=dict(os.environ, KK_METIN=metin), capture_output=True, text=True)
+        return r.stdout.strip() == "Evet"
+    return False
+
+
+_PAKET_KILIT = __import__("threading").Lock()
+_PAKET_IS = []  # ilk kurulumdaki paket kurulumu: pencere kapansa da bitmesi beklenir
+
+
+def paket_kurulumu(kok, exe, sorarak=True):
+    """KUR'un ses ve dil adımları (kurulum/paketler.py). İlk kurulumda ve menüden; arka planda çalışır."""
+    if not _PAKET_KILIT.acquire(blocking=False):
+        uyar("Ses ve dil paketleri zaten kuruluyor; bitince haber verilecek.")
+        return None
+    try:
+        yanit = os.environ.get("KLINIK_KOC_PAKET_YANIT")  # deneme: hayir | temel | hepsi
+        if yanit is not None:
+            temel, pocket = yanit in ("temel", "hepsi"), yanit == "hepsi"
+        else:
+            temel = _sor("Türkçe ses ve dil paketleri kurulsun mu?\n\nPiper Türkçe sesi, PDF okuma, anlam araması ve "
+                         "sesle yazma (Duyu). Bir kez iner (~500 MB); KlinikKoç bu sırada kullanılabilir.\n\nSonra da "
+                         "kurabilirsiniz: KlinikKoç menüsü › Ses ve dil paketlerini kur.")
+            pocket = temel and _sor("Doğal Türkçe ses (Pocket) de kurulsun mu?\n\nDaha doğal kadın ve erkek sesleri. "
+                                    "~1,5 GB daha iner. Kurulmazsa tahta Piper sesiyle konuşur.")
+        if not temel:
+            return None
+        if yanit is None:
+            uyar("Ses ve dil paketleri arka planda kuruluyor. Bitince haber verilecek.\n\nAyrıntılar: %s"
+                 % os.path.join(kok, ".pencere", "paket-kurulumu.log"))
+        sonuc = paketler.paketleri_kur(kok, exe, pocket=pocket)
+        satirlar = ["%s %s" % ("✓" if ok else "✗", ad) for ad, ok in sonuc]
+        uyar("Ses ve dil paketleri:\n\n%s\n\nYeni sesler KlinikKoç'u kapatıp açınca kullanılır.%s" % (
+            "\n".join(satirlar), "" if all(ok for _, ok in sonuc) else
+            "\n\nKurulamayanlar için internet bağlantısını denetleyip menüden yeniden deneyin. Ayrıntılar: "
+            + os.path.join(kok, ".pencere", "paket-kurulumu.log")))
+        return sonuc
+    finally:
+        _PAKET_KILIT.release()
 
 
 def ac():
@@ -311,9 +371,16 @@ def ac():
         guncelleme.eskileri_temizle(kok)
         # Programın yeni sürümüne arka planda bakılır (en çok birkaç saniye; internet yoksa sessiz).
         guncelleme.arka_planda(kok, guncelleme.program_surumu(kok) or _surum(_gomulu_klasor()), _tur(kok))
+        if yeni or os.environ.get("KLINIK_KOC_PAKET_YANIT"):
+            # İlk kurulumda ses ve dil paketlerini sorar ve arka planda kurar (KUR betiğinin yaptığı gibi).
+            _PAKET_IS.append(__import__("threading").Thread(target=paket_kurulumu, args=(kok, exe), daemon=True))
+            _PAKET_IS[-1].start()
     if pencere and pencere.kullanilabilir():
         try:
-            return pencere.ac("http://localhost:8810/ana.html", kok, exe, menu=menu_islevleri(kok))
+            kod = pencere.ac("http://localhost:8810/ana.html", kok, exe, menu=menu_islevleri(kok))
+            for t in _PAKET_IS:  # pencere kapandı ama paket kurulumu sürüyor: bitmesi beklenir (sonda kutu çıkar)
+                t.join()
+            return kod
         except pencere.OtekiSurumAcik as e:
             raise SystemExit("KlinikKoç'un öteki sürümü açık (%s). İkisi aynı anda açılamaz: önce o pencereyi kapatın, "
                              "sonra bunu yeniden açın." % e)

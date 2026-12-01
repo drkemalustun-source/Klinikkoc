@@ -61,6 +61,24 @@ ayarına da bu yüzden şu yazılır:
 
 Program `.python/secilen.txt`'ye kendini yazar; böylece `BASLAT-Windows.bat` da bu "Python"u kullanır.
 
+## Ses ve dil paketleri (`kurulum/paketler.py`)
+
+KlinikKoç bazı özellikleri sonradan pip ile kurar. Program Python yerine geçerken bu istekleri uv'ye devreder:
+`-m pip install` → `uv pip install --python <uv'nin Python 3.12'si> --target <KlinikKoc\.paketler ya da istenen yer>`;
+`-m venv` → uv'nin Python 3.12'si. Program da CPython 3.12 olduğundan paketler onda çalışır (kararlı ABI'li
+paketler için derlemeye `python3.dll` eklenir). İlk kurulumda program sorar ve KUR betiğinin adımlarını arka planda
+çalıştırır; sonra **KlinikKoç › Ses ve dil paketlerini kur** menüsünden de kurulur.
+
+| Parça | Nereye | Boyut (denemede) |
+|---|---|---|
+| uv | `KlinikKoc\.uv\` | 60 MB |
+| Python 3.12 (Pocket ve uv için) | `KlinikKoc\.python\` | 65 MB |
+| Paketler: Piper, numpy, onnxruntime, tokenizers, pypdf | `KlinikKoc\.paketler\` | 180 MB |
+| Ses modelleri (Piper; Pocket'in ~420 MB modeli) | `KlinikKoc	ools\.sesler\` | 500 MB |
+| Anlam araması modeli | `KlinikKoc\.modeller\` | 135 MB |
+| Duyu paketleri ve modeli | `%APPDATA%\KlinikKoc\duyu\` | 175 MB |
+| Pocket ortamı (torch, isteğe bağlı) | `KlinikKoc\.ses-ortami\` | 920 MB |
+
 ## Güncelleme
 
 İki katman vardır:
@@ -94,10 +112,9 @@ açıldığını, `webbrowser.open`'ın pencereye gittiğini ve pencere kapanın
 
 ## Bilinen sınırlar (deneme sürümü)
 
-- **`pip` yok.** Sonradan pip ile kurulan isteğe bağlı özellikler bu programla kurulamaz: Piper ve Pocket sesi,
-  anlam araması, Duyu dikte, PDF okuma (pypdf). Çekirdek (sunucu, dersler, ders paketi ekleme, Claude araçları)
-  çalışır. Çözüm seçenekleri: (a) bu paketleri derlemeye gömmek (boyut büyür: onnxruntime, numpy), (b) `-m pip`
-  isteğinde `uv` ile aynı Python sürümüne uygun paketleri KlinikKoç klasörüne (`--target`) kurmak.
+- **Ses ve dil paketleri ilk kurulumda indirilir** (aşağıya bakın): ~1,2 GB, Pocket dahil ~2,1 GB. Duyu'nun
+  durum ekranı modeli "indirilmedi" gösterebilir (huggingface_hub 2.x'in eksik anlık görüntü denetimi; KlinikKoç'un
+  kendi kodunda, exe'ye özgü değil); Duyu yine çalışır.
 - **İmzasız.** Windows SmartScreen "Windows kişisel bilgisayarınızı korudu" uyarısı verir (Ek bilgi › Yine de
   çalıştır). Mac'te Gatekeeper açmayı reddeder (sağ tık › Aç, ya da Sistem Ayarları › Gizlilik ve Güvenlik ›
   Yine de Aç). Kalıcı çözüm: Windows için kod imzalama sertifikası, Mac için Apple Developer ID ile imza ve
