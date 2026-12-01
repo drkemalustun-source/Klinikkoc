@@ -44,3 +44,4 @@ lessons/*.eski/
 
 # depo_json kısa süreli kilit dosyaları (çöken süreçten kalabilir)
 *.kilit
+hibrit/dagitim/

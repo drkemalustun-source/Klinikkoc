@@ -1,0 +1,33 @@
+# KlinikKoç hibrit deneme: sunucu + geçici Cloudflare tüneli (hesap gerekmez).
+#
+#   KLINIKKOC_ANAHTAR=uzun-gizli-bir-metin docker compose -f hibrit/docker-compose.yml up --build
+#
+# Tünel adresi "tunel" kaydında görünür:  https://<rastgele>.trycloudflare.com
+# claude.ai › Ayarlar › Bağlayıcılar › Özel bağlayıcı ekle:
+#   Ad: KlinikKoç     Adres: https://<rastgele>.trycloudflare.com/mcp/<KLINIKKOC_ANAHTAR>
+# Geçici tünelin adresi her açılışta değişir (yalnız deneme için).
+services:
+  sunucu:
+    build:
+      context: ..
+      dockerfile: hibrit/Dockerfile
+      args:
+        POCKET: "${POCKET:-1}"
+    environment:
+      KLINIKKOC_ANAHTAR: "${KLINIKKOC_ANAHTAR:?KLINIKKOC_ANAHTAR verin}"
+      KLINIKKOC_BEKLEME_SN: "${KLINIKKOC_BEKLEME_SN:-45}"
+    volumes:
+      - klinikkoc-veri:/veri
+      - klinikkoc-sesler:/uygulama/tools/.sesler
+    ports:
+      - "127.0.0.1:8820:8820"
+    restart: unless-stopped
+  tunel:
+    image: cloudflare/cloudflared:latest
+    command: tunnel --no-autoupdate --url http://sunucu:8820
+    depends_on:
+      - sunucu
+    restart: unless-stopped
+volumes:
+  klinikkoc-veri:
+  klinikkoc-sesler:
