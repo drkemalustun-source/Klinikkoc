@@ -44,3 +44,6 @@ lessons/*.eski/
 
 # depo_json kısa süreli kilit dosyaları (çöken süreçten kalabilir)
 *.kilit
+
+# Tek dosya kurulumunun derleme çıktısı (kurulum/derle.py)
+kurulum/derleme/

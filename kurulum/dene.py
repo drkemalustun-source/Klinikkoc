@@ -1,0 +1,139 @@
+"""Derlenen kurulum dosyasını yalıtılmış bir ortamda dener (CI'da ve elle).
+
+  python kurulum/dene.py kurulum/derleme/dist/KlinikKoc.exe        (Windows)
+  python kurulum/dene.py kurulum/derleme/dist/KlinikKoc-mac.zip    (Mac)
+
+Gerçek Claude ayarına, C:\\KlinikKoc'a ya da ev klasörüne dokunmaz: hepsi geçici bir klasöre yönlendirilir.
+Denenen: 1) program Python yerine geçiyor mu, 2) çift tıklama kurulumu klasörü açıp Claude ayarına "klinik-koc"u
+yazıyor ve sunucuyu (8810) başlatıyor mu, 3) kurulan program MCP sunucusu olarak Claude'a yanıt veriyor mu.
+"""
+import json
+import os
+import shutil
+import signal
+import subprocess
+import sys
+import tempfile
+import time
+import urllib.request
+
+WIN = os.name == "nt"
+MAC = sys.platform == "darwin"
+
+
+def program(yol, gecici):
+    if yol.endswith(".zip"):
+        subprocess.check_call(["ditto", "-x", "-k", yol, gecici])
+        return os.path.join(gecici, "KlinikKoc.app", "Contents", "MacOS", "KlinikKoc")
+    hedef = os.path.join(gecici, os.path.basename(yol))
+    shutil.copy2(yol, hedef)
+    return hedef
+
+
+def ortam(gecici):
+    ev = os.path.join(gecici, "ev")
+    o = dict(os.environ, HOME=ev, USERPROFILE=ev, KLINIK_KOC_KURULUM_YERI=os.path.join(gecici, "KlinikKoc"),
+             BROWSER="true" if not WIN else "")
+    if WIN:
+        o["APPDATA"] = os.path.join(gecici, "appdata")
+        o["LOCALAPPDATA"] = os.path.join(gecici, "local")
+        claude = os.path.join(o["APPDATA"], "Claude")
+        os.makedirs(o["LOCALAPPDATA"], exist_ok=True)
+    elif MAC:
+        claude = os.path.join(ev, "Library", "Application Support", "Claude")
+    else:
+        o["XDG_CONFIG_HOME"] = os.path.join(ev, ".config")
+        claude = os.path.join(o["XDG_CONFIG_HOME"], "Claude")
+    os.makedirs(claude, exist_ok=True)
+    os.makedirs(os.path.join(ev, "Desktop"), exist_ok=True)
+    return o, os.path.join(claude, "claude_desktop_config.json")
+
+
+def sunucu_bekle(sure=90):
+    son = time.time() + sure
+    while time.time() < son:
+        try:
+            with urllib.request.urlopen("http://127.0.0.1:8810/ana.html", timeout=2) as y:
+                if y.status == 200:
+                    return True
+        except Exception:
+            time.sleep(1)
+    return False
+
+
+def durdur(p):
+    if WIN:
+        subprocess.call(["taskkill", "/T", "/F", "/PID", str(p.pid)], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    else:
+        try:
+            os.killpg(p.pid, signal.SIGTERM)
+        except OSError:
+            pass
+    try:
+        p.wait(10)
+    except Exception:
+        pass
+
+
+def mcp_dene(exe, betik, o):
+    p = subprocess.Popen([exe, betik], stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE, env=o)
+
+    def gonder(m):
+        p.stdin.write((json.dumps(m) + "\n").encode())
+        p.stdin.flush()
+
+    def oku():
+        while True:
+            s = p.stdout.readline()
+            if not s:
+                raise SystemExit("MCP sunucusu kapandı:\n" + p.stderr.read().decode("utf-8", "replace")[-3000:])
+            m = json.loads(s)
+            if "id" in m:
+                return m
+
+    gonder({"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {
+        "protocolVersion": "2025-06-18", "capabilities": {}, "clientInfo": {"name": "dene", "version": "1"}}})
+    bilgi = oku()["result"]["serverInfo"]
+    gonder({"jsonrpc": "2.0", "method": "notifications/initialized"})
+    gonder({"jsonrpc": "2.0", "id": 2, "method": "tools/list"})
+    araclar = oku()["result"]["tools"]
+    gonder({"jsonrpc": "2.0", "id": 3, "method": "tools/call", "params": {"name": "dersler", "arguments": {}}})
+    sonuc = oku()
+    p.stdin.close()
+    p.wait(20)
+    if "error" in sonuc:
+        raise SystemExit("dersler aracı hata verdi: %s" % sonuc["error"])
+    return bilgi, len(araclar)
+
+
+def main(yol):
+    gecici = tempfile.mkdtemp(prefix="klinikkoc-dene-")
+    exe = program(os.path.abspath(yol), gecici)
+    o, ayar = ortam(gecici)
+
+    cikti = subprocess.run([exe, "-X", "utf8", "-c", "import sys, json, sqlite3, http.server; print(sys.version)"],
+                           env=o, capture_output=True, text=True, timeout=120)
+    assert cikti.returncode == 0, cikti.stderr
+    print("1) Python yerine geçiyor:", cikti.stdout.strip())
+
+    kur = subprocess.Popen([exe], env=o, stdin=subprocess.DEVNULL, start_new_session=not WIN,
+                           cwd=gecici, stdout=open(os.path.join(gecici, "kurulum.txt"), "w"), stderr=subprocess.STDOUT)
+    try:
+        if not sunucu_bekle():
+            print(open(os.path.join(gecici, "kurulum.txt"), encoding="utf-8", errors="replace").read())
+            raise SystemExit("Sunucu 8810'da açılmadı.")
+        with open(ayar, encoding="utf-8") as f:
+            girdi = json.load(f)["mcpServers"]["klinik-koc"]
+        print("2) Kurulum: sunucu açık; Claude ayarı:", girdi["command"], girdi["args"])
+        assert os.path.exists(girdi["command"]), girdi["command"]
+        assert os.path.exists(girdi["args"][0]), girdi["args"][0]
+        bilgi, sayi = mcp_dene(girdi["command"], girdi["args"][0], dict(o, **girdi.get("env", {})))
+        print("3) MCP:", bilgi, "araç sayısı:", sayi)
+    finally:
+        durdur(kur)
+    shutil.rmtree(gecici, ignore_errors=True)
+    print("Tamam.")
+
+
+if __name__ == "__main__":
+    main(sys.argv[1])
