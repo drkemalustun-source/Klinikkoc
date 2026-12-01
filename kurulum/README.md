@@ -74,6 +74,10 @@ Program `.python/secilen.txt`'ye kendini yazar; böylece `BASLAT-Windows.bat` da
    silinir). Yeni program bir sonraki açılışta çalışır. "Hayır" denen sürüm bir daha sorulmaz. Dersler, kayıtlar,
    indirilen modeller, ses ortamı ve KlinikKoç dosyaları değişmez.
 
+Elle denetim: pencerenin üstündeki **KlinikKoç › Güncellemeleri denetle** ikisine birden hemen bakar (daha önce
+"Hayır" denen program sürümünü de yeniden sorar) ve sonucu tek kutuda söyler; KlinikKoç dosyalarında yeni sürüm
+varsa ana ekranı açar ("Güncelle" düğmesi orada). **KlinikKoç › Hakkında** sürümleri ve klasörü gösterir.
+
 Release'leri CI yapar: `v<SURUM>` etiketi itilince (etiket `SURUM` ile aynı olmalı) dört dosya eklenir:
 `KlinikKoc-<Ogretmen|Ogrenci>-Windows.exe`, `…-Mac-AppleSilicon.zip`, `…-Mac-Intel.zip`. Depo
 `KLINIK_KOC_DEPO` ile değiştirilir (vars. `drkemalustun-source/klinikkoc`); `KLINIK_KOC_GUNCELLEME=0` kapatır.

@@ -209,10 +209,23 @@ def degistir(kok, indirilen):
     raise ValueError("bu sistem desteklenmiyor")
 
 
-def denetle_ve_sor(kok, simdiki, tur):
-    """Asıl iş (arka planda çağrılır). Döner: 'yok' | 'guncel' | 'reddedildi' | 'guncellendi' | 'hata: …'."""
-    if os.environ.get("KLINIK_KOC_GUNCELLEME") == "0":
+_KILIT = threading.Lock()  # açılış denetimi ile elle denetim aynı anda indirmesin
+
+
+def denetle_ve_sor(kok, simdiki, tur, elle=False):
+    """Asıl iş (arka planda çağrılır). Döner: 'yok' | 'guncel' | 'reddedildi' | 'guncellendi' | 'hata: …'.
+    elle=True: kullanıcı menüden istedi; kapalı ayarı ve daha önce "Hayır" denen sürüm yok sayılır."""
+    if not elle and os.environ.get("KLINIK_KOC_GUNCELLEME") == "0":
         return "kapali"
+    if not _KILIT.acquire(blocking=elle):
+        return "suruyor"
+    try:
+        return _denetle_ve_sor(kok, simdiki, tur, elle)
+    finally:
+        _KILIT.release()
+
+
+def _denetle_ve_sor(kok, simdiki, tur, elle):
     ad = dosya_adi(tur)
     son = son_surum()
     if not son or not ad or ad not in son["dosyalar"]:
@@ -220,7 +233,7 @@ def denetle_ve_sor(kok, simdiki, tur):
     if _sayilar(son["surum"]) <= _sayilar(simdiki):
         return "guncel"
     d = _durum(kok)
-    if d.get("reddedilen") == son["surum"] and not os.environ.get("KLINIK_KOC_GUNCELLEME_YANIT"):
+    if not elle and d.get("reddedilen") == son["surum"] and not os.environ.get("KLINIK_KOC_GUNCELLEME_YANIT"):
         return "reddedildi"
     if not _sor("KlinikKoç programının yeni sürümü var: %s (sizdeki: %s).\n\nŞimdi indirilsin mi? Dersleriniz, "
                 "kayıtlarınız ve indirilen ses/dil modelleri olduğu gibi kalır. Yeni sürüm KlinikKoç'u bir sonraki "
@@ -261,3 +274,46 @@ def arka_planda(kok, simdiki, tur):
     t.sonuc = sonuc
     t.start()
     return t
+
+
+def dosyalari_denetle(kok):
+    """KlinikKoç'un dosyaları için programın kendi denetimi (tools/surum.py denetle, hemen). Döner: sözlük."""
+    araclar = os.path.join(kok, "tools")
+    if araclar not in sys.path:
+        sys.path.insert(0, araclar)
+    import surum  # noqa: E402  (KlinikKoç'un kendi modülü)
+    return surum.denetle(zorla=True)
+
+
+def elle_denetle(kok, simdiki, tur, ana_sayfaya_git=None):
+    """Menüdeki "Güncellemeleri denetle": program ve KlinikKoç dosyaları; sonucu tek bir kutuda söyler."""
+    satirlar = []
+    p = denetle_ve_sor(kok, simdiki, tur, elle=True)
+    if p == "guncel":
+        satirlar.append("Program: güncel (%s)." % simdiki)
+    elif p == "yok":
+        satirlar.append("Program: yeni sürüme bakılamadı (internet yok ya da henüz yayımlanmış program sürümü yok). "
+                        "Sizdeki: %s." % (simdiki or "?"))
+    elif p == "guncellendi":
+        satirlar.append("Program: yeni sürüm indirildi; KlinikKoç'u kapatıp açınca çalışır.")
+    elif p == "reddedildi":
+        satirlar.append("Program: yeni sürüm var, şimdilik indirilmedi.")
+    elif p.startswith("hata"):
+        satirlar.append("Program: güncellenemedi (%s)." % p[6:])
+    try:
+        d = dosyalari_denetle(kok)
+        if d.get("gelistirici"):
+            satirlar.append("KlinikKoç dosyaları: geliştirici kopyası (git ile güncellenir).")
+        elif d.get("var"):
+            satirlar.append("KlinikKoç dosyaları: yeni sürüm var: %s (sizdeki %s). Ana ekrandaki \"Güncelle\" "
+                            "düğmesine basın; dersleriniz ve kayıtlarınız korunur." % (d.get("yeni_surum"), d.get("surum")))
+            if ana_sayfaya_git:
+                ana_sayfaya_git()
+        elif d.get("hata"):
+            satirlar.append("KlinikKoç dosyaları: yeni sürüme bakılamadı (internet yok olabilir). Sizdeki: %s." % d.get("surum"))
+        else:
+            satirlar.append("KlinikKoç dosyaları: güncel (%s)." % d.get("surum"))
+    except Exception as e:
+        satirlar.append("KlinikKoç dosyaları: denetlenemedi (%s)." % e)
+    _bildir("\n\n".join(satirlar))
+    return p, satirlar

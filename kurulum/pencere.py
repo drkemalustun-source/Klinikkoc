@@ -197,8 +197,16 @@ def _kapat(s):
         pass
 
 
-def ac(adres, kok, exe):
-    """Adresi KlinikKoç penceresinde açar; pencere kapanana kadar bekler. Döner: 0."""
+def _menu(w, islevler):
+    """islevler: [(başlık, işlev(pencere))]. pywebview menü işlevlerini kendi iş parçacığında çağırır."""
+    from webview.menu import Menu, MenuAction
+
+    return [Menu("KlinikKoç", [MenuAction(ad, (lambda f=f: f(w))) for ad, f in islevler])]
+
+
+def ac(adres, kok, exe, menu=None):
+    """Adresi KlinikKoç penceresinde açar; pencere kapanana kadar bekler. Döner: 0.
+    menu: [(başlık, işlev(pencere))]: pencerenin üstündeki "KlinikKoç" menüsü (ör. Güncellemeleri denetle)."""
     if pencereye_gonder(adres, kok):
         return 0
     import webview
@@ -210,6 +218,8 @@ def ac(adres, kok, exe):
     except Exception:
         pass
     w = webview.create_window("KlinikKoç", adres, width=1280, height=860, min_size=(900, 600))
+    if menu:
+        w.menu = _menu(w, menu)  # pencere webview.start'ta oluşurken okunur
     kontrol = _kontrol_baslat(w, kok)
     try:
         # private_mode=False: sayfaların yerel verisi (localStorage) açılışlar arasında korunur.

@@ -268,6 +268,22 @@ def calistir(exe, kok, *arg):
     return subprocess.call([exe, os.path.join(kok, "tools", arg[0])] + list(arg[1:]), cwd=kok)
 
 
+def menu_islevleri(kok):
+    """Pencerenin "KlinikKoç" menüsü: elle güncelleme denetimi ve sürüm bilgisi."""
+    def program_surumu():
+        return guncelleme.program_surumu(kok) or _surum(_gomulu_klasor())
+
+    def denetle(w):
+        guncelleme.elle_denetle(kok, program_surumu(), _tur(kok),
+                                ana_sayfaya_git=lambda: w.load_url("http://localhost:8810/ana.html"))
+
+    def hakkinda(w):
+        uyar("KlinikKoç %s sürümü\n\nKlinikKoç dosyaları: %s\nProgram: %s\nKlasör: %s" % (
+            TUR_ADI[_tur(kok)].lower(), _surum(kok) or "?", program_surumu() or "?", kok))
+
+    return [("Güncellemeleri denetle", denetle), ("Hakkında", hakkinda)]
+
+
 def ac():
     yeni = not os.path.isfile(os.path.join(_hedef(), IMZA))
     kok = klasoru_hazirla()
@@ -297,7 +313,7 @@ def ac():
         guncelleme.arka_planda(kok, guncelleme.program_surumu(kok) or _surum(_gomulu_klasor()), _tur(kok))
     if pencere and pencere.kullanilabilir():
         try:
-            return pencere.ac("http://localhost:8810/ana.html", kok, exe)
+            return pencere.ac("http://localhost:8810/ana.html", kok, exe, menu=menu_islevleri(kok))
         except pencere.OtekiSurumAcik as e:
             raise SystemExit("KlinikKoç'un öteki sürümü açık (%s). İkisi aynı anda açılamaz: önce o pencereyi kapatın, "
                              "sonra bunu yeniden açın." % e)
@@ -326,7 +342,7 @@ def main():
         yan = os.path.dirname(_kendi_yeri())
         kok = yan if os.path.isfile(os.path.join(yan, IMZA)) else _hedef()
         adres = argv[1] if len(argv) > 1 else "http://localhost:8810/ana.html"
-        return pencere.ac(adres, kok, sys.executable)
+        return pencere.ac(adres, kok, sys.executable, menu=menu_islevleri(kok))
     if argv:
         return python_gibi(argv)
     _mac_gunluk()
