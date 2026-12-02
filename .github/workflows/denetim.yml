@@ -72,9 +72,11 @@ jobs:
           - os: windows-latest
             python: uv        # KUR-Windows'un indirdiği Python (uv 0.9.0, 3.12)
           - os: macos-latest
-            python: homebrew  # Homebrew python3
+            python: kur-mac   # KUR-Mac'in seçimi (tools/python-bul.sh); Homebrew python3 3.15 ise atlanmalı
           - os: macos-latest
-            python: apple     # macOS'un kendi /usr/bin/python3'ü
+            python: indirme   # bilgisayarda uygun Python yokmuş gibi: KlinikKoç'un kendi Python'u (uv 0.9.0, 3.12)
+          - os: macos-latest
+            python: apple     # macOS'un kendi /usr/bin/python3'ü (3.9)
     env:
       PYTHONUTF8: "1"
     defaults:
@@ -89,11 +91,17 @@ jobs:
             unzip -q uv.zip -d uvdir
             ./uvdir/uv.exe python install 3.12 --install-dir .python --no-bin --no-registry
             PY=$(ls -d .python/cpython-3.12*/python.exe | head -1)
-          elif [ "${{ matrix.python }}" = homebrew ]; then
-            PY="$(brew --prefix)/bin/python3"
+          elif [ "${{ matrix.python }}" = kur-mac ]; then
+            python3 --version
+            PY="$(bash tools/python-bul.sh)"
+          elif [ "${{ matrix.python }}" = indirme ]; then
+            PY="$(KLINIK_KOC_YEREL_PYTHON_YOK=1 bash tools/python-bul.sh)"
+            case "$PY" in */.python/cpython-3.12*) ;; *) echo "indirilen Python seçilmedi: $PY"; exit 1 ;; esac
           else
             PY=/usr/bin/python3
           fi
+          test -n "$PY"
+          "$PY" -c "import sys; assert (3, 9) <= sys.version_info[:2] <= (3, 14), sys.version"
           echo "PY=$PY" >> "$GITHUB_ENV"
           "$PY" -c "import sys, sysconfig, os; print(sys.version); print('EXTERNALLY-MANAGED:', os.path.exists(os.path.join(sysconfig.get_path('stdlib'), 'EXTERNALLY-MANAGED')))"
           echo "KLINIK_KOC_VERI=$RUNNER_TEMP/Veri Klasörü ğüşİ" >> "$GITHUB_ENV"

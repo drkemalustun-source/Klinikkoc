@@ -79,5 +79,35 @@ class KurulumPython(unittest.TestCase):
             self.assertIn(".python/", f.read().split())
 
 
+
+
+class KurulumMac(unittest.TestCase):
+    """Mac'te de Windows'taki seçim: 3.15 (Homebrew'un en yenisi) atlanır, uygun yoksa kendi Python'u indirilir."""
+    def setUp(self):
+        self.kur = _oku("KUR-Mac.command").decode("utf-8")
+        self.bul = _oku("tools/python-bul.sh").decode("utf-8")
+
+    def test_kur_secilen_pythonu_kullanir_ve_kaydeder(self):
+        self.assertIn('PY="$(bash tools/python-bul.sh)"', self.kur)
+        self.assertIn('echo "$PY" > .python/secilen.txt', self.kur)
+        self.assertNotIn("python3 tools/", self.kur)
+        b = _oku("BASLAT-Mac.command").decode("utf-8")
+        self.assertIn(".python/secilen.txt", b)
+        self.assertIn('"$PY" tools/sunucu.py', b)
+        self.assertNotIn("\npython3 tools/", b)
+
+    def test_aralik_ve_sabit_indirme(self):
+        self.assertIn("<= sys.version_info[:2] <= (3, 14)", self.bul)
+        self.assertIn("astral-sh/uv/releases/download/0.9.0/", self.bul)
+        self.assertNotIn("latest", self.bul)
+        self.assertIn('--install-dir "$KOK/.python"', self.bul)
+        # Önce bilgisayardaki Python; indirme en sonda
+        self.assertLess(self.bul.index("python3.$v"), self.bul.index("curl"))
+
+    def test_satir_sonlari_lf(self):
+        for ad in ("KUR-Mac.command", "BASLAT-Mac.command", "tools/python-bul.sh"):
+            self.assertNotIn(b"\r\n", _oku(ad), ad)
+
+
 if __name__ == "__main__":
     unittest.main()
