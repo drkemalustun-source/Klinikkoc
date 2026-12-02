@@ -39,6 +39,18 @@ class EkPaketler(unittest.TestCase):
         self.addCleanup(shutil.rmtree, self.k, True)
         self.addCleanup(lambda: sys.path.remove(self.k) if self.k in sys.path else None)
 
+    def test_windowsta_turkce_harfli_yolda_programdata(self):
+        with mock.patch.object(ek_paketler.os, "name", "nt"), \
+                mock.patch.dict(os.environ, {"PROGRAMDATA": "C:\\ProgramData"}), \
+                mock.patch.object(ek_paketler.veri_yeri, "veri_kok", return_value="C:\\Users\\Gülşen\\KlinikKoc"):
+            self.assertEqual(ek_paketler.taban(), os.path.join("C:\\ProgramData", "KlinikKoc"))
+        with mock.patch.object(ek_paketler.os, "name", "nt"), \
+                mock.patch.object(ek_paketler.veri_yeri, "veri_kok", return_value="C:\\Users\\ali\\KlinikKoc"):
+            self.assertEqual(ek_paketler.taban(), "C:\\Users\\ali\\KlinikKoc")
+        with mock.patch.object(ek_paketler.veri_yeri, "veri_kok", return_value="/Users/gülşen/KlinikKoc"):
+            if os.name != "nt":
+                self.assertEqual(ek_paketler.taban(), "/Users/gülşen/KlinikKoc")  # Mac ve Linux'ta sorun yok
+
     def test_klasor_kalici_veride_ve_python_surumune_gore(self):
         self.assertTrue(self.k.startswith(yalitim.VERI))
         self.assertTrue(self.k.endswith("py%d%d" % sys.version_info[:2]))

@@ -86,6 +86,33 @@ def duyu_yolunu_ekle():
 duyu_yolunu_ekle()
 
 
+def sentencepiece_yolu_yamasi():
+    """Windows'ta sentencepiece, yolunda Türkçe harf olan dosyayı açamıyor ("NOT_FOUND ... spm.model"). Windows
+    kullanıcı adı Türkçe harfliyse (C:\\Users\\Gülşen\\AppData\\...) Duyu dikte modeli açılmıyordu (2 Aralık 2026,
+    CI'da görüldü). Dosya bizce okunur, içeriği bellekten verilir; ASCII yolda bugünkü davranış aynen sürer.
+    Duyu'nun model kodu (model deposunda) değiştirilmez."""
+    try:
+        import sentencepiece as spm
+    except ImportError:
+        return False
+    sinif = spm.SentencePieceProcessor
+    if getattr(sinif, "_klinikkoc_yolu", False):
+        return True
+    eski = sinif.LoadFromFile
+
+    def LoadFromFile(self, dosya):
+        try:
+            os.fspath(dosya).encode("ascii")
+        except UnicodeEncodeError:
+            with open(dosya, "rb") as f:
+                return self.LoadFromSerializedProto(f.read())
+        return eski(self, dosya)
+
+    sinif.LoadFromFile = LoadFromFile
+    sinif._klinikkoc_yolu = True
+    return True
+
+
 def bolumle(ses, ornekleme=16000, en_uzun=PARCA_SN):
     """Uzun sesi en çok en_uzun saniyelik parçalara böler; kesim noktası parçanın son yarısındaki en sessiz
     30 ms'lik penceredir (sözcük ortasından kesmemek için). Kısa ses tek parça döner."""
@@ -179,6 +206,7 @@ class Duyu:
             if klasor not in sys.path:
                 sys.path.insert(0, klasor)
             os.environ["DUYU_SMALL_DIR"] = klasor
+            sentencepiece_yolu_yamasi()
             from duyu_small import DuyuSmall  # model deposundaki motor kodu
             imza = inspect.signature(DuyuSmall)
             kw = {"quant": quant} if "quant" in imza.parameters else {}
