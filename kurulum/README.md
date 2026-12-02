@@ -68,7 +68,8 @@ uygulamalar gibi: varsayılan yer `C:\Program Files\KlinikKoç` (bir kez yöneti
 özel kuruluma da geçilebilir).
 
 Sihirbaz: lisans → kurulum yeri → **sürüm** (öğrenci / öğretmen) → **ses ve dil paketleri** (Piper, Pocket, Duyu,
-anlam araması, PDF; kutucuklar) → kurulum → paketler ayrı bir ilerleme penceresinde iner, KlinikKoç Claude'a eklenir
+anlam araması, PDF; kutucuklar) → kurulum → **sihirbazın kendi sayfasında** ilerleme çubuğu ve canlı günlükle
+paketler iner, KlinikKoç Claude'a eklenir (terminal penceresi açılmaz; günlük `.pencere\kurulum-gunlugu.txt`'ye de yazılır)
 → bitiş (Claude'u yeniden başlatma notu). Başlat menüsüne, istenirse masaüstüne kısayol.
 
 Yerleşim: `Program Files\KlinikKoç\` yalnız programı (`KlinikKoc.exe`, gömülü Python) ve `kurulum.json`'u

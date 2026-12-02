@@ -60,9 +60,7 @@ Name: "{autoprograms}\KlinikKoç"; Filename: "{app}\KlinikKoc.exe"
 Name: "{autodesktop}\KlinikKoç"; Filename: "{app}\KlinikKoc.exe"; Tasks: masaustu
 
 [Run]
-; Kurulumu yapan kullanıcı olarak (yönetici olarak değil): KlinikKoç klasörünü hazırlar, Claude'a ekler, seçilen
-; paketleri ayrı bir ilerleme penceresinde indirir.
-Filename: "{app}\KlinikKoc.exe"; Parameters: "--kurulum-hazirla {code:SecilenPaketler}"; StatusMsg: "KlinikKoç hazırlanıyor ve Claude'a ekleniyor. Seçtiğiniz ses ve dil paketleri ayrı bir pencerede iniyor..."; Flags: runasoriginaluser waituntilterminated
+; KlinikKoç'un hazırlanması ve ses/dil paketleri [Code] PaketleriKur'da (sihirbazın kendi sayfasında, günlükle).
 Filename: "{app}\KlinikKoc.exe"; Description: "KlinikKoç'u şimdi aç"; Flags: runasoriginaluser nowait postinstall skipifsilent
 
 [UninstallDelete]
@@ -150,6 +148,102 @@ begin
   if P <> '' then Result := P
   else if TurSayfasi.SelectedValueIndex = 1 then Result := 'ogretmen'
   else Result := 'ogrenci';
+end;
+
+{ ---------- Ses ve dil paketleri: sihirbazın içinde, canlı günlükle ---------- }
+
+var
+  IlerlemeSayfasi: TOutputProgressWizardPage;
+  Gunluk: TNewMemo;
+  Adim, AdimSayisi: Integer;
+  Ozet, KlinikKocKlasoru: String;
+  OzetteMi: Boolean;
+
+procedure GunlukSatiri(const S: String; const Error, FirstLine: Boolean);
+var P, Q: Integer; Kalan: String;
+begin
+  { Program her adımın başında "### i/n Ad" yazar: ilerleme çubuğu ve başlık buradan sürülür. }
+  if OzetteMi and (Trim(S) <> '') then Ozet := Ozet + S + #13#10;
+  if Copy(S, 1, 10) = '### bitti ' then OzetteMi := True;
+  if Copy(S, 1, 10) = '### klasor' then KlinikKocKlasoru := Trim(Copy(S, 12, Length(S)));
+  if Copy(S, 1, 4) = '### ' then begin
+    Kalan := Copy(S, 5, Length(S));
+    P := Pos('/', Kalan);
+    Q := Pos(' ', Kalan);
+    if (P > 0) and (Q > P) and (Copy(Kalan, 1, 5) <> 'bitti') then begin
+      Adim := StrToIntDef(Copy(Kalan, 1, P - 1), 1);
+      AdimSayisi := StrToIntDef(Copy(Kalan, P + 1, Q - P - 1), 1);
+      IlerlemeSayfasi.SetText(Format('%d/%d: %s', [Adim, AdimSayisi, Copy(Kalan, Q + 1, Length(Kalan))]), '');
+    end;
+  end;
+  if Trim(S) <> '' then begin
+    Gunluk.Lines.Add(S);
+    while Gunluk.Lines.Count > 500 do Gunluk.Lines.Delete(0);
+    Gunluk.SelStart := Length(Gunluk.Text);  { son satıra kaydır }
+  end;
+  if AdimSayisi > 0 then
+    IlerlemeSayfasi.SetProgress(Adim - 1, AdimSayisi)  { sihirbazı canlı tutar }
+  else
+    IlerlemeSayfasi.SetProgress(0, 1);
+end;
+
+procedure PaketleriKur;
+var R, I: Integer; Secilen: String; Satirlar: TArrayOfString;
+begin
+  Secilen := SecilenPaketler('');
+  { /GUNLUKSAYFASI=1: sessiz kurulumda da sayfayı göster (deneme için) }
+  if (WizardSilent and (ExpandConstant('{param:GUNLUKSAYFASI|0}') <> '1')) or (Secilen = 'atla') then begin
+    { Sessiz kurulum/güncelleme: KlinikKoç klasörü ve Claude kaydı; paketlere dokunulmaz }
+    Exec(ExpandConstant('{app}\KlinikKoc.exe'), '--kurulum-hazirla ' + Secilen + ' --ciktiya', '', SW_HIDE,
+         ewWaitUntilTerminated, R);
+    Exit;
+  end;
+  IlerlemeSayfasi := CreateOutputProgressPage('KlinikKoç hazırlanıyor',
+    'KlinikKoç Claude''a ekleniyor ve seçtiğiniz ses ve dil paketleri indirilip kuruluyor. İnternet hızına göre birkaç dakika sürebilir; bu sırada sihirbazı kapatmayın.');
+  Gunluk := TNewMemo.Create(IlerlemeSayfasi);
+  Gunluk.Parent := IlerlemeSayfasi.Surface;
+  Gunluk.Left := 0;
+  Gunluk.Top := IlerlemeSayfasi.ProgressBar.Top + IlerlemeSayfasi.ProgressBar.Height + ScaleY(12);
+  Gunluk.Width := IlerlemeSayfasi.SurfaceWidth;
+  Gunluk.Height := IlerlemeSayfasi.SurfaceHeight - Gunluk.Top;
+  Gunluk.ScrollBars := ssVertical;
+  Gunluk.ReadOnly := True;
+  Gunluk.WordWrap := False;
+  Gunluk.Font.Name := 'Consolas';
+  Gunluk.Font.Size := 8;
+  Adim := 0;
+  AdimSayisi := 0;
+  IlerlemeSayfasi.SetText('Başlıyor...', '');
+  IlerlemeSayfasi.Show;
+  try
+    if not ExecAndLogOutput(ExpandConstant('{app}\KlinikKoc.exe'), '--kurulum-hazirla ' + Secilen + ' --ciktiya', '',
+                            SW_HIDE, ewWaitUntilTerminated, R, @GunlukSatiri) then
+      Gunluk.Lines.Add('KlinikKoç çalıştırılamadı: ' + SysErrorMessage(R));
+    IlerlemeSayfasi.SetProgress(1, 1);
+    IlerlemeSayfasi.SetText('Bitti.', '');
+    if KlinikKocKlasoru <> '' then begin
+      ForceDirectories(KlinikKocKlasoru + '\.pencere');
+      SetArrayLength(Satirlar, Gunluk.Lines.Count);
+      for I := 0 to Gunluk.Lines.Count - 1 do Satirlar[I] := Gunluk.Lines[I];
+      SaveStringsToUTF8File(KlinikKocKlasoru + '\.pencere\kurulum-gunlugu.txt', Satirlar, False);
+    end;
+    Sleep(1500);
+  finally
+    IlerlemeSayfasi.Hide;
+  end;
+end;
+
+procedure CurStepChanged(CurStep: TSetupStep);
+begin
+  if CurStep = ssPostInstall then PaketleriKur;
+end;
+
+procedure CurPageChanged(CurPageID: Integer);
+begin
+  { Bitiş sayfası: paketlerin sonucu ve günlüğün yeri }
+  if (CurPageID = wpFinished) and (Ozet <> '') then
+    WizardForm.FinishedLabel.Caption := WizardForm.FinishedLabel.Caption + #13#10#13#10 + 'Ses ve dil paketleri:' + #13#10 +
+      Ozet + 'Ayrıntılı günlük: ' + KlinikKocKlasoru + '\.pencere\kurulum-gunlugu.txt';
 end;
 
 procedure KurulumJsonYaz;

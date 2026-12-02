@@ -71,6 +71,43 @@ def guncelleme_korumasi():
     surum.KORUNAN = tuple(surum.KORUNAN) + tuple(k for k in EK_KORUNAN if k not in surum.KORUNAN)
 
 
+def konsolsuz_alt_surecler():
+    """Program konsolsuz (GUI) olduğundan, başlattığı konsol programları (uv, pip, Pocket'in Python'u…) kendi
+    terminal pencerelerini açardı. KlinikKoç'un kodunu değiştirmeden: bu süreçte açılan her alt sürece "pencere
+    açma" (CREATE_NO_WINDOW) eklenir; çıktıları yine istenen yere (günlük, sihirbaz) gider. Kendi konsolunu
+    açmak isteyen (CREATE_NEW_CONSOLE) ya da ayrılan (DETACHED_PROCESS) süreçlere dokunulmaz."""
+    if not (WIN and DONMUS):
+        return
+    try:
+        import ctypes
+        if ctypes.windll.kernel32.GetConsoleWindow():
+            return  # komut satırından çalıştırılmış: alt süreçler bu konsolu kullanır
+    except Exception:
+        return
+    asil = subprocess.Popen.__init__
+    if getattr(asil, "_klinikkoc", False):
+        return
+
+    ciktiya = os.environ.get("KLINIK_KOC_CIKTIYA") == "1"
+
+    def init(self, *a, **k):
+        bayrak = k.get("creationflags", 0) or 0
+        if not bayrak & (0x00000010 | 0x00000008):  # CREATE_NEW_CONSOLE | DETACHED_PROCESS
+            k["creationflags"] = bayrak | 0x08000000  # CREATE_NO_WINDOW
+            if ciktiya:
+                # Kurulum sihirbazı çıktıyı okuyor: konsolsuz alt süreçler çıktıyı kendiliğinden devralmaz, açıkça verilir.
+                for ad, akis in (("stdout", sys.stdout), ("stderr", sys.stdout)):
+                    if k.get(ad) is None and akis is not None:
+                        try:
+                            akis.flush()
+                            k[ad] = akis.fileno()
+                        except Exception:
+                            pass
+        return asil(self, *a, **k)
+    init._klinikkoc = True
+    subprocess.Popen.__init__ = init
+
+
 def python_gibi(argv):
     """argv: sys.argv[1:]. Python yorumlayıcısı gibi davranır. Döner: çıkış kodu (ya da SystemExit yükselir)."""
     i = 0
@@ -89,6 +126,7 @@ def python_gibi(argv):
         k = os.path.dirname(os.path.dirname(os.path.abspath(kalan[0])))
         if os.path.isfile(os.path.join(k, IMZA)):
             os.environ["KLINIK_KOC_KOK"] = k
+    konsolsuz_alt_surecler()
     paketler.yola_ekle()  # sonradan kurulan paketler (KlinikKoc\.paketler)
     guncelleme_korumasi()
     if not kalan:
@@ -495,7 +533,7 @@ def ac():
     return calistir(exe, kok, "sunucu.py", "--sayfa", "ana.html")
 
 
-def kurulum_hazirla(secilen):
+def kurulum_hazirla(secilen, ciktiya=False):
     """Kurulum sihirbazının son adımı (kurulumu yapan kullanıcı olarak çalışır): KlinikKoç klasörünü hazırlar,
     Claude'a ekler, seçilen ses ve dil paketlerini ilerleme penceresinde kurar. Kurulumu hiçbir zaman düşürmez."""
     import json
@@ -514,6 +552,14 @@ def kurulum_hazirla(secilen):
             json.dump({"reddedildi": True}, f)  # açılışta sorulmaz; Yardım menüsünden kurulabilir
         return 0
     adlar = paketler.adim_adlari(secilen)
+    if ciktiya:
+        print("### klasor %s" % kok, flush=True)
+        # Kurulum sihirbazı çıktıyı okuyup kendi sayfasında gösterir ("### i/n ad" satırları ilerleme çubuğunu sürer).
+        sonuc = paketler.paketleri_kur(kok, exe, secilen=secilen, ciktiya=True)
+        print("### bitti %d/%d" % (sum(ok for _, ok in sonuc), len(sonuc)), flush=True)
+        for ad, ok in sonuc:
+            print("%s %s" % ("✓" if ok else "✗", ad), flush=True)
+        return 0
 
     def is_(ilerle):
         sonuc = paketler.paketleri_kur(kok, exe, secilen=secilen, ilerle=ilerle)
@@ -580,8 +626,18 @@ def main():
         # Finder bazen "-psn_0_12345" ekler.
         argv = [a for a in argv if not a.startswith("-psn_")]
     if argv[:1] == ["--kurulum-hazirla"]:
-        _mac_gunluk()
-        return kurulum_hazirla([x for x in (argv[1] if len(argv) > 1 else "").split(",") if x])
+        ciktiya = "--ciktiya" in argv
+        if not ciktiya:
+            _mac_gunluk()
+        else:
+            try:
+                sys.stdout.reconfigure(line_buffering=True)
+            except Exception:
+                pass
+        if ciktiya:
+            os.environ["KLINIK_KOC_CIKTIYA"] = "1"
+        konsolsuz_alt_surecler()
+        return kurulum_hazirla([x for x in (argv[1] if len(argv) > 1 else "").split(",") if x], ciktiya=ciktiya)
     if argv[:1] == ["--kaldirma-hazirla"]:
         _mac_gunluk()
         return kaldirma_hazirla(argv[1] if len(argv) > 1 else "")

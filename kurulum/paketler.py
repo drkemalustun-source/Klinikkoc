@@ -195,7 +195,7 @@ ADIMLAR = [
 TEMEL = ("piper", "pdf", "anlam", "duyu")
 
 
-def paketleri_kur(kok, exe, pocket=False, gunluk=None, secilen=None, ilerle=None):
+def paketleri_kur(kok, exe, pocket=False, gunluk=None, secilen=None, ilerle=None, ciktiya=False):
     """Seçilen adımları sırayla çalıştırır; çıktı gunluk dosyasına yazılır. Döner: [(ad, başarılı mı)].
     secilen: anahtarlar (vars. TEMEL, pocket=True ise Pocket da). ilerle(sıra, "suruyor"|"tamam"|"hata") çağrılır."""
     secilen = list(secilen) if secilen is not None else list(TEMEL) + (["pocket"] if pocket else [])
@@ -209,8 +209,10 @@ def paketleri_kur(kok, exe, pocket=False, gunluk=None, secilen=None, ilerle=None
                 ilerle(i, "suruyor")
             g.write("\n===== %s =====\n" % ad)
             g.flush()
+            if ciktiya:  # kurulum sihirbazı okuyor: adım başlığı ve adımın kendi çıktısı doğrudan çıktıya
+                print("### %d/%d %s" % (i + 1, len(adimlar), ad), flush=True)
             kod = subprocess.call([exe, os.path.join(kok, "tools", betik)] + arg, cwd=kok, stdin=subprocess.DEVNULL,
-                                  stdout=g, stderr=subprocess.STDOUT,
+                                  stdout=None if ciktiya else g, stderr=subprocess.STDOUT,
                                   creationflags=0x08000000 if WIN else 0, env=dict(os.environ, PYTHONUNBUFFERED="1"))
             sonuc.append((ad, kod == 0))
             if ilerle:
