@@ -36,7 +36,8 @@ def program(yol, gecici):
 def ortam(gecici):
     ev = os.path.join(gecici, "ev")
     o = dict(os.environ, HOME=ev, USERPROFILE=ev, KLINIK_KOC_KURULUM_YERI=os.path.join(gecici, "KlinikKoc"),
-             BROWSER="true" if not WIN else "", KLINIK_KOC_SESSIZ="1")
+             BROWSER="true" if not WIN else "", KLINIK_KOC_SESSIZ="1",
+             KLINIK_KOC_ESKI_YER=os.path.join(gecici, "eski-yer"))  # gerçek C:\KlinikKoc'a dokunulmasın
     if WIN:
         o["APPDATA"] = os.path.join(gecici, "appdata")
         o["LOCALAPPDATA"] = os.path.join(gecici, "local")

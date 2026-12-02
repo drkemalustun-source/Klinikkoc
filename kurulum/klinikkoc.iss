@@ -42,6 +42,8 @@ Compression=lzma2
 SolidCompression=yes
 UsePreviousAppDir=yes
 UsePreviousTasks=yes
+SetupLogging=yes
+UninstallLogging=yes
 
 [Languages]
 Name: "tr"; MessagesFile: "compiler:Languages\Turkish.isl"
@@ -263,33 +265,92 @@ begin
     if CompareText(ParamStr(I), '/' + Ad + '=1') = 0 then Result := True;
 end;
 
+var
+  PaketKutusu, VeriKutusu: TNewCheckBox;
+
+procedure VeriKutusuTiklandi(Sender: TObject);
+begin
+  { Dersler ve kayıtlar silinirse KlinikKoç klasörü bütünüyle gider: paketler de silinir. }
+  if VeriKutusu.Checked then PaketKutusu.Checked := True;
+  PaketKutusu.Enabled := not VeriKutusu.Checked;
+end;
+
+procedure SecenekleriSor;
+var F: TSetupForm; Bilgi: TNewStaticText; Tamam: TNewButton;
+begin
+  F := CreateCustomForm(ScaleX(520), ScaleY(170), True, True);
+  try
+    F.Caption := 'KlinikKoç kaldırılıyor';
+    Bilgi := TNewStaticText.Create(F);
+    Bilgi.Parent := F;
+    Bilgi.Left := ScaleX(16);
+    Bilgi.Top := ScaleY(14);
+    Bilgi.Width := F.ClientWidth - ScaleX(32);
+    Bilgi.WordWrap := True;
+    Bilgi.Caption := 'Program kaldırılacak. İsterseniz bunlar da silinsin:';
+
+    PaketKutusu := TNewCheckBox.Create(F);
+    PaketKutusu.Parent := F;
+    PaketKutusu.Left := ScaleX(16);
+    PaketKutusu.Top := ScaleY(46);
+    PaketKutusu.Width := F.ClientWidth - ScaleX(32);
+    PaketKutusu.Caption := 'İndirilen ses ve dil paketleri (en çok ~2 GB; yeniden kurunca yeniden iner)';
+    PaketKutusu.Checked := SilPaket;
+
+    VeriKutusu := TNewCheckBox.Create(F);
+    VeriKutusu.Parent := F;
+    VeriKutusu.Left := ScaleX(16);
+    VeriKutusu.Top := ScaleY(76);
+    VeriKutusu.Width := F.ClientWidth - ScaleX(32);
+    VeriKutusu.Caption := 'Derslerim ve kayıtlarım (ilerleme, karne, raporlar; geri alınamaz)';
+    VeriKutusu.Checked := SilVeri;
+    VeriKutusu.OnClick := @VeriKutusuTiklandi;
+
+    Tamam := TNewButton.Create(F);
+    Tamam.Parent := F;
+    Tamam.Caption := 'Devam';
+    Tamam.Width := ScaleX(90);
+    Tamam.Height := ScaleY(26);
+    Tamam.Left := F.ClientWidth - Tamam.Width - ScaleX(16);
+    Tamam.Top := F.ClientHeight - Tamam.Height - ScaleY(14);
+    Tamam.Anchors := [akRight, akBottom];
+    Tamam.ModalResult := mrOk;
+    Tamam.Default := True;
+    F.ActiveControl := Tamam;
+    F.ShowModal;
+    SilPaket := PaketKutusu.Checked;
+    SilVeri := VeriKutusu.Checked;
+  finally
+    F.Free;
+  end;
+end;
+
 function InitializeUninstall(): Boolean;
 begin
   Result := True;
   SilPaket := ParametreVar('PAKETLERISIL');
   SilVeri := ParametreVar('VERIYISIL');
-  if UninstallSilent then Exit;
-  SilPaket := MsgBox('İndirilen ses ve dil paketleri de silinsin mi? (en çok ~2 GB)' + #13#10#13#10 +
-    'Hayır derseniz KlinikKoç yeniden kurulunca yeniden indirmeye gerek kalmaz.',
-    mbConfirmation, MB_YESNO or MB_DEFBUTTON2) = IDYES;
-  SilVeri := MsgBox('Dersleriniz ve kayıtlarınız (ilerleme, karne, raporlar) da silinsin mi?' + #13#10#13#10 +
-    'Bu geri alınamaz. Emin değilseniz Hayır deyin; KlinikKoç yeniden kurulunca kaldığınız yerden sürer.',
-    mbConfirmation, MB_YESNO or MB_DEFBUTTON2) = IDYES;
+end;
+
+procedure SatirGunluge(const S: String; const Error, FirstLine: Boolean);
+begin
+  Log('KlinikKoc: ' + S);
 end;
 
 procedure CurUninstallStepChanged(CurUninstallStep: TUninstallStep);
 var R: Integer; Sil: String;
 begin
+  { Windows'un "kaldırılsın mı?" onayından sonra, dosyalar silinmeden önce: seçenekler tek pencerede. }
+  if (CurUninstallStep = usAppMutexCheck) and not UninstallSilent then SecenekleriSor;
   if CurUninstallStep = usUninstall then begin
-    { Program dosyaları silinmeden önce, programın kendisi: Claude'daki klinik-koc kaydını kaldırır ve istenirse
-      paketleri / verileri siler (yerleri program bilir: kurulum/klinikkoc.py kaldirma_hazirla). Kaldırmada
-      ExecAsOriginalUser yok; yönetici izniyle (UAC, aynı hesap) çalışır. Başka bir yönetici hesabıyla kaldırılırsa
-      o hesabın klasörlerine bakılır ve kullanıcının dosyaları yerinde kalır. }
+    { Programın kendisi: çalışan KlinikKoç süreçlerini kapatır, Claude'daki klinik-koc kaydını kaldırır, istenirse
+      paketleri / verileri siler (kurulum/klinikkoc.py kaldirma_hazirla). Çıktısı kaldırma günlüğüne yazılır. }
     Sil := '';
     if SilPaket then Sil := 'paketler';
     if SilVeri then Sil := 'veri';
     Log('KlinikKoç kaldırma hazırlığı: sil=' + Sil);
-    if Exec(ExpandConstant('{app}\KlinikKoc.exe'), '--kaldirma-hazirla ' + Sil, '', SW_HIDE, ewWaitUntilTerminated, R) then
+    if ExecAndLogOutput(ExpandConstant('{app}\KlinikKoc.exe'), '--kaldirma-hazirla ' + Sil, '', SW_HIDE,
+                        ewWaitUntilTerminated, R, @SatirGunluge) then
       Log('KlinikKoc.exe çıkış kodu: ' + IntToStr(R))
     else
       Log('KlinikKoc.exe çalıştırılamadı: ' + SysErrorMessage(R));

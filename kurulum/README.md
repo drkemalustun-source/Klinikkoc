@@ -80,9 +80,12 @@ kayıtlar `%APPDATA%\KlinikKoc\`. Daha önce `C:\KlinikKoc`'a aynı sürüm kuru
 Güncelleme: yeni `KlinikKoc-Kurulum.exe` üstüne kurulur (programın kendi denetimi de onu indirip sessiz çalıştırır);
 yalnız Program Files değişir, **paketler ve dersler kalır**; sürüm ve paket seçimleri hatırlanır.
 
-Kaldırma (Denetim Masası): iki soru sorar: indirilen ses ve dil paketleri silinsin mi, dersler ve kayıtlar da
-silinsin mi (ikisi de varsayılan Hayır). Claude'daki `klinik-koc` kaydı her durumda kaldırılır. Sessiz kaldırma:
-`unins000.exe /VERYSILENT /PAKETLERISIL=1` ya da `/VERIYISIL=1`. Sihirbaz elle kurulmuş `C:\KlinikKoc`'a dokunmaz.
+Kaldırma (Denetim Masası): Windows'un "kaldırılsın mı?" onayından sonra tek pencerede iki kutu: ☐ indirilen ses ve
+dil paketleri, ☐ derslerim ve kayıtlarım (ikisi de boş gelir; ikincisi işaretlenince paketler de gider). Önce bu
+programla çalışan KlinikKoç süreçleri (pencere, sunucu, Claude'un MCP sunucusu) kapatılır, Claude'daki `klinik-koc`
+kaydı yalnız bu programı gösteriyorsa kaldırılır. Her adım kaldırma günlüğüne yazılır (`%TEMP%\Setup Log …`).
+Sessiz kaldırma: `unins000.exe /VERYSILENT /PAKETLERISIL=1` ya da `/VERIYISIL=1`. Sihirbaz elle kurulmuş
+`C:\KlinikKoc`'a dokunmaz.
 
 Pencerede standart Windows menü çubuğu: **Yardım** › Güncellemeleri denetle, Ses ve dil paketlerini kur, KlinikKoç
 hakkında.

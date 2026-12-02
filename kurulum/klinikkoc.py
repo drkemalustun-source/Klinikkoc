@@ -212,7 +212,8 @@ def _istenen_tur():
 def _taban():
     if os.environ.get("KLINIK_KOC_TABAN"):  # deneme için
         return os.environ["KLINIK_KOC_TABAN"]
-    eski = r"C:\KlinikKoc" if WIN else os.path.join(os.path.expanduser("~"), "KlinikKoc")
+    eski = os.environ.get("KLINIK_KOC_ESKI_YER") or (  # deneme: gerçek C:\KlinikKoc'a dokunulmasın
+        r"C:\KlinikKoc" if WIN else os.path.join(os.path.expanduser("~"), "KlinikKoc"))
     if kurulum_ayari() is not None and WIN:
         # Kurulu program: kullanıcının yazabildiği yer. Daha önce C:\KlinikKoc'a aynı sürüm kurulduysa o kullanılır.
         if os.path.isfile(os.path.join(eski, IMZA)) and _tur(eski) == _istenen_tur():
@@ -579,19 +580,83 @@ def kurulum_hazirla(secilen, ciktiya=False):
 PAKET_KLASORLERI = (".paketler", ".uv", ".python", ".ses-ortami", ".modeller", os.path.join("tools", ".sesler"), ".pencere")
 
 
+def _surecleri_kapat(exe):
+    """Bu programla çalışan öteki süreçleri (KlinikKoç penceresi, sunucu, Claude'un MCP sunucusu) kapatır; yoksa
+    kaldırma, kullanılan dosyaları silemez. Kendisi ve kendi üst süreci (tek dosya başlatıcısı) hariç."""
+    if not WIN:
+        return
+    haric = "%d,%d" % (os.getpid(), os.getppid())
+    ps = ("$h=@(%s); Get-CimInstance Win32_Process | Where-Object { $_.ExecutablePath -and "
+          "($_.ExecutablePath -ieq $env:KK_EXE) -and ($h -notcontains $_.ProcessId) } | "
+          "ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue; $_.ProcessId }" % haric)
+    r = subprocess.run(["powershell", "-NoProfile", "-NonInteractive", "-Command", ps], env=dict(os.environ, KK_EXE=exe),
+                       capture_output=True, text=True, creationflags=0x08000000)
+    kapanan = r.stdout.split()
+    print("Kapatılan KlinikKoç süreçleri: %s" % (", ".join(kapanan) or "yok"))
+    if kapanan:
+        import time
+        time.sleep(1.5)
+
+
+def _claude_kaydini_kaldir(exe):
+    """Claude ayarındaki klinik-koc girdisini, yalnız BU programı gösteriyorsa kaldırır (başka bir KlinikKoç
+    kurulumunun kaydına dokunmaz). Programın içindeki kopya kullanılır: KlinikKoç klasörü silinmiş olsa da çalışır."""
+    import json
+    sys.path.insert(0, os.path.join(_gomulu_klasor(), "tools"))
+    try:
+        import claude_ayari
+    except Exception as e:
+        print("Claude ayarı okunamadı: %s" % e)
+        return
+    for yol in claude_ayari.ayar_dosyalari():
+        try:
+            with open(yol, encoding="utf-8-sig") as f:
+                g = (json.load(f).get("mcpServers") or {}).get(claude_ayari.AD) or {}
+        except (OSError, ValueError):
+            continue
+        if g and _ayni(str(g.get("command") or ""), exe):
+            claude_ayari.ayara_yaz(yol, kaldir=True)
+            print("Claude kaydı kaldırıldı: %s" % yol)
+        elif g:
+            print("Claude kaydı başka bir KlinikKoç'u gösteriyor, dokunulmadı: %s" % g.get("command"))
+
+
 def kaldirma_hazirla(sil=""):
-    r"""Kaldırma sihirbazı çağırır (program dosyaları silinmeden önce): Claude'daki klinik-koc kaydını kaldırır;
-    sil="paketler" indirilen ses ve dil paketlerini, sil="veri" KlinikKoç klasörünü (dersler dahil) ve kayıtları da
-    siler. Yalnız sihirbazın kullandığı yerlere dokunur (%LOCALAPPDATA%\KlinikKoc…, %APPDATA%\KlinikKoc);
-    elle kurulmuş C:\KlinikKoc'a hiç dokunmaz."""
-    yerel = os.environ.get("LOCALAPPDATA") or ""
-    koklar = [os.path.join(yerel, ad) for ad in ("KlinikKoc", "KlinikKoc-Ogrenci", "KlinikKoc-Ogretmen")] if yerel else []
-    koklar = [k for k in koklar if os.path.isfile(os.path.join(k, IMZA))]
-    print("Kaldırma: sil=%r, KlinikKoç klasörleri: %s" % (sil, koklar))
-    for k in koklar[:1]:
-        calistir(sys.executable, k, "tahta-mcp.py", "--kaldir")
+    r"""Kaldırma sihirbazı çağırır (program dosyaları silinmeden önce): çalışan KlinikKoç süreçlerini kapatır,
+    Claude'daki klinik-koc kaydını (bu programı gösteriyorsa) kaldırır; sil="paketler" indirilen ses ve dil
+    paketlerini, sil="veri" KlinikKoç klasörünü (dersler dahil) ve kayıtları da siler. Yalnız sihirbazın kullandığı
+    yerlere dokunur (%LOCALAPPDATA%\KlinikKoc…, %APPDATA%\KlinikKoc); elle kurulmuş C:\KlinikKoc'a hiç dokunmaz.
+    Her adım çıktıya yazılır (kaldırıcı günlüğe alır); hiçbir hata kaldırmayı durdurmaz."""
+    exe = os.path.abspath(sys.executable)
+    print("Kaldırma: program %s, sil=%r" % (exe, sil))
+    for ad, f in (("süreçler", lambda: _surecleri_kapat(exe)), ("Claude kaydı", lambda: _claude_kaydini_kaldir(exe))):
+        try:
+            f()
+        except Exception as e:
+            print("%s: %s" % (ad, e))
     if not sil:
         return 0
+    yerel = os.environ.get("LOCALAPPDATA") or ""
+    koklar = [os.path.join(yerel, ad) for ad in ("KlinikKoc", "KlinikKoc-Ogrenci", "KlinikKoc-Ogretmen")] if yerel else []
+    koklar = [k for k in koklar if os.path.isdir(k)]
+    sys.path.insert(0, os.path.join(_gomulu_klasor(), "tools"))
+    try:
+        import veri_yeri
+        veri = veri_yeri.veri_kok()
+    except Exception:
+        veri = None
+    for k in koklar:
+        hedefler = [k] if sil == "veri" else [os.path.join(k, d) for d in PAKET_KLASORLERI]
+        for h in hedefler:
+            if os.path.exists(h):
+                shutil.rmtree(h, ignore_errors=True)
+                print("%s: %s" % ("Silinemedi" if os.path.exists(h) else "Silindi", h))
+    if veri:
+        h = veri if sil == "veri" else os.path.join(veri, "duyu")
+        if os.path.exists(h):
+            shutil.rmtree(h, ignore_errors=True)
+            print("%s: %s" % ("Silinemedi" if os.path.exists(h) else "Silindi", h))
+    return 0
     veri = None
     if koklar:
         sys.path.insert(0, os.path.join(koklar[0], "tools"))
@@ -639,7 +704,10 @@ def main():
         konsolsuz_alt_surecler()
         return kurulum_hazirla([x for x in (argv[1] if len(argv) > 1 else "").split(",") if x], ciktiya=ciktiya)
     if argv[:1] == ["--kaldirma-hazirla"]:
-        _mac_gunluk()
+        try:
+            sys.stdout.reconfigure(line_buffering=True)
+        except Exception:
+            pass
         return kaldirma_hazirla(argv[1] if len(argv) > 1 else "")
     if argv[:1] == ["--pencere"]:
         _mac_gunluk()
