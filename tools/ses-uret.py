@@ -153,6 +153,25 @@ def voice_files(name):
     return paths[0]
 
 
+def _soundfile_mp3():
+    """Eski soundfile MP3 yazamaz (ders sesi üretimi için gerekir): bilgisayardaki Python'da güncellemeyi dener,
+    olmazsa söyler. Canlı tahtanın sesini etkilemez."""
+    import importlib
+    import subprocess
+    try:
+        import soundfile
+        if "MP3" in soundfile.available_formats():
+            return
+    except Exception:
+        pass
+    if subprocess.call([sys.executable, "-m", "pip", "install", "--upgrade", "-q", "soundfile"],
+                       stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL) == 0:
+        importlib.invalidate_caches()
+        return
+    print("Uyarı: soundfile MP3 yazamıyor; ders seslerini önceden üretmek (ses-uret.py <ders>) çalışmaz. "
+          "Canlı tahtanın sesi etkilenmez.")
+
+
 def main():
     ap = argparse.ArgumentParser(description="Ders seslerini Piper ile önceden üretir.")
     ap.add_argument("ders", nargs="?", help="ders kimliği (lessons/ altındaki klasör adı)")
@@ -178,18 +197,11 @@ def main():
 
     if a.kur:
         import ek_paketler
-        zorla = ()
-        if ek_paketler.var("soundfile"):  # eski soundfile MP3 yazamaz: güncellensin
-            try:
-                import soundfile
-                if "MP3" not in soundfile.available_formats():
-                    zorla = ("soundfile",)
-            except Exception:
-                zorla = ("soundfile",)
-        if ek_paketler.kur(ek_paketler.PIPER_PAKETLERI, zorla=zorla):
+        if ek_paketler.kur(ek_paketler.PIPER_PAKETLERI):
             print("Piper paketleri kurulamadı; tahta tarayıcının Türkçe sesiyle konuşacak. İnternet bağlantısını "
                   "denetleyip KUR dosyasını yeniden çalıştırın.")
             sys.exit(1)
+        _soundfile_mp3()
         # Yedek Piper sesinin modeli de şimdi iner (~63 MB); ilk anlatım indirmeyi beklemesin.
         yedek = ayar.get("yedek") or "tr_TR-dfki-medium"
         try:

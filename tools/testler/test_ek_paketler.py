@@ -52,6 +52,7 @@ class EkPaketler(unittest.TestCase):
         self.assertEqual(komut[:4], [sys.executable, "-m", "pip", "install"])
         self.assertEqual(komut[komut.index("--target") + 1], self.k)
         self.assertNotIn("--break-system-packages", komut)  # kullanıcının Python'una dokunulmaz
+        self.assertNotIn("--upgrade", komut)  # klasörde olan (başka sürecin yüklediği) paket değiştirilmez
         self.assertTrue(ek_paketler.var(SAHTE))
 
     def test_surec_acildiktan_sonra_kurulan_paket_yeniden_baslatmadan_gorulur(self):
@@ -124,8 +125,46 @@ class KendiligindenKurulum(unittest.TestCase):
         for ad in ("ses-uret.py", "bilgi_bankasi.py", "dizin-uret.py"):
             with open(os.path.join(KOK, "tools", ad), encoding="utf-8") as f:
                 metin = f.read()
-            self.assertIn("ek_paketler", metin, ad)
-            self.assertNotIn('"-m", "pip", "install"', metin, ad)
+            self.assertRegex(metin, r"(ek_paketler|ek)\.kur\(", ad)
+            self.assertNotIn('"--upgrade"] + PAKETLER', metin, ad)
+            self.assertNotIn('"onnxruntime", "tokenizers", "numpy"]', metin, ad)
+
+
+class SurecKilidi(unittest.TestCase):
+    def setUp(self):
+        self.yol = os.path.join(os.path.dirname(ek_paketler.klasor()), ".kuruluyor")
+        self.addCleanup(lambda: os.path.exists(self.yol) and os.remove(self.yol))
+
+    def test_kilit_alinir_ve_birakilir(self):
+        with ek_paketler._surec_kilidi():
+            self.assertTrue(os.path.exists(self.yol))
+        self.assertFalse(os.path.exists(self.yol))
+
+    def test_bayat_kilit_yok_sayilir(self):
+        os.makedirs(os.path.dirname(self.yol), exist_ok=True)
+        with open(self.yol, "w") as f:
+            f.write("1")
+        eski = os.path.getmtime(self.yol) - ek_paketler.KILIT_BAYAT_SN - 5
+        os.utime(self.yol, (eski, eski))
+        with ek_paketler._surec_kilidi():
+            pass
+        self.assertFalse(os.path.exists(self.yol))
+
+    def test_dolu_kilitte_bekler_sure_dolunca_kilitsiz_surer(self):
+        os.makedirs(os.path.dirname(self.yol), exist_ok=True)
+        with open(self.yol, "w") as f:
+            f.write("1")
+        with mock.patch.object(ek_paketler, "KILIT_BEKLE_SN", 0), mock.patch("time.sleep"):
+            with ek_paketler._surec_kilidi():
+                pass
+        self.assertTrue(os.path.exists(self.yol))  # başkasının kilidi silinmez
+
+    def test_klasor_yolun_sonuna_eklenir(self):
+        k = ek_paketler.klasor()
+        os.makedirs(k, exist_ok=True)
+        self.addCleanup(lambda: sys.path.remove(k) if k in sys.path else None)
+        ek_paketler.yolu_ekle()
+        self.assertEqual(sys.path[-1], k)  # bilgisayardaki ve Duyu'daki paketler önce gelir
 
 
 class KisaKomutKalmadi(unittest.TestCase):

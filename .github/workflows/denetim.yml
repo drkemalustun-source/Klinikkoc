@@ -129,3 +129,46 @@ jobs:
           assert bilgi_bankasi.AnlamModeli().hazir
           print("tamam:", r["sayfa"], "sayfa;", ek_paketler.klasor())
           PYEOF
+      - name: Açık süreç varken ekleme ve aynı anda iki kurulum
+        run: |
+          # Piper'ın numpy/onnxruntime'ı bir süreçte yüklüyken (Windows yüklü dosyayı değiştirtmez) başka bir grup kurulur.
+          export KLINIK_KOC_VERI="$RUNNER_TEMP/Ikinci Veri ğ"
+          "$PY" tools/ses-uret.py --kur
+          "$PY" -c "import sys, time; sys.path.insert(0, 'tools'); import ek_paketler; ek_paketler.yolu_ekle(); import numpy, onnxruntime, piper; open('tutuyor', 'w').close(); time.sleep(600)" &
+          tutan=$!
+          while [ ! -f tutuyor ]; do sleep 1; done
+          "$PY" tools/bilgi_bankasi.py --kur-anlam
+          # Aynı anda iki kurulum (kilit dosyası sıraya koymalı)
+          "$PY" tools/makale_bulucu.py --kur > kur1.log 2>&1 &
+          k1=$!
+          "$PY" tools/makale_bulucu.py --kur > kur2.log 2>&1 &
+          k2=$!
+          wait $k1 && wait $k2 || { cat kur1.log kur2.log; exit 1; }
+          tail -n 1 kur1.log kur2.log
+          kill $tutan || true
+          "$PY" - <<'PYEOF'
+          import sys
+          sys.path.insert(0, "tools")
+          import ek_paketler
+          for p, m in ek_paketler.PDF_PAKETLERI + ek_paketler.PIPER_PAKETLERI + ek_paketler.ANLAM_PAKETLERI:
+              assert ek_paketler.var(m), m
+          import pypdf, pypdfium2, numpy, onnxruntime, piper, tokenizers  # noqa: F401
+          print("ikinci klasör tamam")
+          PYEOF
+      - name: Dikte (Duyu), Piper ve anlam araması aynı süreçte
+        run: |
+          "$PY" tools/sunucu.py --kur-duyu
+          "$PY" - <<'PYEOF'
+          import sys, struct
+          sys.path.insert(0, "tools")
+          import sunucu
+          sessizlik = struct.pack("<%df" % 16000, *([0.0] * 16000))
+          print("Duyu:", sunucu.DUYU.yaz(sessizlik))
+          ses = sunucu.CANLI._ses_yukle()
+          parca = list(ses["voice"].synthesize("Merhaba."))
+          assert parca, "Piper ses üretmedi"
+          import bilgi_bankasi
+          m = bilgi_bankasi.AnlamModeli()
+          assert m.hazir, m.neden
+          print("Duyu + Piper + anlam aynı süreçte çalıştı")
+          PYEOF

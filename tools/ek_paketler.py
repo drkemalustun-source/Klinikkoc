@@ -13,12 +13,18 @@ hiçbir şey indirilmez.
 var() her çağrıda klasörü yola ekler ve bulamazsa önbelleği yeniler: açık sunucu ya da tahta aracı, paket kendisi
 açıldıktan sonra kurulduysa yeniden başlatılmadan görür.
 
+Açık süreçler bozulmasın diye: klasör yolun SONUNA eklenir (bilgisayarda ya da Duyu klasöründe olan paket bugünkü
+gibi oradan gelir; buradaki yalnız eksiği tamamlar). pip --upgrade'siz çağrılır: klasörde zaten olan paket (ör. başka
+bir sürecin yüklediği numpy; Windows'ta yüklü dosya değiştirilemez) yerinde kalır, yalnız eksikler eklenir. Aynı
+anda iki süreç kurmaya kalkarsa klasördeki kilit dosyası (.kuruluyor) onları sıraya koyar.
+
 Kendiliğinden kurulum (bozuk kalmış ya da tek tuşla güncellenmiş kurulumlar KUR'u yeniden çalıştırmadan iyileşsin):
 sunucu açılışta eksikleri arka planda kurar (arka_planda), PDF eklenirken okuyucu yoksa önce kurmayı dener
 (gerekirse_kur). Başarısız deneme bir süre yinelenmez (internet yokken her istekte beklemesin). Testlerde
 KLINIK_KOC_PAKET_KURMA ortam değişkeni kendiliğinden kurulumu kapatır.
 Yalnız Python'un kendi kitaplığını kullanır.
 """
+import contextlib
 import importlib
 import importlib.util
 import os
@@ -35,6 +41,8 @@ PDF_PAKETLERI = (("pypdf", "pypdf"), ("pypdfium2", "pypdfium2"))
 PIPER_PAKETLERI = (("piper-tts", "piper"), ("soundfile", "soundfile"), ("numpy", "numpy"))
 ANLAM_PAKETLERI = (("onnxruntime", "onnxruntime"), ("tokenizers", "tokenizers"), ("numpy", "numpy"))
 YENIDEN_DENEME_SN = 600
+KILIT_BEKLE_SN = 900   # başka süreç kuruyorsa en çok bu kadar beklenir
+KILIT_BAYAT_SN = 3600  # bundan eski kilit dosyası (çökmüş süreç) yok sayılır
 
 _KILIT = threading.Lock()
 _BASARISIZ = {}  # pip adı → son başarısız deneme zamanı
@@ -47,7 +55,7 @@ def klasor():
 def yolu_ekle():
     k = klasor()
     if os.path.isdir(k) and k not in sys.path:
-        sys.path.insert(0, k)
+        sys.path.append(k)
 
 
 def var(ad):
@@ -74,20 +82,55 @@ def gunluk_yolu():
     return os.path.join(veri_yeri.veri_kok(), "paket-kurulumu.log")
 
 
+@contextlib.contextmanager
+def _surec_kilidi():
+    """Süreçler arası kilit: klasörün yanındaki .kuruluyor dosyası. Beklemede süre dolarsa kilitsiz sürer."""
+    yol = os.path.join(os.path.dirname(klasor()), ".kuruluyor")
+    os.makedirs(os.path.dirname(yol), exist_ok=True)
+    bas, aldik = time.time(), False
+    while True:
+        try:
+            fd = os.open(yol, os.O_CREAT | os.O_EXCL | os.O_WRONLY)
+            os.write(fd, str(os.getpid()).encode("ascii"))
+            os.close(fd)
+            aldik = True
+            break
+        except FileExistsError:
+            try:
+                if time.time() - os.path.getmtime(yol) > KILIT_BAYAT_SN:
+                    os.remove(yol)
+                    continue
+            except OSError:
+                pass
+            if time.time() - bas > KILIT_BEKLE_SN:
+                break
+            time.sleep(1)
+        except OSError:
+            break
+    try:
+        yield
+    finally:
+        if aldik:
+            try:
+                os.remove(yol)
+            except OSError:
+                pass
+
+
 def _pip(adlar, k, gunluk=None):
-    komut = [sys.executable, "-m", "pip", "install", "--upgrade", "--disable-pip-version-check", "--target", k] + list(adlar)
+    komut = [sys.executable, "-m", "pip", "install", "--disable-pip-version-check", "--target", k] + list(adlar)
     if not gunluk:
         return subprocess.call(komut, stdin=subprocess.DEVNULL)
     with open(gunluk, "a", encoding="utf-8") as f:
         return subprocess.call(komut, stdin=subprocess.DEVNULL, stdout=f, stderr=subprocess.STDOUT)
 
 
-def kur(paketler, yaz=print, zorla=(), gunluk=None):
-    """Eksik paketleri (ve zorla'dakileri) programın klasörüne kurar. Önce hepsi birlikte; olmazsa tek tek (biri
-    kurulamazsa öteki yine kurulsun). Döner: kurulamayanların pip adları (boşsa hepsi hazır)."""
-    with _KILIT:
+def kur(paketler, yaz=print, gunluk=None):
+    """Eksik paketleri programın klasörüne kurar. Önce hepsi birlikte; olmazsa tek tek (biri kurulamazsa öteki
+    yine kurulsun). Döner: kurulamayanların pip adları (boşsa hepsi hazır)."""
+    with _KILIT, _surec_kilidi():
         adlar = {p: m for p, m in paketler}
-        istek = [p for p, m in paketler if p in zorla or not var(m)]
+        istek = [p for p, m in paketler if not var(m)]  # kilidi beklerken başka süreç kurmuş olabilir
         if not istek:
             return []
         k = klasor()
