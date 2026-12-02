@@ -20,8 +20,10 @@ Claude masaüstü  →  tools/tahta-mcp.py  →  tools/sunucu.py (localhost:8810
 ## Kurulum (bir kez)
 
 1. Klasördeki **KUR-Windows** dosyasına çift tıklayın (Mac'te **KUR-Mac**). Windows dosya uzantılarını
-   gizleyebilir; dosyanın adı yalnız "KUR-Windows" görünebilir. Windows'ta kurulum önce uygun Python'u
-   (3.10–3.14) arar; yoksa yalnız KlinikKoç klasörüne Python 3.12 indirir (~70 MB, `.python`). Yeni indirilmiş
+   gizleyebilir; dosyanın adı yalnız "KUR-Windows" görünebilir. Kurulum (Windows ve Mac) önce uygun Python'u
+   (3.10–3.14) arar; yoksa yalnız KlinikKoç klasörüne Python 3.12 indirir (~70 MB, `.python`). Ek paketler (PDF
+   okuyucu, Piper, anlam araması) Python'un kendisine değil kalıcı veri klasörüne (`python-paketleri`) kurulur;
+   eksik kalırsa program açılışta kendisi tamamlar (günlük: `paket-kurulumu.log`). Yeni indirilmiş
    bir kopya `C:\KlinikKoc` klasörüne kopyalanır ve kurulum oradan sürer; daha önce kurulmuş klasör yerinde
    kalır. Sonra üç adım gelir:
    1. Piper ses paketleri ve yedek ses dosyası (~63 MB).

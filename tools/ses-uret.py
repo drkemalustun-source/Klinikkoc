@@ -37,7 +37,6 @@ import hashlib
 import json
 import os
 import re
-import subprocess
 import sys
 import time
 import urllib.request
@@ -53,7 +52,6 @@ from depo_json import oku_kati as _json_oku  # noqa: E402  (tek okuyucu: dosya y
 
 KOK = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 SES_KLASORU = os.path.join(KOK, "tools", ".sesler")
-PAKETLER = ["piper-tts", "soundfile", "numpy"]
 HF = "https://huggingface.co/rhasspy/piper-voices/resolve/main/tr/tr_TR/{ad}/{kalite}/tr_TR-{ad}-{kalite}{uzanti}?download=true"
 SESSIZLIK_CUMLE = 0.25  # cümleler arası boşluk (sn)
 
@@ -155,6 +153,25 @@ def voice_files(name):
     return paths[0]
 
 
+def _soundfile_mp3():
+    """Eski soundfile MP3 yazamaz (ders sesi üretimi için gerekir): bilgisayardaki Python'da güncellemeyi dener,
+    olmazsa söyler. Canlı tahtanın sesini etkilemez."""
+    import importlib
+    import subprocess
+    try:
+        import soundfile
+        if "MP3" in soundfile.available_formats():
+            return
+    except Exception:
+        pass
+    if subprocess.call([sys.executable, "-m", "pip", "install", "--upgrade", "-q", "soundfile"],
+                       stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL) == 0:
+        importlib.invalidate_caches()
+        return
+    print("Uyarı: soundfile MP3 yazamıyor; ders seslerini önceden üretmek (ses-uret.py <ders>) çalışmaz. "
+          "Canlı tahtanın sesi etkilenmez.")
+
+
 def main():
     ap = argparse.ArgumentParser(description="Ders seslerini Piper ile önceden üretir.")
     ap.add_argument("ders", nargs="?", help="ders kimliği (lessons/ altındaki klasör adı)")
@@ -179,10 +196,12 @@ def main():
     a = ap.parse_args()
 
     if a.kur:
-        kod = subprocess.call([sys.executable, "-m", "pip", "install", "--upgrade"] + PAKETLER)
-        if kod:
-            print("Piper paketleri kurulamadı; tahta tarayıcının Türkçe sesiyle konuşacak.")
-            sys.exit(kod)
+        import ek_paketler
+        if ek_paketler.kur(ek_paketler.PIPER_PAKETLERI):
+            print("Piper paketleri kurulamadı; tahta tarayıcının Türkçe sesiyle konuşacak. İnternet bağlantısını "
+                  "denetleyip KUR dosyasını yeniden çalıştırın.")
+            sys.exit(1)
+        _soundfile_mp3()
         # Yedek Piper sesinin modeli de şimdi iner (~63 MB); ilk anlatım indirmeyi beklemesin.
         yedek = ayar.get("yedek") or "tr_TR-dfki-medium"
         try:
@@ -209,15 +228,18 @@ def main():
     if not a.ders:
         ap.error("ders kimliği gerekli")
 
+    import ek_paketler
+    import komut
+    ek_paketler.yolu_ekle()
     try:
         import numpy as np
         import soundfile as sf
         from piper import PiperVoice
         from piper.config import SynthesisConfig
     except ImportError as e:
-        sys.exit("Eksik paket (%s). Önce: python tools/ses-uret.py --kur" % e)
+        sys.exit("Eksik paket (%s). Önce: %s" % (e, komut.yazi("ses-uret.py", "--kur")))
     if "MP3" not in sf.available_formats():
-        sys.exit("soundfile MP3 yazamıyor; python tools/ses-uret.py --kur ile güncelleyin.")
+        sys.exit("soundfile MP3 yazamıyor; %s ile güncelleyin." % komut.yazi("ses-uret.py", "--kur"))
 
     lesson_dir = os.path.join(KOK, "lessons", a.ders)
     lesson = _json_oku(os.path.join(lesson_dir, "ders.json"))
