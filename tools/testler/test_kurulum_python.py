@@ -97,7 +97,7 @@ class KurulumMac(unittest.TestCase):
         self.assertNotIn("\npython3 tools/", b)
 
     def test_aralik_ve_sabit_indirme(self):
-        self.assertIn("<= sys.version_info[:2] <= (3, 14)", self.bul)
+        self.assertIn("(3, 10) <= sys.version_info[:2] <= (3, 14)", self.bul)  # Duyu 3.10 ister; 3.15'te paket yok
         self.assertIn("astral-sh/uv/releases/download/0.9.0/", self.bul)
         self.assertNotIn("latest", self.bul)
         self.assertIn('--install-dir "$KOK/.python"', self.bul)

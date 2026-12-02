@@ -76,7 +76,7 @@ jobs:
           - os: macos-latest
             python: indirme   # bilgisayarda uygun Python yokmuş gibi: KlinikKoç'un kendi Python'u (uv 0.9.0, 3.12)
           - os: macos-latest
-            python: apple     # macOS'un kendi /usr/bin/python3'ü (3.9)
+            python: apple     # PATH'te yalnız macOS'un kendi python3'ü (3.9) varmış gibi: atlanmalı
     env:
       PYTHONUTF8: "1"
     defaults:
@@ -98,10 +98,12 @@ jobs:
             PY="$(KLINIK_KOC_YEREL_PYTHON_YOK=1 bash tools/python-bul.sh)"
             case "$PY" in */.python/cpython-3.12*) ;; *) echo "indirilen Python seçilmedi: $PY"; exit 1 ;; esac
           else
-            PY=/usr/bin/python3
+            /usr/bin/python3 --version
+            PY="$(PATH=/usr/bin:/bin bash tools/python-bul.sh)"
+            test "$PY" != /usr/bin/python3
           fi
           test -n "$PY"
-          "$PY" -c "import sys; assert (3, 9) <= sys.version_info[:2] <= (3, 14), sys.version"
+          "$PY" -c "import sys; assert (3, 10) <= sys.version_info[:2] <= (3, 14), sys.version"
           echo "PY=$PY" >> "$GITHUB_ENV"
           "$PY" -c "import sys, sysconfig, os; print(sys.version); print('EXTERNALLY-MANAGED:', os.path.exists(os.path.join(sysconfig.get_path('stdlib'), 'EXTERNALLY-MANAGED')))"
           echo "KLINIK_KOC_VERI=$RUNNER_TEMP/Veri Klasörü ğüşİ" >> "$GITHUB_ENV"
@@ -157,6 +159,11 @@ jobs:
           PYEOF
       - name: Dikte (Duyu), Piper ve anlam araması aynı süreçte
         run: |
+          # Bilinen sınır (2 Aralık 2026): Windows'ta Duyu'nun sentencepiece'i Türkçe harfli yoldan model açamıyor;
+          # bu adım yalnız ASCII veri yolunda koşar (ek paketler yukarıda Türkçe harfli yolda denendi).
+          export KLINIK_KOC_VERI="$RUNNER_TEMP/veri-ascii"
+          "$PY" tools/ses-uret.py --kur
+          "$PY" tools/bilgi_bankasi.py --kur-anlam
           "$PY" tools/sunucu.py --kur-duyu
           "$PY" - <<'PYEOF'
           import sys, struct

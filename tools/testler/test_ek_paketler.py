@@ -170,6 +170,8 @@ class SurecKilidi(unittest.TestCase):
 class KisaKomutKalmadi(unittest.TestCase):
     def test_python_tools_makale_bulucu_yazisi_yok(self):
         for ad in ("makale_bulucu.py", "sihirbaz.py", "sunucu.py", "tahta-mcp.py", "makale_sekil.py"):
+            if not os.path.exists(os.path.join(KOK, "tools", ad)):
+                continue  # öğrenci sürümünde sihirbaz.py yok
             with open(os.path.join(KOK, "tools", ad), encoding="utf-8") as f:
                 metin = f.read()
             self.assertNotIn('"PDF okuyucu kurulu değil. Kurmak için: python', metin, ad)

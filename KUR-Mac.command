@@ -5,7 +5,7 @@ cd "$(dirname "$0")" || exit 1
 echo "KlinikKoç kurulumu (Mac)"
 echo
 
-# Uygun Python (3.9-3.14): bilgisayardakini seçer, yoksa KlinikKoç'un kendi Python'unu indirir (tools/python-bul.sh).
+# Uygun Python (3.10-3.14): bilgisayardakini seçer, yoksa KlinikKoç'un kendi Python'unu indirir (tools/python-bul.sh).
 PY="$(bash tools/python-bul.sh)"
 if [ -z "$PY" ]; then
   echo "Uygun Python bulunamadı ve indirilemedi."
