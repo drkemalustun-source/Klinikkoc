@@ -210,31 +210,6 @@ def _menu(w, islevler):
     return [Menu("Yardım", ogeler)]
 
 
-def _yerel_menu(w, islevler):
-    """Windows: başlık çubuğunun hemen altında standart (Win32) menü çubuğu: "Yardım". pywebview'in kendi menüsü
-    (WinForms ToolStrip) yüksek DPI'da açılır listeyi kırpıyor; standart menüyü Windows kendisi çizer."""
-    try:
-        w.events.shown.wait(30)
-        import clr  # noqa: F401  (pywebview zaten yükler)
-        from System import Action, EventHandler
-        from System.Windows.Forms import MainMenu, MenuItem
-        form = w.native
-
-        def kur():
-            ana = MainMenu()
-            yardim = MenuItem("Yardım")
-            for ad, f in islevler:
-                mi = MenuItem("-" if ad is None else ad)
-                if ad is not None:
-                    mi.Click += EventHandler(lambda s, e, f=f: threading.Thread(target=f, args=(w,), daemon=True).start())
-                yardim.MenuItems.Add(mi)
-            ana.MenuItems.Add(yardim)
-            form.Menu = ana
-        form.Invoke(Action(kur))
-    except Exception as e:  # menü olmasa da pencere çalışır
-        print("Menü kurulamadı: %s" % e)
-
-
 def ac(adres, kok, exe, menu=None):
     """Adresi KlinikKoç penceresinde açar; pencere kapanana kadar bekler. Döner: 0.
     menu: [(başlık, işlev(pencere))]: pencerenin üstündeki "KlinikKoç" menüsü (ör. Güncellemeleri denetle)."""
@@ -249,13 +224,14 @@ def ac(adres, kok, exe, menu=None):
     except Exception:
         pass
     w = webview.create_window("KlinikKoç", adres, width=1280, height=860, min_size=(900, 600))
-    if menu and not WIN:
-        w.menu = _menu(w, menu)  # Mac: uygulama menüsü (pencere webview.start'ta oluşurken okunur)
+    if menu:
+        # Windows: pencerenin üstünde "Yardım" menü şeridi; Mac: uygulama menüsü. (Standart Win32 menü çubuğu
+        # WebView2 penceresinde bozuk çiziliyordu; pywebview'in kendi şeridi doğru çiziliyor.)
+        w.menu = _menu(w, menu)
     kontrol = _kontrol_baslat(w, kok)
     try:
         # private_mode=False: sayfaların yerel verisi (localStorage) açılışlar arasında korunur.
-        webview.start(_yerel_menu if (menu and WIN) else None, (w, menu) if (menu and WIN) else None,
-                      private_mode=False, storage_path=os.path.join(kok, ".pencere"))
+        webview.start(private_mode=False, storage_path=os.path.join(kok, ".pencere"))
     finally:
         if kontrol:
             kontrol.shutdown()
