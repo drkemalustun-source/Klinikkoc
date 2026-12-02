@@ -4,7 +4,7 @@
   python3 hibrit/paketle.py --ders lessons/peri-implantitis-cerrahi [--cikis hibrit/dagitim]
 
 Çıktı klasörü (hibrit/dagitim/, depoya girmez):
-  index.html       canli.html'den üretilir: köprü (hibrit/kopru.js), sohbet paneli (hibrit/sohbet.js),
+  index.html       canli.html'den üretilir: köprü (hibrit/kopru.js), dikte (hibrit/dikte.js), sohbet paneli (hibrit/sohbet.js),
                    Claude'a verilecek araçların şemaları ve masaüstü uygulaması bildirimi eklenir.
   config.js, css/, js/, icons/, hibrit/   canli.html'in kullandığı dosyalar (değiştirilmeden kopyalanır)
   lessons/<ders>/  tahtada gösterilecek ders görselleri ve dosyaları (sayfa sunucudan dosya çekemez)
@@ -24,9 +24,14 @@ sys.path.insert(0, os.path.join(KOK, "tools"))
 from mcp_araclar import ARACLAR  # noqa: E402
 
 # Claude'a sayfa aracı olarak verilenler (sample'da araç sayısı sınırlı; resim döndürenler çıkarıldı).
-CLAUDE_ARACLARI = ["tahtayi_ac", "egitmen_hazirla", "kayit_oku", "kayit_yaz", "bilgi_ara", "dersler", "ders_oku",
-                   "tahta", "soru_sor", "tahta_durumu", "bekle", "anlatima_devam", "durdur", "videolar",
-                   "tekrar_listesi", "karne"]
+# Claude'a sayfa aracı olarak verilenler, ÖNCELİK SIRASIYLA. Görünüm araç sayısını sınırlıyorsa
+# (sample.limits().tools.maxCount) hibrit/sohbet.js listeyi bu sırayla keser; sınav araçlarını yalnız sınav
+# kipinde, gorsel_bak'ı yalnız resim gönderilebiliyorsa verir.
+CLAUDE_ARACLARI = ["tahtayi_ac", "egitmen_hazirla", "tahta", "soru_sor", "kayit_yaz", "kayit_oku", "bilgi_ara",
+                   "ders_oku", "dersler", "tahta_durumu", "bekle", "anlatima_devam", "durdur", "gorsel_bak",
+                   "vakalar", "vaka_oku", "sinav_hazirla", "ders_bitir", "videolar", "tekrar_listesi", "karne",
+                   "tekrar_karti_yaz", "degerlendirme_notu", "rapor_yaz", "program_onerisi",
+                   "sinav_plani_kaydet", "sinav_baslat", "sinav_cevap", "sinav_bitir"]
 SAYFA_ARACLARI = ["kopru", "talimat"]  # yalnız sayfanın kendisi çağırır
 SUNUCU_ADI = "KlinikKoç"
 
@@ -53,7 +58,7 @@ def main():
     stiller = re.findall(r'<link rel="stylesheet" href="([^"]+)">', sayfa)
     for yol in betikler + stiller + ["icons/icon.svg"]:
         ekle(g.cikis, yol)
-    for ad in ("kopru.js", "sohbet.js", "hibrit.css"):
+    for ad in ("kopru.js", "dikte.js", "sohbet.js", "hibrit.css"):
         ekle(g.cikis, os.path.join("hibrit", ad))
 
     tanimlar = {t["name"]: t for t in ARACLAR}
@@ -65,7 +70,8 @@ def main():
     sayfa = sayfa.replace('<link rel="stylesheet" href="css/canli.css">',
                           '<link rel="stylesheet" href="css/canli.css">\n  <link rel="stylesheet" href="hibrit/hibrit.css">')
     sayfa = sayfa.replace('<script src="config.js"></script>',
-                          '<script src="hibrit/kopru.js"></script>\n  <script src="config.js"></script>')
+                          '<script src="hibrit/kopru.js"></script>\n  <script src="hibrit/dikte.js"></script>\n'
+                          '  <script src="config.js"></script>')
     sayfa = sayfa.replace('<script src="js/canli.js"></script>',
                           '<script src="js/canli.js"></script>\n'
                           '  <script type="application/json" id="claude-artifacts-manifest">%s</script>\n'
@@ -92,7 +98,7 @@ def main():
             if goreli not in ("index.html", "dosyalar.json"):
                 dosyalar.append(goreli)
     dosyalar.sort()
-    yetenekler = {"sample": {}, "mcp": {"servers": [{"server": SUNUCU_ADI, "tools": CLAUDE_ARACLARI + SAYFA_ARACLARI}]},
+    yetenekler = {"sample": {"images": True}, "dictation": {}, "mcp": {"servers": [{"server": SUNUCU_ADI, "tools": CLAUDE_ARACLARI + SAYFA_ARACLARI}]},
                   "desktop": {}}
     json.dump({"dosyalar": dosyalar, "yetenekler": yetenekler}, open(os.path.join(g.cikis, "dosyalar.json"), "w",
               encoding="utf-8"), ensure_ascii=False, indent=1)
