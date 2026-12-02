@@ -135,6 +135,7 @@ jobs:
         run: |
           # Piper'ın numpy/onnxruntime'ı bir süreçte yüklüyken (Windows yüklü dosyayı değiştirtmez) başka bir grup kurulur.
           export KLINIK_KOC_VERI="$RUNNER_TEMP/Ikinci Veri ğ"
+          export PROGRAMDATA="$RUNNER_TEMP/ikinci-programdata"  # Windows'ta paketler buraya gider (yol Türkçe harfli)
           "$PY" tools/ses-uret.py --kur
           "$PY" -c "import sys, time; sys.path.insert(0, 'tools'); import ek_paketler; ek_paketler.yolu_ekle(); import numpy, onnxruntime, piper; open('tutuyor', 'w').close(); time.sleep(600)" &
           tutan=$!
@@ -162,15 +163,29 @@ jobs:
           # Veri yolu Türkçe harfli (Windows kullanıcı adı "Gülşen" gibi): Windows'ta sentencepiece böyle yoldan
           # model açamıyordu; sunucu.sentencepiece_yolu_yamasi (4.1.5) içeriği bellekten verir.
           "$PY" tools/sunucu.py --kur-duyu
-          "$PY" - <<'PYEOF'
+          "$PY" -c "import sys; sys.path.insert(0, 'tools'); import ek_paketler; print('paket klasoru:', ek_paketler.klasor())"
+          # Önce her biri kendi sürecinde (hangisinin bozulduğu görünsün), sonra üçü aynı süreçte.
+          "$PY" -u - <<'PYEOF'
           import sys, struct
           sys.path.insert(0, "tools")
           import sunucu
-          sessizlik = struct.pack("<%df" % 16000, *([0.0] * 16000))
-          print("Duyu:", sunucu.DUYU.yaz(sessizlik))
+          print("Duyu:", sunucu.DUYU.yaz(struct.pack("<%df" % 16000, *([0.0] * 16000))))
+          PYEOF
+          "$PY" -u - <<'PYEOF'
+          import sys
+          sys.path.insert(0, "tools")
+          import sunucu
           ses = sunucu.CANLI._ses_yukle()
-          parca = list(ses["voice"].synthesize("Merhaba."))
-          assert parca, "Piper ses üretmedi"
+          assert list(ses["voice"].synthesize("Merhaba.")), "Piper ses üretmedi"
+          print("Piper tamam")
+          PYEOF
+          "$PY" -u - <<'PYEOF'
+          import sys, struct
+          sys.path.insert(0, "tools")
+          import sunucu
+          print("Duyu:", sunucu.DUYU.yaz(struct.pack("<%df" % 16000, *([0.0] * 16000))))
+          ses = sunucu.CANLI._ses_yukle()
+          assert list(ses["voice"].synthesize("Merhaba.")), "Piper ses üretmedi"
           import bilgi_bankasi
           m = bilgi_bankasi.AnlamModeli()
           assert m.hazir, m.neden
