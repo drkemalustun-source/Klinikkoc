@@ -210,6 +210,17 @@ def _menu(w, islevler):
     return [Menu("Yardım", ogeler)]
 
 
+def _baslik_cubugu(w):
+    """Windows: "Yardım" menüsü başlık çubuğunda, "KlinikKoç" yazısının yanında (kurulum/baslik.py).
+    Olmazsa pencere sistemin başlık çubuğu ve altında menü şeridiyle kalır."""
+    try:
+        w.events.shown.wait(30)
+        import baslik
+        baslik.kur(w)
+    except Exception as e:
+        print("Başlık çubuğu kurulamadı: %s" % e)
+
+
 def ac(adres, kok, exe, menu=None):
     """Adresi KlinikKoç penceresinde açar; pencere kapanana kadar bekler. Döner: 0.
     menu: [(başlık, işlev(pencere))]: pencerenin üstündeki "KlinikKoç" menüsü (ör. Güncellemeleri denetle)."""
@@ -231,7 +242,8 @@ def ac(adres, kok, exe, menu=None):
     kontrol = _kontrol_baslat(w, kok)
     try:
         # private_mode=False: sayfaların yerel verisi (localStorage) açılışlar arasında korunur.
-        webview.start(private_mode=False, storage_path=os.path.join(kok, ".pencere"))
+        webview.start(_baslik_cubugu if (menu and WIN) else None, w if (menu and WIN) else None,
+                      private_mode=False, storage_path=os.path.join(kok, ".pencere"))
     finally:
         if kontrol:
             kontrol.shutdown()

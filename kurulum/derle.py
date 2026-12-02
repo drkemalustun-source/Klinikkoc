@@ -110,7 +110,7 @@ def derle(tur, dist=os.path.join(DERLEME, "dist")):
            "--specpath", gecici,
            "--add-data", "%s:uygulama" % UYGULAMA,
            "--paths", BURASI,
-           "--hidden-import", "pencere", "--hidden-import", "guncelleme", "--hidden-import", "paketler",
+           "--hidden-import", "pencere", "--hidden-import", "guncelleme", "--hidden-import", "paketler", "--hidden-import", "baslik",
            "--python-option", "X utf8"]
     if not MAC:
         # Kararlı ABI (abi3) ile derlenmiş dış paketler (tokenizers, hf_xet…) python3.dll'e bağlanır; PyInstaller onu

@@ -87,7 +87,9 @@ kaydı yalnız bu programı gösteriyorsa kaldırılır. Her adım kaldırma gü
 Sessiz kaldırma: `unins000.exe /VERYSILENT /PAKETLERISIL=1` ya da `/VERIYISIL=1`. Sihirbaz elle kurulmuş
 `C:\KlinikKoc`'a dokunmaz.
 
-Pencerenin üstünde menü şeridi: **Yardım** › Güncellemeleri denetle, Ses ve dil paketlerini kur, KlinikKoç
+Pencerenin başlık çubuğu KlinikKoç'un kendisi (`kurulum/baslik.py`): simge, "KlinikKoç" ve hemen yanında **Yardım**
+menüsü; sağda küçült / büyüt / kapat. Boş yerinden sürüklenir, çift tıklayınca büyür, yan ve alt kenarlardan
+boyutlandırılır. **Yardım** › Güncellemeleri denetle, Ses ve dil paketlerini kur, KlinikKoç
 hakkında.
 
 ## Ses ve dil paketleri (`kurulum/paketler.py`)
