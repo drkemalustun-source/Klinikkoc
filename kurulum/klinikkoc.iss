@@ -8,12 +8,15 @@
 #ifndef Surum
   #define Surum "0.0.0"
 #endif
+#ifndef Kimlik
+  #define Kimlik "8C1F3E8A-6B52-4D57-9C1E-4B6A2F0D7A11"
+#endif
 #ifndef Cikis
   #define Cikis "derleme\dist"
 #endif
 
 [Setup]
-AppId={{8C1F3E8A-6B52-4D57-9C1E-4B6A2F0D7A11}
+AppId={{{#Kimlik}}
 AppName=KlinikKoç
 AppVersion={#Surum}
 AppVerName=KlinikKoç {#Surum}
@@ -41,6 +44,8 @@ ArchitecturesInstallIn64BitMode=x64compatible
 Compression=lzma2
 SolidCompression=yes
 UsePreviousAppDir=yes
+; Güncellemede klasör sayfası çıkmaz: program hep ilk kurulduğu yerde kalır (ikinci bir kopya oluşmaz).
+DisableDirPage=auto
 UsePreviousTasks=yes
 SetupLogging=yes
 UninstallLogging=yes
@@ -88,6 +93,42 @@ begin
     I := I - 1;
   end;
   Result := Copy(S, 1, Pos(',', S) - 1);
+end;
+
+const
+  KAYIT = 'Software\Microsoft\Windows\CurrentVersion\Uninstall\{{#Kimlik}}_is1';
+
+function OncekiYer(Kok: Integer): String;
+begin
+  Result := '';
+  if not RegQueryStringValue(Kok, KAYIT, 'InstallLocation', Result) then Result := '';
+end;
+
+function InitializeSetup(): Boolean;
+var Oteki: String;
+begin
+  { Aynı bilgisayarda iki kopya olmasın: "tüm kullanıcılar için" (Program Files) ile "yalnız benim için" kurulum
+    birbirinden habersizdir. Öteki biçimde kurulu bir KlinikKoç varsa kurulum durur ve ne yapılacağını söyler. }
+  Result := True;
+  if IsAdminInstallMode then Oteki := OncekiYer(HKEY_CURRENT_USER) else Oteki := OncekiYer(HKEY_LOCAL_MACHINE);
+  if Oteki <> '' then begin
+    SuppressibleMsgBox('KlinikKoç bu bilgisayarda zaten kurulu: ' + Oteki + #13#10#13#10 +
+      'İkinci bir kopya kurulmaz. Güncellemek için kurulumu onunla aynı biçimde yapın (kurulumun başındaki ' +
+      '"tüm kullanıcılar" / "yalnız benim için" seçimi) ya da önce Denetim Masası''ndan onu kaldırın.',
+      mbError, MB_OK, IDOK);
+    Result := False;
+  end;
+end;
+
+function PrepareToInstall(var NeedsRestart: Boolean): String;
+var Onceki: String;
+begin
+  { Güncellemede başka bir klasör verilirse (ör. /DIR=) eskisi sahipsiz kalırdı: kurulmaz. }
+  Result := '';
+  if IsAdminInstallMode then Onceki := OncekiYer(HKEY_LOCAL_MACHINE) else Onceki := OncekiYer(HKEY_CURRENT_USER);
+  if (Onceki <> '') and (CompareText(RemoveBackslashUnlessRoot(Onceki), RemoveBackslashUnlessRoot(ExpandConstant('{app}'))) <> 0) then
+    Result := 'KlinikKoç zaten şurada kurulu: ' + Onceki + #13#10 +
+              'İkinci bir kopya kurulmaz. Aynı yere kurun (güncelleme) ya da önce Denetim Masası''ndan kaldırın.';
 end;
 
 procedure InitializeWizard;

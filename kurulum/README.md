@@ -77,6 +77,9 @@ Yerleşim: `Program Files\KlinikKoç\` yalnız programı (`KlinikKoc.exe`, göm�
 `%LOCALAPPDATA%\KlinikKoc\` klasöründedir (yazılabilir; KlinikKoç'un kendi "Güncelle" düğmesi orada çalışır);
 kayıtlar `%APPDATA%\KlinikKoc\`. Daha önce `C:\KlinikKoc`'a aynı sürüm kurulduysa o kullanılır.
 
+İkinci kopya kurulmaz: güncellemede klasör sayfası çıkmaz, başka klasör verilirse kurulum durur; "tüm kullanıcılar"
+(Program Files) ile "yalnız benim için" kurulumdan biri varken öteki biçimde kurulum da durur (ne yapılacağını söyler).
+
 Güncelleme: yeni `KlinikKoc-Kurulum.exe` üstüne kurulur (programın kendi denetimi de onu indirip sessiz çalıştırır);
 yalnız Program Files değişir, **paketler ve dersler kalır**; sürüm ve paket seçimleri hatırlanır.
 
