@@ -741,6 +741,12 @@ class Canli:
         if a.get("motor") != "pocket" or not pocket_ses.ortam_python():
             threading.Thread(target=self._piper_isit, daemon=True).start()
 
+    def piper_kuruldu(self):
+        """Piper arka planda kuruldu: 'kurulu değil' hatası silinir, ses yeniden yüklenir."""
+        with self.ses_kilit:
+            if self.ses_hata and "Piper" in self.ses_hata:
+                self.ses_hata = None
+
     def _piper_isit(self):
         with self.ses_kilit:
             try:
@@ -755,8 +761,7 @@ class Canli:
         if self.ses_hata:
             return self.ses_hata
         try:
-            import importlib.util as iu
-            if iu.find_spec("piper") is None:
+            if not makale_bulucu.ek_paketler.var("piper"):
                 return "Piper kurulu değil (%s)" % komut.yazi("ses-uret.py", "--kur")
         except Exception:
             pass
@@ -798,6 +803,7 @@ class Canli:
         if self.ses:
             return self.ses
         mod = self._mod()
+        makale_bulucu.ek_paketler.yolu_ekle()
         try:
             from piper import PiperVoice
         except ImportError:
@@ -1083,8 +1089,8 @@ class Isleyici(http.server.SimpleHTTPRequestHandler):
                     break
         if not pdf:
             return self._json(404, {"hata": "Bu makalenin PDF'i bu bilgisayarda yok. Makaleler sayfasından ekleyin."})
-        if not makale_sekil.cizici_var():
-            return self._json(503, {"hata": "Sayfa çizici (pypdfium2) kurulu değil: KUR dosyasını yeniden çalıştırın."})
+        if not makale_sekil.cizici_hazir():
+            return self._json(503, {"hata": makale_bulucu.cizici_yok_yazisi()})
         try:
             sayfa = makale_sekil.pdf_sayfasi(ders, kaynak, max(1, int(q.get("sayfa") or 1)))
         except ValueError as e:
@@ -1577,6 +1583,9 @@ def main():
     print("Kapatmak için bu pencerede Ctrl+C'ye basın.")
     d = DUYU.durum()
     print("Duyu-small: " + ("hazır (ilk kullanımda yüklenecek)" if d["kurulu"] else d["neden"]))
+    # Bozuk kalmış ya da tek tuşla güncellenmiş kurulum: eksik PDF okuyucu ve Piper arka planda kurulur (ek_paketler)
+    ek = makale_bulucu.ek_paketler
+    ek.arka_planda((ek.PDF_PAKETLERI, None), (ek.PIPER_PAKETLERI, CANLI.piper_kuruldu))
     CANLI.pocket_baslat()
     CANLI.uyandirma = {"acik": CANLI.uyandirma_acik()}
     threading.Thread(target=CANLI.uyandirma_dongusu, daemon=True).start()

@@ -61,7 +61,7 @@ sonunda .zip ders paketi). Bu depodan indirilen kopya öğretmen sürümüdür. 
 - Yalnız oynatıcı: `index.html` dosyasına çift tıklamak da yeter, ama ders paketi BASLAT ya da Claude ile eklenir.
 - Canlı eğitmen: Claude masaüstü uygulaması kurulu olmalı. Windows'ta Python'u kurulum kendisi bulur, uygun
   sürüm yoksa yalnız KlinikKoç için indirir; yeni kurulum `C:\KlinikKoc` klasörüne kopyalanır (indirdiğiniz klasörü
-  sonra silebilirsiniz). Mac'te [Python](https://www.python.org/downloads/) kurulu olmalı.
+  sonra silebilirsiniz). Mac'te de öyle: uygun Python (3.10–3.14) yoksa yalnız KlinikKoç için indirir.
   `KUR-Windows` dosyasına çift tıklayın, Claude uygulamasını tamamen kapatıp açın, sonra yazın:
   **"Tahtayı aç, akut periodontal lezyonlar dersine başlayalım. Adım Ayşe, numaramın son üç hanesi 123."**
   Windows dosya uzantılarını gizleyebilir; adı yalnız **KUR-Windows** görünen dosyaya çift tıklayın.
@@ -72,7 +72,7 @@ sonunda .zip ders paketi). Bu depodan indirilen kopya öğretmen sürümüdür. 
   bu bir hata değil, güvenlik uyarısıdır: **Bitti**'ye basın, Sistem Ayarları → Gizlilik ve Güvenlik sayfasının
   en altındaki **Yine de Aç**'a basın, açılan pencerede yeniden **Yine de Aç** deyip Mac parolanızı yazın.
   `BASLAT-Mac` için de aynı uyarı çıkarsa aynı adımları bir kez yapın (eski macOS'ta sağ tık → **Aç → Aç** yeter).
-  Python 3 yoksa kurulum bunu söyler ([python.org](https://www.python.org/downloads/macos/)). Claude'u kapatmak için Cmd+Q.
+  Uygun Python yoksa kurulum yalnız KlinikKoç için indirir (internet gerekir). Claude'u kapatmak için Cmd+Q.
 
 **Öğretmen:** Dersi ekrandan adım adım hazırlamak için ders hazırlama sihirbazı: [belgeler/sihirbaz.md](belgeler/sihirbaz.md).
 Dosyaları elle yazmak isterseniz [belgeler/ogretmen-kilavuzu.md](belgeler/ogretmen-kilavuzu.md).

@@ -59,3 +59,123 @@ jobs:
         run: pip install pypdfium2
       - name: Testler
         run: python -m unittest discover -s tools/testler -v
+
+  # Kemal'in 1 Aralık 2026 raporu: KUR'un indirdiği uv Python'u ve Mac'teki Homebrew Python'u "EXTERNALLY-MANAGED"
+  # işaretlidir; düz pip reddedilir. Burada ek paketler (PDF okuyucu, Piper, anlam araması) böyle bir Python'a
+  # gerçekten (internetten) kurulur ve PDF gerçekten okunur. Veri klasörü yolunda Türkçe harf ve boşluk var.
+  kurulum:
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: windows-latest
+            python: uv        # KUR-Windows'un indirdiği Python (uv 0.9.0, 3.12)
+          - os: macos-latest
+            python: kur-mac   # KUR-Mac'in seçimi (tools/python-bul.sh); Homebrew python3 3.15 ise atlanmalı
+          - os: macos-latest
+            python: indirme   # bilgisayarda uygun Python yokmuş gibi: KlinikKoç'un kendi Python'u (uv 0.9.0, 3.12)
+          - os: macos-latest
+            python: apple     # PATH'te yalnız macOS'un kendi python3'ü (3.9) varmış gibi: atlanmalı
+    env:
+      PYTHONUTF8: "1"
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+      - name: Python'u hazırla
+        run: |
+          if [ "${{ matrix.python }}" = uv ]; then
+            curl -sSL -o uv.zip https://github.com/astral-sh/uv/releases/download/0.9.0/uv-x86_64-pc-windows-msvc.zip
+            unzip -q uv.zip -d uvdir
+            ./uvdir/uv.exe python install 3.12 --install-dir .python --no-bin --no-registry
+            PY=$(ls -d .python/cpython-3.12*/python.exe | head -1)
+          elif [ "${{ matrix.python }}" = kur-mac ]; then
+            python3 --version
+            PY="$(bash tools/python-bul.sh)"
+          elif [ "${{ matrix.python }}" = indirme ]; then
+            PY="$(KLINIK_KOC_YEREL_PYTHON_YOK=1 bash tools/python-bul.sh)"
+            case "$PY" in */.python/cpython-3.12*) ;; *) echo "indirilen Python seçilmedi: $PY"; exit 1 ;; esac
+          else
+            /usr/bin/python3 --version
+            PY="$(PATH=/usr/bin:/bin bash tools/python-bul.sh)"
+            test "$PY" != /usr/bin/python3
+          fi
+          test -n "$PY"
+          "$PY" -c "import sys; assert (3, 10) <= sys.version_info[:2] <= (3, 14), sys.version"
+          echo "PY=$PY" >> "$GITHUB_ENV"
+          "$PY" -c "import sys, sysconfig, os; print(sys.version); print('EXTERNALLY-MANAGED:', os.path.exists(os.path.join(sysconfig.get_path('stdlib'), 'EXTERNALLY-MANAGED')))"
+          echo "KLINIK_KOC_VERI=$RUNNER_TEMP/Veri Klasörü ğüşİ" >> "$GITHUB_ENV"
+      - name: PDF okuyucu (makale_bulucu --kur)
+        run: '"$PY" tools/makale_bulucu.py --kur'
+      - name: Piper (ses-uret --kur)
+        run: '"$PY" tools/ses-uret.py --kur'
+      - name: Anlam araması (bilgi_bankasi --kur-anlam)
+        run: '"$PY" tools/bilgi_bankasi.py --kur-anlam'
+      - name: Paketler bulunuyor ve PDF okunuyor
+        run: |
+          "$PY" - <<'PYEOF'
+          import os, sys
+          sys.path.insert(0, "tools")
+          import ek_paketler, makale_bulucu, makale_sekil
+          for p, m in ek_paketler.PDF_PAKETLERI + ek_paketler.PIPER_PAKETLERI + ek_paketler.ANLAM_PAKETLERI:
+              assert ek_paketler.var(m), m
+          with open("ornek-dersler/peri-implantitis-cerrahi/kaynaklar/MAKALE.pdf", "rb") as f:
+              r = makale_bulucu.elle_ekle(makale_bulucu.KENDI, f.read(), "deneme.pdf", dizinle=False)
+          assert r["durum"] == "hazir", r
+          w, h, satirlar = makale_sekil.sayfa_ciz(r["pdf"], 1)
+          assert w > 100 and h > 100
+          from piper import PiperVoice  # noqa: F401
+          import bilgi_bankasi
+          assert bilgi_bankasi.AnlamModeli().hazir
+          print("tamam:", r["sayfa"], "sayfa;", ek_paketler.klasor())
+          PYEOF
+      - name: Açık süreç varken ekleme ve aynı anda iki kurulum
+        run: |
+          # Piper'ın numpy/onnxruntime'ı bir süreçte yüklüyken (Windows yüklü dosyayı değiştirtmez) başka bir grup kurulur.
+          export KLINIK_KOC_VERI="$RUNNER_TEMP/Ikinci Veri ğ"
+          "$PY" tools/ses-uret.py --kur
+          "$PY" -c "import sys, time; sys.path.insert(0, 'tools'); import ek_paketler; ek_paketler.yolu_ekle(); import numpy, onnxruntime, piper; open('tutuyor', 'w').close(); time.sleep(600)" &
+          tutan=$!
+          while [ ! -f tutuyor ]; do sleep 1; done
+          "$PY" tools/bilgi_bankasi.py --kur-anlam
+          # Aynı anda iki kurulum (kilit dosyası sıraya koymalı)
+          "$PY" tools/makale_bulucu.py --kur > kur1.log 2>&1 &
+          k1=$!
+          "$PY" tools/makale_bulucu.py --kur > kur2.log 2>&1 &
+          k2=$!
+          wait $k1 && wait $k2 || { cat kur1.log kur2.log; exit 1; }
+          tail -n 1 kur1.log kur2.log
+          kill $tutan || true
+          "$PY" - <<'PYEOF'
+          import sys
+          sys.path.insert(0, "tools")
+          import ek_paketler
+          for p, m in ek_paketler.PDF_PAKETLERI + ek_paketler.PIPER_PAKETLERI + ek_paketler.ANLAM_PAKETLERI:
+              assert ek_paketler.var(m), m
+          import pypdf, pypdfium2, numpy, onnxruntime, piper, tokenizers  # noqa: F401
+          print("ikinci klasör tamam")
+          PYEOF
+      - name: Dikte (Duyu), Piper ve anlam araması aynı süreçte
+        run: |
+          # Bilinen sınır (2 Aralık 2026): Windows'ta Duyu'nun sentencepiece'i Türkçe harfli yoldan model açamıyor;
+          # bu adım yalnız ASCII veri yolunda koşar (ek paketler yukarıda Türkçe harfli yolda denendi).
+          export KLINIK_KOC_VERI="$RUNNER_TEMP/veri-ascii"
+          "$PY" tools/ses-uret.py --kur
+          "$PY" tools/bilgi_bankasi.py --kur-anlam
+          "$PY" tools/sunucu.py --kur-duyu
+          "$PY" - <<'PYEOF'
+          import sys, struct
+          sys.path.insert(0, "tools")
+          import sunucu
+          sessizlik = struct.pack("<%df" % 16000, *([0.0] * 16000))
+          print("Duyu:", sunucu.DUYU.yaz(sessizlik))
+          ses = sunucu.CANLI._ses_yukle()
+          parca = list(ses["voice"].synthesize("Merhaba."))
+          assert parca, "Piper ses üretmedi"
+          import bilgi_bankasi
+          m = bilgi_bankasi.AnlamModeli()
+          assert m.hazir, m.neden
+          print("Duyu + Piper + anlam aynı süreçte çalıştı")
+          PYEOF
