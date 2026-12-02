@@ -47,6 +47,30 @@ _IKILI = {"-X", "-W"}
 
 # ---------- 2. Python yerine geçme ----------
 
+# Programın KlinikKoç klasörüne koyduğu, KlinikKoç'un kendi güncellemesinin (tools/surum.py) bilmediği şeyler.
+# Güncelleme "program dosyası" saydığı her şeyi yedekler, yeni sürümde olmayanı siler: bunlar korunmazsa açık
+# pencerenin kilitli önbelleği (.pencere/EBWebView) yedeklenemez ve güncelleme durur (PermissionError), ses
+# paketleri (.paketler), uv ve programın kendisi silinirdi.
+EK_KORUNAN = (".pencere/", ".paketler/", ".uv/", ".python/", "KlinikKoc.exe", "KlinikKoc.exe.eski",
+              "KlinikKoc.app/", "KlinikKoc.app.eski/")
+
+
+def guncelleme_korumasi():
+    """tools/surum.py'nin korunan listesine programın klasörlerini ekler (yalnız bu süreçte; KlinikKoç'un koduna
+    dokunulmaz). surum'u sonra içe aktaran sunucu ve araçlar aynı (değiştirilmiş) modülü kullanır."""
+    kok = paketler.kok_bul()
+    if not kok:
+        return
+    araclar = os.path.join(kok, "tools")
+    if araclar not in sys.path:
+        sys.path.insert(0, araclar)
+    try:
+        import surum
+    except Exception:
+        return
+    surum.KORUNAN = tuple(surum.KORUNAN) + tuple(k for k in EK_KORUNAN if k not in surum.KORUNAN)
+
+
 def python_gibi(argv):
     """argv: sys.argv[1:]. Python yorumlayıcısı gibi davranır. Döner: çıkış kodu (ya da SystemExit yükselir)."""
     i = 0
@@ -60,6 +84,7 @@ def python_gibi(argv):
             break
     kalan = argv[i:]
     paketler.yola_ekle()  # sonradan kurulan paketler (KlinikKoc\.paketler)
+    guncelleme_korumasi()
     if not kalan:
         print("KlinikKoç: etkileşimli Python yok. Kullanım: %s betik.py [argümanlar]" % os.path.basename(sys.executable))
         return 2
@@ -204,7 +229,19 @@ def programi_kopyala(kok):
                 shutil.rmtree(hedef)
             shutil.copytree(kaynak, hedef, symlinks=True)
         else:
-            shutil.copy2(kaynak, hedef)
+            try:
+                shutil.copy2(kaynak, hedef)
+            except PermissionError:
+                # Kurulu program çalışıyor (ör. Claude'un MCP sunucusu): üstüne yazılamaz ama adı değiştirilebilir.
+                # Eskisi .eski olur (sonraki açılışta silinir), yenisi yerine konur; Claude yeniden başlayınca yeniyi kullanır.
+                eski = hedef + ".eski"
+                guncelleme.eskileri_temizle(kok)
+                os.replace(hedef, eski)
+                try:
+                    shutil.copy2(kaynak, hedef)
+                except BaseException:
+                    os.replace(eski, hedef)
+                    raise
     except OSError as e:
         # Ör. KlinikKoc.exe şu an Claude tarafından çalıştırılıyor (MCP sunucusu açık): eski kopya kalır.
         if os.path.exists(hedef):
@@ -313,7 +350,23 @@ _PAKET_KILIT = __import__("threading").Lock()
 _PAKET_IS = []  # ilk kurulumdaki paket kurulumu: pencere kapansa da bitmesi beklenir
 
 
-def paket_kurulumu(kok, exe, sorarak=True):
+def _paket_ayar_yolu(kok):
+    return os.path.join(kok, ".pencere", "paketler.json")
+
+
+def paket_sorulmali(kok):
+    """Ses paketleri kurulu değilse ve açılışta sorulduğunda "Hayır" denmediyse True (var olan kurulumlar da sorulur)."""
+    try:
+        if paketler.durum(kok)["piper"]:
+            return False
+        import json
+        with open(_paket_ayar_yolu(kok), encoding="utf-8") as f:
+            return not json.load(f).get("reddedildi")
+    except (OSError, ValueError):
+        return True
+
+
+def paket_kurulumu(kok, exe, sorarak=True, otomatik=False):
     """KUR'un ses ve dil adımları (kurulum/paketler.py). İlk kurulumda ve menüden; arka planda çalışır."""
     if not _PAKET_KILIT.acquire(blocking=False):
         uyar("Ses ve dil paketleri zaten kuruluyor; bitince haber verilecek.")
@@ -329,6 +382,11 @@ def paket_kurulumu(kok, exe, sorarak=True):
             pocket = temel and _sor("Doğal Türkçe ses (Pocket) de kurulsun mu?\n\nDaha doğal kadın ve erkek sesleri. "
                                     "~1,5 GB daha iner. Kurulmazsa tahta Piper sesiyle konuşur.")
         if not temel:
+            if otomatik:  # açılışta bir daha sorulmaz; menüden kurulabilir
+                import json
+                os.makedirs(os.path.dirname(_paket_ayar_yolu(kok)), exist_ok=True)
+                with open(_paket_ayar_yolu(kok), "w", encoding="utf-8") as f:
+                    json.dump({"reddedildi": True}, f)
             return None
         if yanit is None:
             uyar("Ses ve dil paketleri arka planda kuruluyor. Bitince haber verilecek.\n\nAyrıntılar: %s"
@@ -371,9 +429,10 @@ def ac():
         guncelleme.eskileri_temizle(kok)
         # Programın yeni sürümüne arka planda bakılır (en çok birkaç saniye; internet yoksa sessiz).
         guncelleme.arka_planda(kok, guncelleme.program_surumu(kok) or _surum(_gomulu_klasor()), _tur(kok))
-        if yeni or os.environ.get("KLINIK_KOC_PAKET_YANIT"):
+        if yeni or os.environ.get("KLINIK_KOC_PAKET_YANIT") or paket_sorulmali(kok):
             # İlk kurulumda ses ve dil paketlerini sorar ve arka planda kurar (KUR betiğinin yaptığı gibi).
-            _PAKET_IS.append(__import__("threading").Thread(target=paket_kurulumu, args=(kok, exe), daemon=True))
+            _PAKET_IS.append(__import__("threading").Thread(target=paket_kurulumu, args=(kok, exe),
+                                                             kwargs={"otomatik": True}, daemon=True))
             _PAKET_IS[-1].start()
     if pencere and pencere.kullanilabilir():
         try:
