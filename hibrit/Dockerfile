@@ -15,9 +15,11 @@ COPY . /uygulama
 ARG POCKET=1
 RUN if [ "$POCKET" = "1" ]; then python tools/ses-uret.py --kur-pocket /usr/local/bin/python; fi
 
-# Deneme dersi: ornek-dersler'deki ders lessons/ altına kurulur (lessons/ depoya girmez).
+# Deneme dersi: ornek-dersler'deki ders lessons/ altına kurulur ve ders listesine (katalog) yazılır.
+# lessons/ kalıcı birimdir (docker-compose.yml): uygulamadan eklenen ders paketleri yeniden başlatınca kalır.
 ARG DERS=peri-implantitis-cerrahi
-RUN mkdir -p lessons && cp -r "ornek-dersler/$DERS" "lessons/$DERS"
+RUN mkdir -p lessons && cp -r "ornek-dersler/$DERS" "lessons/$DERS" \
+ && python -c "import sys; sys.path.insert(0, 'tools'); import ders_paketi; ders_paketi.katalog_guncelle('$DERS', 'lessons/$DERS')"
 
 EXPOSE 8820
 VOLUME ["/veri"]

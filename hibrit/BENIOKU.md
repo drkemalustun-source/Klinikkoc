@@ -17,10 +17,15 @@ Claude uygulaması (install as app)                 Merkezi sunucu (Docker)
 
 - `tools/uzak_mcp.py`: tahta-mcp.py'yi değiştirmeden HTTP üzerinden sunar; `kopru` (sayfanın /api isteklerini
   sunucu.py'ye iletir) ve `talimat` araçlarını ekler.
-- `hibrit/kopru.js`: sayfanın ağı yok; canli.js'in /api/canli ve /api/duyu isteklerini bağlayıcıya yönlendirir.
+- `hibrit/kopru.js`: sayfanın ağı yok; canli.js'in ve ana ekranın /api/canli, /api/duyu, /api/ana, /api/makale
+  isteklerini bağlayıcıya yönlendirir. Ders dosyaları (lessons/...) artifact'a gömülmez, sunucudan gelir; görseller
+  blob adresine çevrilir. Büyük yüklemeler (ders paketi .zip, PDF) 512 KB'lık parçalarla gider.
+- `hibrit/cerceve.js`: ana ekranı (ana.html) tahtanın üstünde çerçevede açar; istekleri üst sayfanın köprüsünden
+  geçirir. "Seçilenlerle çalış → Tahtayı aç" ana ekranı kapatır ve Claude seçilen dersle başlar.
 - `hibrit/sohbet.js`: tahtanın yanındaki sohbet; öğrencinin sözü (tahtadaki yazı kutusu / mikrofon) Claude'a gider,
   Claude araçları sunucuda çalıştırır.
-- `hibrit/paketle.py`: artifact olarak yayımlanacak klasörü üretir (hibrit/dagitim/).
+- `hibrit/paketle.py`: artifact olarak yayımlanacak klasörü üretir (hibrit/dagitim/): `python3 hibrit/paketle.py`.
+  Uzak kipte kapalı istekler (tools/uzak_mcp.py): program güncelleme/geri alma, ortak klasör, sunucuda klasör açma.
 
 ## Çalıştırma
 
@@ -39,3 +44,6 @@ uygulama olarak kurulabilir) ve **Derse başla**'ya basın.
 - Ses (wav) bağlayıcı yanıtında base64 gelir; büyük yanıt ve gecikme ölçülmeli.
 - `sample` belleksiz: talimat + egitmen_hazirla sonucu (~30 KB) her turda yeniden gönderilir.
 - `gorsel_bak` ve `tahta_durumu(goruntu)` Claude'a resim iletemez.
+- Ana ekranda ayrı sayfa isteyen bölümler (ders hazırlama sihirbazı, çizim şablonları, kılavuz) ve kayıtlı
+  anlatım oynatıcısı yok. Ders videoları (büyük dosyalar) bağlayıcıdan geçirilmez.
+- Ders paketleri ve kayıtlar Docker birimlerinde (klinikkoc-dersler, klinikkoc-veri) kalır.

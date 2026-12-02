@@ -10,6 +10,11 @@
  *                    çalışıyorsa sunucuya iletilir (bekleyen tahta/bekle çağrısı sözü hemen alır).
  *   canli/uyandirma  Claude masaüstünü uyandırma bu kipte yok.
  *   canli/kapat      yok sayılır.
+ *
+ * Ana ekran (ana.html, hibrit/cerceve.js ile çerçevede) /api/ana/... ve /api/makale/... isteklerini aynı yoldan
+ * iletir. Ders dosyaları (lessons/...) artifact'a gömülmez, sunucudan gelir: göreli 'lessons/' fetch'leri ve
+ * sayfadaki <img src="lessons/..."> öğeleri kopru'nun dosya/ yoluyla yüklenip blob adresine çevrilir.
+ * Büyük gövdeler (ders paketi .zip, PDF) bağlayıcının girdi sınırına takılmasın diye parça parça gönderilir.
  */
 (function () {
   'use strict';
@@ -61,23 +66,100 @@
 
   const uyu = (ms) => new Promise((r) => setTimeout(r, ms));
   const asil = window.fetch.bind(window);
+  const PARCA = 512 * 1024; // base64 ile ~700 KB: bağlayıcı girdisi 1 MiB'ın altında kalır
 
-  window.fetch = async function (girdi, secenek) {
+  // Büyük ikili gövde: parça parça gönderilir, son parçada sunucu isteği yapar.
+  async function parcaliGonder(yol, blob, tur, signal) {
+    const kimlik = 'p' + Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
+    const toplam = Math.max(1, Math.ceil(blob.size / PARCA));
+    let y = null;
+    for (let i = 0; i < toplam; i++) {
+      const dilim = blob.slice(i * PARCA, (i + 1) * PARCA);
+      const mcp = await H.mcp();
+      if (H.yuklemeIlerleme) H.yuklemeIlerleme(i + 1, toplam);
+      const s = await mcp.callTool(SUNUCU, 'kopru', { yol, govde_base64: b64e(await dilim.arrayBuffer()), tur,
+        parca: { kimlik, sira: i, son: i === toplam - 1 } }, signal ? { signal } : undefined);
+      y = s.structuredContent || s.payload || {};
+    }
+    return y;
+  }
+
+  // Sunucudaki ders dosyası → blob adresi (aynı dosya bir kez çekilir).
+  const dosyaOnbellek = new Map();
+  H.dosyaAdresi = (yol) => {
+    yol = yol.replace(/^\.?\//, '');
+    if (!dosyaOnbellek.has(yol)) {
+      dosyaOnbellek.set(yol, H.kopru('dosya/' + yol).then((y) => {
+        if (y.durum && y.durum >= 400) throw new Error('Dosya yok: ' + yol);
+        const veri = y.base64 != null ? b64d(y.base64) : JSON.stringify(y.json);
+        return URL.createObjectURL(new Blob([veri], { type: y.tur || 'application/octet-stream' }));
+      }).catch((e) => { dosyaOnbellek.delete(yol); throw e; }));
+    }
+    return dosyaOnbellek.get(yol);
+  };
+
+  // <img>, <source>, <video poster> içinde 'lessons/...' ya da '/api/...' adresi görülünce sunucudan yüklenir.
+  const SUNUCU_ADRESI = /^(?:\.\/)?(lessons\/[^?#]+)|^\/api\/((?:makale|canli|ana)\/.+)$/;
+  function ogeyiCevir(o) {
+    for (const ozellik of ['src', 'poster']) {
+      const deger = o.getAttribute && o.getAttribute(ozellik);
+      if (!deger || deger.startsWith('blob:') || o.dataset['kkh' + ozellik] === deger) continue;
+      const m = SUNUCU_ADRESI.exec(deger);
+      if (!m) continue;
+      o.dataset['kkh' + ozellik] = deger;
+      const soz = m[1] ? H.dosyaAdresi(decodeURIComponent(m[1])) : apiBlob(m[2]);
+      soz.then((u) => { if (o.dataset['kkh' + ozellik] === deger) o.setAttribute(ozellik, u); })
+        .catch((e) => console.warn('KlinikKoç dosyası yüklenemedi:', deger, e));
+    }
+  }
+  async function apiBlob(yol) {
+    const y = await H.kopru(yol);
+    if (y.base64 == null) throw new Error((y.json && y.json.hata) || 'görsel değil');
+    return URL.createObjectURL(new Blob([b64d(y.base64)], { type: y.tur }));
+  }
+  H.ogeleriCevir = (kok) => {
+    if (kok.nodeType === 1 && /^(IMG|SOURCE|VIDEO|AUDIO)$/.test(kok.tagName)) ogeyiCevir(kok);
+    if (kok.querySelectorAll) kok.querySelectorAll('img, source, video, audio').forEach(ogeyiCevir);
+  };
+  H.gozle = (belge) => {
+    new MutationObserver((kayitlar) => {
+      for (const k of kayitlar) {
+        if (k.type === 'attributes') ogeyiCevir(k.target);
+        else k.addedNodes.forEach((n) => H.ogeleriCevir(n));
+      }
+    }).observe(belge.documentElement, { subtree: true, childList: true, attributes: true, attributeFilter: ['src', 'poster'] });
+    H.ogeleriCevir(belge.documentElement);
+  };
+  H.gozle(document);
+
+  window.fetch = H.fetch = async function (girdi, secenek) {
     secenek = secenek || {};
     const url = typeof girdi === 'string' ? girdi : (girdi && girdi.url) || '';
-    const m = /^(?:https?:\/\/[^/]+)?\/api\/((?:canli|duyu)\/.*)$/.exec(url);
+    const dosya = /^(?:\.\/)?(lessons\/[^?#]+)/.exec(url);
+    if (dosya) {
+      try {
+        const y = await H.kopru('dosya/' + decodeURIComponent(dosya[1]), undefined, { signal: secenek.signal });
+        if (y.base64 != null) return new Response(new Blob([b64d(y.base64)], { type: y.tur }), { status: y.durum || 200, headers: { 'Content-Type': y.tur } });
+        return jsonYanit(y.durum || 200, y.json === undefined ? {} : y.json);
+      } catch (e) {
+        if (e && e.code === 'cancelled') throw new DOMException('İptal', 'AbortError');
+        return jsonYanit(502, { hata: H.hataMetni(e) });
+      }
+    }
+    const m = /^(?:https?:\/\/[^/]+)?\/api\/((?:canli|duyu|ana|makale)\/.*)$/.exec(url);
     if (!m) return asil(girdi, secenek);
     const yol = m[1];
     const ad = yol.split('?')[0];
 
-    let govde, ikili, tur;
+    let govde, ikili, tur, buyuk = null;
     if (secenek.body != null) {
       if (typeof secenek.body === 'string') {
         try { govde = JSON.parse(secenek.body); } catch (e) { govde = { metin: secenek.body }; }
       } else {
         const blob = secenek.body instanceof Blob ? secenek.body : new Blob([secenek.body]);
-        ikili = b64e(await blob.arrayBuffer());
         tur = (secenek.headers && (secenek.headers['Content-Type'] || secenek.headers['content-type'])) || blob.type;
+        if (blob.size > PARCA) buyuk = blob;
+        else ikili = b64e(await blob.arrayBuffer());
       }
     }
 
@@ -88,7 +170,8 @@
     }
 
     try {
-      const y = await H.kopru(yol, govde, { ikili, tur, signal: secenek.signal });
+      const y = buyuk ? await parcaliGonder(yol, buyuk, tur || 'application/octet-stream', secenek.signal)
+        : await H.kopru(yol, govde, { ikili, tur, signal: secenek.signal });
       if (y.base64 != null) {
         return new Response(new Blob([b64d(y.base64)], { type: y.tur || 'application/octet-stream' }),
           { status: y.durum || 200, headers: { 'Content-Type': y.tur || 'application/octet-stream' } });

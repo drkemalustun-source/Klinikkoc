@@ -13,7 +13,8 @@
   const H = (window.KKH = window.KKH || {});
   const SUNUCU = H.SUNUCU || 'KlinikKoç';
   const ARACLAR = JSON.parse(document.getElementById('kk-araclar').textContent);
-  const DERS = (document.getElementById('kk-ders') || {}).textContent || '';
+  const DERS = ((document.getElementById('kk-ders') || {}).textContent || '').trim();
+  H.ANA_SAYFA = ((document.getElementById('kk-ana') || {}).textContent || '').trim() || 'ana.html';
   const GECMIS_TUR = 40;          // talimat dışında en çok bu kadar tur saklanır
   const ARAC_SONUC_SINIRI = 30000; // sample aracı sonucu en çok 32 KB
   const OZET_SINIRI = 400;         // geçmişe yazılan araç sonucu özeti
@@ -162,9 +163,19 @@
     if (baytKes(a.description, 1000) !== a.description) SEMA_NOTLARI.push('### ' + a.name + ' aracının tam açıklaması\n' + a.description);
   }
 
-  async function aracTanimlari(gunluk) {
+  // Bir sample çağrısının alabileceği araç sayısı sınırlıdır: liste paketle.py'deki öncelik sırasıyla kısaltılır.
+  let aracSiniri = null;
+  async function aracSayisi(sample) {
+    if (aracSiniri === null) {
+      try { const l = await sample.limits(); aracSiniri = (l && l.tools && l.tools.maxCount) || ARACLAR.length; } catch (e) { aracSiniri = ARACLAR.length; }
+      if (aracSiniri < ARACLAR.length) console.info('KlinikKoç: sample en çok ' + aracSiniri + ' araç alıyor; ' + (ARACLAR.length - aracSiniri) + ' araç verilmedi.');
+    }
+    return aracSiniri;
+  }
+
+  async function aracTanimlari(gunluk, sinir) {
     const mcp = await H.mcp();
-    return ARACLAR.map((a) => ({
+    return ARACLAR.slice(0, sinir || ARACLAR.length).map((a) => ({
       name: a.name,
       description: baytKes(a.description, 1000),
       inputSchema: SEMALAR[a.name],
@@ -176,7 +187,8 @@
           const r = await mcp.callTool(SUNUCU, a.name, girdi || {}, { signal: ctx.signal });
           const t = metinCikar(r);
           satir.textContent = '⚙ ' + a.name + ' · ' + ((performance.now() - t0) / 1000).toFixed(1) + ' sn';
-          if (a.name === 'egitmen_hazirla' && !(girdi && girdi.yalniz_ogrenci)) kurallar = t;
+          // Eğitmen (ya da sınavda Nilgün) kuralları her turda yeniden gönderilir: sample belleksizdir.
+          if ((a.name === 'egitmen_hazirla' && !(girdi && girdi.yalniz_ogrenci)) || a.name === 'sinav_hazirla') kurallar = t;
           gunluk.push(a.name + '(' + JSON.stringify(girdi || {}).slice(0, 200) + ') → ' + t.slice(0, OZET_SINIRI));
           return t;
         } catch (e) {
@@ -224,7 +236,7 @@
       if (!sample) throw { code: 'sample_yok', message: 'Bu görünümde Claude kullanılamıyor.' };
       await talimatAl();
       const sonuc = await sample(girdiKur(), {
-        tools: await aracTanimlari(gunluk),
+        tools: await aracTanimlari(gunluk, await aracSayisi(sample)),
         signal: ctl.signal,
         onText: ({ text }) => { yazi = text; cevap.textContent = text; cevap.classList.remove('kkh-bekliyor'); },
       });
@@ -267,14 +279,56 @@
     return true;
   };
 
-  basla.addEventListener('click', () => {
+  function perdeyiKapat() {
     // Tahtanın "sesin çalması için dokunun" perdesi açıksa aynı dokunuşla kapanır.
     const perde = document.getElementById('baslat');
     if (perde && !perde.hidden) { const d = document.getElementById('baslatPencere'); if (d) d.click(); }
+  }
+  basla.addEventListener('click', () => {
+    perdeyiKapat();
+    anaKapat(false);
     balon('ogrenci', 'Derse başlayalım.');
     tur('Öğrenci uygulamayı açtı ve derse başlamak istiyor' + (DERS ? ' (ders: ' + DERS + ')' : '') +
-        '. Önce tahtayi_ac, sonra adını sorup egitmen_hazirla ile başla.');
+        '. Önce tahtayi_ac; ' + (DERS ? '' : 'hangi dersi seçtiğini calisma_secimi ile öğren (seçim yoksa dersler ile sor); ') +
+        'sonra adını sorup egitmen_hazirla ile başla.');
   });
+
+  // ---------- Ana ekran (ana.html, tahtanın üstünde çerçevede) ----------
+  const katman = el('div', 'kkh-katman');
+  katman.hidden = true;
+  const cerceve = el('iframe', 'kkh-cerceve');
+  cerceve.title = 'KlinikKoç ana ekranı';
+  katman.append(cerceve);
+  document.body.append(katman);
+  const anaDugme = el('button', 'kkh-dugme kkh-ana-dugme', '⌂ Ana ekran');
+  anaDugme.title = 'Ders seç, ders paketi ya da PDF ekle';
+  baslik.append(anaDugme);
+  function anaAc() {
+    cerceve.src = (H.ANA_SAYFA || 'ana.html') + '#derslerim';
+    katman.hidden = false;
+    anaDugme.hidden = true;
+  }
+  function anaKapat(baslat) {
+    katman.hidden = true;
+    cerceve.src = 'about:blank'; // yeniden açılınca ana ekran baştan (açık pencere kalmaz, özet tazelenir)
+    anaDugme.hidden = false;
+    const cumle = H.bekleyenCumle;
+    H.bekleyenCumle = null;
+    if (baslat && cumle) {
+      perdeyiKapat();
+      balon('ogrenci', cumle);
+      if (mesgul) { ileriye = true; H.kopru('canli/soyle', { metin: cumle }).catch(() => {}); }
+      else tur(cumle + ' (Öğrenci ana ekranda seçti: önce tahtayi_ac ve calisma_secimi.)');
+    }
+  }
+  H.anaKapat = anaKapat;
+  anaDugme.addEventListener('click', anaAc);
+  // canli.html'deki "⌂ Ana ekran" bağlantısı da çerçeveyi açar.
+  document.addEventListener('click', (e) => {
+    const a = e.target.closest && e.target.closest('a[href^="ana.html"]');
+    if (a) { e.preventDefault(); anaAc(); }
+  }, true);
+  if (!DERS) anaAc();
   dur.addEventListener('click', () => {
     if (ctl) ctl.abort();
     H.kopru('canli/durum').catch(() => {});
