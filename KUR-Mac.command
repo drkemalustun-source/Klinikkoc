@@ -19,7 +19,7 @@ if ! python3 tools/ses-uret.py --kur; then
   echo "Hata 'SSL: CERTIFICATE_VERIFY_FAILED' ise: Uygulamalar → Python 3.x klasöründeki"
   echo "'Install Certificates.command' dosyasına çift tıklayıp bu kurulumu yeniden çalıştırın."
 fi
-python3 tools/makale_bulucu.py --kur || echo "PDF okuyucu kurulamadı; makaleler indirilir ama okunamaz."
+python3 tools/makale_bulucu.py --kur
 echo
 echo "Anlam araması kuruluyor (yaklaşık 120 MB, bir kez; Türkçe soruyla İngilizce makalede arama için)..."
 python3 tools/bilgi_bankasi.py --kur-anlam || echo "Anlam araması kurulamadı; arama yine çalışır (sözcük araması + Türkçe–İngilizce terim eşlemesi)."

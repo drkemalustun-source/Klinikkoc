@@ -1084,7 +1084,7 @@ class Isleyici(http.server.SimpleHTTPRequestHandler):
         if not pdf:
             return self._json(404, {"hata": "Bu makalenin PDF'i bu bilgisayarda yok. Makaleler sayfasından ekleyin."})
         if not makale_sekil.cizici_var():
-            return self._json(503, {"hata": "Sayfa çizici (pypdfium2) kurulu değil: KUR dosyasını yeniden çalıştırın."})
+            return self._json(503, {"hata": makale_bulucu.cizici_yok_yazisi()})
         try:
             sayfa = makale_sekil.pdf_sayfasi(ders, kaynak, max(1, int(q.get("sayfa") or 1)))
         except ValueError as e:

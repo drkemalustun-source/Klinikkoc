@@ -19,7 +19,6 @@ sayfadan çizip ders klasörüne PNG olarak yazar. Şekiller kimseye gönderilme
     python tools/makale_sekil.py <ders> --onizle <kaynak> 3  3. sayfayı bütün olarak onizleme.png'ye çiz (bölge seçmek için)
 """
 import argparse
-import importlib.util
 import os
 import struct
 import sys
@@ -33,7 +32,7 @@ EN_BUYUK_KENAR = 2400
 
 
 def cizici_var():
-    return importlib.util.find_spec("pypdfium2") is not None
+    return mb.ek_paketler.var("pypdfium2")
 
 
 from depo_json import oku as _json_oku  # noqa: E402  (tek okuyucu: dosya yoksa ya da bozuksa varsayılan)
@@ -91,6 +90,7 @@ def pdf_sayfasi(ders, kaynak, sayfa):
 
 def sayfa_ciz(pdf, sayfa, bolge=None, olcek=OLCEK):
     """(genislik, yukseklik, RGB satırları). sayfa 1'den başlar; bolge [x0, y0, x1, y1] oran (sol-üst köken)."""
+    mb.ek_paketler.yolu_ekle()
     import pypdfium2 as pdfium
     belge = pdfium.PdfDocument(pdf)
     try:

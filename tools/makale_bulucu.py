@@ -34,7 +34,6 @@ import logging
 import os
 import re
 import shutil
-import subprocess
 import sys
 import tempfile
 import threading
@@ -44,6 +43,7 @@ import urllib.parse
 import urllib.request
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import ek_paketler  # noqa: E402
 import ortak  # noqa: E402
 import veri_yeri  # noqa: E402
 
@@ -342,14 +342,28 @@ def _dizin_uret():
 
 
 def pypdf_var():
-    return importlib.util.find_spec("pypdf") is not None
+    return ek_paketler.var("pypdf")
+
+
+def kur_yazisi():
+    """PDF okuyucu ya da şekil çizici eksikken gösterilen tek yazı: programın kendi Python'u ve tam yolla."""
+    import komut
+    return "KUR dosyasını yeniden çalıştırın ya da şu komutu çalıştırın: " + komut.yazi("makale_bulucu.py", "--kur")
+
+
+def okuyucu_yok_yazisi():
+    return "PDF okuyucu kurulu değil. " + kur_yazisi()
+
+
+def cizici_yok_yazisi():
+    return "Şekil çizici (pypdfium2) kurulu değil. " + kur_yazisi()
 
 
 def metne_cevir(ders, kid, pdf_yolu, k=None, ogrenci=False):
     """PDF'i lessons/<ders>/makale-metin/<kid>/sayfa-NN.txt sayfalarına çevirir. Yazılan sayfa sayısını döndürür."""
     k = k or {}
     if not pypdf_var():
-        raise RuntimeError("PDF okuyucu kurulu değil. Kurmak için: python tools/makale_bulucu.py --kur")
+        raise RuntimeError(okuyucu_yok_yazisi())
     from pypdf import PdfReader
     logging.getLogger("pypdf").setLevel(logging.ERROR)
     du = _dizin_uret()
@@ -381,6 +395,7 @@ def metne_cevir(ders, kid, pdf_yolu, k=None, ogrenci=False):
 
 def ilk_sayfa_metni(pdf_yolu, n=2):
     try:
+        ek_paketler.yolu_ekle()
         from pypdf import PdfReader
         logging.getLogger("pypdf").setLevel(logging.ERROR)
         r = PdfReader(pdf_yolu)
@@ -1025,15 +1040,16 @@ def main():
     ap.add_argument("--kur", action="store_true", help="PDF okuyucuyu (pypdf) kur")
     a = ap.parse_args()
     if a.kur:
-        eksik = [p for p in ("pypdf", "pypdfium2") if importlib.util.find_spec(p) is None]
-        if not eksik:
-            print("PDF okuyucu (pypdf) ve şekil çizici (pypdfium2) zaten kurulu.")
+        kalan = ek_paketler.kur(ek_paketler.PDF_PAKETLERI)
+        if not kalan:
+            print("PDF okuyucu (pypdf) ve şekil çizici (pypdfium2) hazır.")
             return 0
-        kod = subprocess.call([sys.executable, "-m", "pip", "install", "--upgrade"] + eksik)
-        if kod and "pypdfium2" in eksik and importlib.util.find_spec("pypdf") is not None:
+        if kalan == ["pypdfium2"]:
             print("Şekil çizici (pypdfium2) kurulamadı; makale metni okunur ama ders görselleri makaleden çıkarılamaz.")
             return 0
-        return kod
+        print("PDF okuyucu kurulamadı: PDF'ler eklenir ama okunamaz. İnternet bağlantısını denetleyip KUR dosyasını "
+              "yeniden çalıştırın.")
+        return 1
     if a.hazirla:
         def yaz(i, n, s):
             print("%2d/%d  %-8s %-40s %s" % (i, n, s.get("durum"), (s.get("kisa") or s.get("id") or "")[:40],

@@ -3091,7 +3091,7 @@ def ar_makaleler(a):
         webbrowser.open("http://localhost:%d/makaleler.html?ders=%s" % (PORT, ders))
         out["sayfa"] = "Makaleler sayfası tarayıcıda açıldı."
     if not out["pdf_okuyucu"]:
-        out["uyari"] = "PDF okuyucu kurulu değil; inen makaleler metne çevrilemez. KUR dosyasını yeniden çalıştırın."
+        out["uyari"] = "PDF okuyucu kurulu değil; inen makaleler metne çevrilemez. " + makale_bulucu.kur_yazisi()
     eksik = [m["kisa"] for m in out["makaleler"] if m["durum"] in ("eksik", "hata", "aramada_degil")]
     if eksik:
         out["not"] = ("Eksik makaleler aramada yok. Öğrenciye söyle; makaleler sayfasında yayıncı bağlantısı var, "
@@ -3484,7 +3484,7 @@ def _makale_pdf(ders, kaynak):
     if not pdf:
         raise ValueError("Bu makalenin PDF'i bu bilgisayarda hazır değil (%s). Önce makaleler sayfasından ekleyin." % kaynak)
     if not makale_sekil.cizici_var():
-        raise ValueError("Şekil çizici (pypdfium2) kurulu değil: KUR dosyasını yeniden çalıştırın.")
+        raise ValueError(makale_bulucu.cizici_yok_yazisi())
     return pdf
 
 
