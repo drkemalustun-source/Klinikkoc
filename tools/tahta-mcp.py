@@ -3483,7 +3483,7 @@ def _makale_pdf(ders, kaynak):
     pdf = makale_sekil._pdf_yolu(ders, kaynak)
     if not pdf:
         raise ValueError("Bu makalenin PDF'i bu bilgisayarda hazır değil (%s). Önce makaleler sayfasından ekleyin." % kaynak)
-    if not makale_sekil.cizici_var():
+    if not makale_sekil.cizici_hazir():
         raise ValueError(makale_bulucu.cizici_yok_yazisi())
     return pdf
 

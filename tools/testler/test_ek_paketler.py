@@ -20,6 +20,7 @@ import ek_paketler  # noqa: E402
 import makale_bulucu  # noqa: E402
 
 SAHTE = "klinikkoc_sahte_paket"
+SAHTE_P = ((SAHTE, SAHTE),)
 
 
 def _sahte_pip(komut, **_):
@@ -44,9 +45,10 @@ class EkPaketler(unittest.TestCase):
 
     def test_pip_target_ile_cagrilir_ve_paket_bulunur(self):
         with mock.patch("subprocess.call", side_effect=_sahte_pip) as pip:
-            kalan = ek_paketler.kur([SAHTE], yaz=lambda *_: None)
+            kalan = ek_paketler.kur(SAHTE_P, yaz=lambda *_: None)
         self.assertEqual(kalan, [])
         komut = pip.call_args[0][0]
+        self.assertEqual(komut[-1], SAHTE)
         self.assertEqual(komut[:4], [sys.executable, "-m", "pip", "install"])
         self.assertEqual(komut[komut.index("--target") + 1], self.k)
         self.assertNotIn("--break-system-packages", komut)  # kullanıcının Python'una dokunulmaz
@@ -60,11 +62,11 @@ class EkPaketler(unittest.TestCase):
 
     def test_kurulamayan_bildirilir(self):
         with mock.patch("subprocess.call", return_value=1):
-            self.assertEqual(ek_paketler.kur([SAHTE], yaz=lambda *_: None), [SAHTE])
+            self.assertEqual(ek_paketler.kur(SAHTE_P, yaz=lambda *_: None), [SAHTE])
 
     def test_kurulu_olan_yeniden_indirilmez(self):
         with mock.patch("subprocess.call") as pip:
-            self.assertEqual(ek_paketler.kur(["json"], yaz=lambda *_: None), [])
+            self.assertEqual(ek_paketler.kur((("json", "json"),), yaz=lambda *_: None), [])
         pip.assert_not_called()
 
     def test_hata_yazisi_tek_ve_tam_yollu(self):
@@ -73,6 +75,57 @@ class EkPaketler(unittest.TestCase):
         self.assertIn(os.path.join(KOK, "tools", "makale_bulucu.py"), y)
         self.assertIn("KUR", y)
         self.assertIn(os.path.join(KOK, "tools", "makale_bulucu.py"), makale_bulucu.cizici_yok_yazisi())
+
+
+class KendiligindenKurulum(unittest.TestCase):
+    def setUp(self):
+        self.k = ek_paketler.klasor()
+        shutil.rmtree(self.k, ignore_errors=True)
+        self.addCleanup(shutil.rmtree, self.k, True)
+        self.addCleanup(ek_paketler._BASARISIZ.clear)
+        self.addCleanup(lambda: sys.path.remove(self.k) if self.k in sys.path else None)
+
+    def test_testlerde_kapali(self):
+        with mock.patch("subprocess.call") as pip:
+            self.assertFalse(ek_paketler.gerekirse_kur(SAHTE_P))
+            self.assertIsNone(ek_paketler.arka_planda((SAHTE_P, None)))
+        pip.assert_not_called()
+
+    def test_eksikse_kurar_basarisizsa_hemen_yinelemez(self):
+        with mock.patch.dict(os.environ, {"KLINIK_KOC_PAKET_KURMA": ""}):
+            with mock.patch("subprocess.call", return_value=1) as pip:
+                self.assertFalse(ek_paketler.gerekirse_kur(SAHTE_P))
+                self.assertFalse(ek_paketler.gerekirse_kur(SAHTE_P))  # internet yokken her istekte beklemesin
+            self.assertEqual(pip.call_count, 1)
+            ek_paketler._BASARISIZ.clear()
+            with mock.patch("subprocess.call", side_effect=_sahte_pip):
+                self.assertTrue(ek_paketler.gerekirse_kur(SAHTE_P))
+
+    def test_arka_planda_kurar_ve_haber_verir(self):
+        olan = []
+        with mock.patch.dict(os.environ, {"KLINIK_KOC_PAKET_KURMA": ""}):
+            with mock.patch("subprocess.call", side_effect=_sahte_pip):
+                t = ek_paketler.arka_planda((SAHTE_P, lambda: olan.append(1)), ((("json", "json"),), lambda: olan.append(2)))
+                t.join(10)
+        self.assertEqual(olan, [1])  # eksik olmayan grup atlanır
+        self.assertTrue(ek_paketler.var(SAHTE))
+
+    def test_hepsi_birlikte_olmazsa_tek_tek(self):
+        def pip(komut, **_):
+            if len(komut) - komut.index("--target") - 2 > 1:
+                return 1  # birlikte kurulum başarısız
+            return _sahte_pip(komut) if komut[-1] == "bir" else 1
+        with mock.patch("subprocess.call", side_effect=pip):
+            kalan = ek_paketler.kur((("bir", "bir"), ("iki", "iki")), yaz=lambda *_: None)
+        self.assertEqual(kalan, ["iki"])
+        self.assertTrue(ek_paketler.var("bir"))
+
+    def test_piper_ve_anlam_da_ayni_yoldan(self):
+        for ad in ("ses-uret.py", "bilgi_bankasi.py", "dizin-uret.py"):
+            with open(os.path.join(KOK, "tools", ad), encoding="utf-8") as f:
+                metin = f.read()
+            self.assertIn("ek_paketler", metin, ad)
+            self.assertNotIn('"-m", "pip", "install"', metin, ad)
 
 
 class KisaKomutKalmadi(unittest.TestCase):

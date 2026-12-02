@@ -35,6 +35,11 @@ def cizici_var():
     return mb.ek_paketler.var("pypdfium2")
 
 
+def cizici_hazir():
+    """Çizici yoksa (bozuk kalmış kurulum) kurmayı bir kez dener."""
+    return cizici_var() or (mb.cizici_hazirla() and cizici_var())
+
+
 from depo_json import oku as _json_oku  # noqa: E402  (tek okuyucu: dosya yoksa ya da bozuksa varsayılan)
 
 
@@ -127,7 +132,7 @@ def cikar(ders, yeniden=False):
     tanim = tanimlar(ders)
     if not tanim:
         return sonuc
-    cizici = cizici_var()
+    cizici = cizici_hazir()
     for ad, hedef, m in tanim:
         if os.path.exists(hedef) and not yeniden:
             sonuc[ad] = "var"

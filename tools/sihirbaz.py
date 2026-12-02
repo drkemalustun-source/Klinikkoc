@@ -706,7 +706,7 @@ def metin_bolumleri(metin):
 
 
 def pdf_bolumleri(yol):
-    if not mb.pypdf_var():
+    if not mb.okuyucu_hazirla():
         raise RuntimeError(mb.okuyucu_yok_yazisi())
     from pypdf import PdfReader
     r = PdfReader(yol)

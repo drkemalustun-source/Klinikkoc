@@ -135,7 +135,8 @@ def main():
     ap.add_argument("--kur", action="store_true", help="pypdf'i kur ve çık")
     a = ap.parse_args()
     if a.kur:
-        sys.exit(1 if _ek_paketler().kur(["pypdf"]) else 0)
+        ek = _ek_paketler()
+        sys.exit(1 if ek.kur(ek.PDF_PAKETLERI[:1]) else 0)
     if not a.ders:
         ap.error("ders kimliği gerekli")
 

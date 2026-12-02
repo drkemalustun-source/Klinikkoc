@@ -28,7 +28,6 @@ import os
 import re
 import sqlite3
 import struct
-import subprocess
 import sys
 import time
 import urllib.request
@@ -354,6 +353,15 @@ def ders_parcalari(ders):
     return [p for p in out if p["metin"].strip()]
 
 
+def _ek_paketler():
+    """Anlam aramasının paketleri programın kalıcı paket klasöründe olabilir (bkz. ek_paketler.py)."""
+    burasi = os.path.dirname(os.path.abspath(__file__))
+    if burasi not in sys.path:
+        sys.path.insert(0, burasi)
+    import ek_paketler
+    return ek_paketler
+
+
 # ---------- Anlam modeli (isteğe bağlı) ----------
 class AnlamModeli:
     """multilingual-e5-small ONNX modeli. Kurulu değilse hazir=False olur ve yalnız sözcük araması yapılır."""
@@ -362,6 +370,7 @@ class AnlamModeli:
         self.hazir = False
         self.neden = None
         self.ad = os.path.basename(klasor)
+        _ek_paketler().yolu_ekle()
         try:
             import numpy as np  # noqa: F401
             import onnxruntime as ort
@@ -708,13 +717,12 @@ def durum(yol=DIZIN, model=None):
 def kur_anlam():
     """Anlam aramasını kurar (kurulum betiği her seferinde çağırır; kurulu olan adımlar hızlı geçer).
     Başarısızlıkta 1 döner; program yine çalışır, yalnız sözcük araması (ve terim eşlemesi) kullanılır."""
-    try:
-        import onnxruntime, tokenizers, numpy  # noqa: F401
+    ek = _ek_paketler()
+    if not ek.eksikler(ek.ANLAM_PAKETLERI):
         print("1/3 Paketler kurulu (onnxruntime, tokenizers, numpy).")
-    except ImportError:
+    else:
         print("1/3 Paketler kuruluyor: onnxruntime, tokenizers, numpy ...")
-        if subprocess.call([sys.executable, "-m", "pip", "install", "--upgrade",
-                            "onnxruntime", "tokenizers", "numpy"]) != 0:
+        if ek.kur(ek.ANLAM_PAKETLERI):
             print("Paketler kurulamadı. Arama yine çalışır (sözcük araması + Türkçe–İngilizce terim eşlemesi).")
             return 1
     print("2/3 Model (~120 MB, bir kez): multilingual-e5-small (MIT lisanslı)")

@@ -345,6 +345,15 @@ def pypdf_var():
     return ek_paketler.var("pypdf")
 
 
+def okuyucu_hazirla():
+    """PDF okuyucu yoksa (bozuk kalmış ya da tek tuşla güncellenmiş kurulum) kurmayı bir kez dener. Döner: hazır mı."""
+    return ek_paketler.gerekirse_kur(ek_paketler.PDF_PAKETLERI[:1]) or pypdf_var()
+
+
+def cizici_hazirla():
+    return ek_paketler.gerekirse_kur(ek_paketler.PDF_PAKETLERI[1:])
+
+
 def kur_yazisi():
     """PDF okuyucu ya da şekil çizici eksikken gösterilen tek yazı: programın kendi Python'u ve tam yolla."""
     import komut
@@ -362,7 +371,7 @@ def cizici_yok_yazisi():
 def metne_cevir(ders, kid, pdf_yolu, k=None, ogrenci=False):
     """PDF'i lessons/<ders>/makale-metin/<kid>/sayfa-NN.txt sayfalarına çevirir. Yazılan sayfa sayısını döndürür."""
     k = k or {}
-    if not pypdf_var():
+    if not okuyucu_hazirla():
         raise RuntimeError(okuyucu_yok_yazisi())
     from pypdf import PdfReader
     logging.getLogger("pypdf").setLevel(logging.ERROR)
