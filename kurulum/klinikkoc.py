@@ -83,6 +83,12 @@ def python_gibi(argv):
         else:
             break
     kalan = argv[i:]
+    if kalan and not kalan[0].startswith("-"):
+        # Betik bir KlinikKoç klasöründeyse (…/tools/x.py) o klasör alt süreçlere de bildirilir: program Program
+        # Files'tayken (sihirbazla kurulum) "-m pip" gibi istekler KlinikKoç klasörünü buradan bulur.
+        k = os.path.dirname(os.path.dirname(os.path.abspath(kalan[0])))
+        if os.path.isfile(os.path.join(k, IMZA)):
+            os.environ["KLINIK_KOC_KOK"] = k
     paketler.yola_ekle()  # sonradan kurulan paketler (KlinikKoc\.paketler)
     guncelleme_korumasi()
     if not kalan:
@@ -144,19 +150,46 @@ def _tur(klasor):
     return "ogretmen" if os.path.isfile(os.path.join(klasor, "sihirbaz.html")) else "ogrenci"
 
 
+def kurulum_ayari():
+    """Kurulum sihirbazıyla (Inno Setup, kurulum/klinikkoc.iss) kurulduysa programın yanındaki kurulum.json:
+    {"tur": "ogretmen"|"ogrenci"}. Bu "kurulu program" kipidir: program Program Files'ta durur, KlinikKoç'un
+    dosyaları (dersler, paketler, modeller) kullanıcının %LOCALAPPDATA%\\KlinikKoc klasöründe. Değilse None."""
+    yol = os.path.join(os.path.dirname(_kendi_yeri()), "kurulum.json")
+    try:
+        import json
+        with open(yol, encoding="utf-8-sig") as f:
+            d = json.load(f)
+        return d if isinstance(d, dict) else {}
+    except (OSError, ValueError):
+        return None
+
+
+def _istenen_tur():
+    a = kurulum_ayari()
+    if a and a.get("tur") in TUR_ADI:
+        return a["tur"]
+    return _tur(_gomulu_klasor())
+
+
 def _taban():
     if os.environ.get("KLINIK_KOC_TABAN"):  # deneme için
         return os.environ["KLINIK_KOC_TABAN"]
-    return r"C:\KlinikKoc" if WIN else os.path.join(os.path.expanduser("~"), "KlinikKoc")
+    eski = r"C:\KlinikKoc" if WIN else os.path.join(os.path.expanduser("~"), "KlinikKoc")
+    if kurulum_ayari() is not None and WIN:
+        # Kurulu program: kullanıcının yazabildiği yer. Daha önce C:\KlinikKoc'a aynı sürüm kurulduysa o kullanılır.
+        if os.path.isfile(os.path.join(eski, IMZA)) and _tur(eski) == _istenen_tur():
+            return eski
+        return os.path.join(os.environ.get("LOCALAPPDATA") or os.path.expanduser("~"), "KlinikKoc")
+    return eski
 
 
 def _hedef():
-    """Kurulum yeri: C:\\KlinikKoc (Mac: ~/KlinikKoc). Orada ÖTEKİ sürüm (öğretmen/öğrenci) kuruluysa ona dokunulmaz,
-    bu sürüm yanına kurulur: C:\\KlinikKoc-Ogrenci ya da C:\\KlinikKoc-Ogretmen. Aynı sürüm kuruluysa o kullanılır."""
+    """Kurulum yeri: C:\\KlinikKoc (Mac: ~/KlinikKoc; sihirbazla kurulduysa %LOCALAPPDATA%\\KlinikKoc). Orada ÖTEKİ
+    sürüm (öğretmen/öğrenci) kuruluysa ona dokunulmaz, bu sürüm yanına kurulur: …-Ogrenci ya da …-Ogretmen."""
     if os.environ.get("KLINIK_KOC_KURULUM_YERI"):
         return os.environ["KLINIK_KOC_KURULUM_YERI"]
     taban = _taban()
-    tur = _tur(_gomulu_klasor())
+    tur = _istenen_tur()
     if os.path.isfile(os.path.join(taban, IMZA)) and _tur(taban) != tur:
         return taban + "-" + {"ogretmen": "Ogretmen", "ogrenci": "Ogrenci"}[tur]
     return taban
@@ -205,6 +238,11 @@ def klasoru_hazirla():
     print("KlinikKoç %s klasörüne kuruluyor..." % hedef)
     try:
         shutil.copytree(gomulu, hedef, dirs_exist_ok=True)
+        if _istenen_tur() == "ogrenci" and _tur(hedef) != "ogrenci":
+            # Sihirbazda "öğrenci" seçildi, program öğretmen kopyasını taşıyor: öğrenci ZIP'iyle aynı kural.
+            sys.path.insert(0, os.path.join(hedef, "tools"))
+            import surum
+            surum.ogrenci_surumu_yap(hedef)
     except BaseException:
         shutil.rmtree(hedef, ignore_errors=True)
         raise
@@ -217,6 +255,10 @@ def programi_kopyala(kok):
     hedef = os.path.join(kok, AD + (".app" if MAC and kaynak.endswith(".app") else (".exe" if WIN else "")))
     if not DONMUS:
         return sys.executable  # geliştirirken: düz Python
+    if kurulum_ayari() is not None:
+        # Sihirbazla kuruldu: program Program Files'ta kalır (Claude ve kısayollar onu kullanır), kopyalanmaz.
+        guncelleme.program_surumu_yaz(kok, _surum(_gomulu_klasor()))
+        return sys.executable
     if _ayni(kaynak, hedef):
         return sys.executable
     bu, kurulu = _surum(_gomulu_klasor()), guncelleme.program_surumu(kok)
@@ -274,8 +316,8 @@ def kisayol_adi(kok):
 
 
 def kisayol_olustur(exe, kok):
-    """Windows masaüstüne kısayol (bir kez; hata olursa geçilir)."""
-    if not WIN:
+    """Windows masaüstüne kısayol (bir kez; hata olursa geçilir). Sihirbazla kurulduysa kısayolları sihirbaz yapar."""
+    if not WIN or kurulum_ayari() is not None:
         return
     masaustu = os.path.join(os.path.expanduser("~"), "Desktop")
     lnk = os.path.join(masaustu, kisayol_adi(kok) + ".lnk")
@@ -325,7 +367,8 @@ def menu_islevleri(kok):
                                                          daemon=True))
         _PAKET_IS[-1].start()
 
-    return [("Güncellemeleri denetle", denetle), ("Ses ve dil paketlerini kur", paketleri), ("Hakkında", hakkinda)]
+    return [("Güncellemeleri denetle", denetle), ("Ses ve dil paketlerini kur", paketleri), (None, None),
+            ("KlinikKoç hakkında", hakkinda)]
 
 
 def _kurulu_exe(kok):
@@ -405,6 +448,7 @@ def paket_kurulumu(kok, exe, sorarak=True, otomatik=False):
 def ac():
     yeni = not os.path.isfile(os.path.join(_hedef(), IMZA))
     kok = klasoru_hazirla()
+    os.environ["KLINIK_KOC_KOK"] = kok
     exe = programi_kopyala(kok)
     python_isaretle(kok, exe)
     print("KlinikKoç klasörü: %s" % kok)
@@ -414,7 +458,7 @@ def ac():
     if not eklendi:
         uyar("KlinikKoç Claude'a eklenemedi (Claude masaüstü uygulaması kurulu mu?). KlinikKoç yine açılıyor; "
              "Claude'u kurduktan sonra bu programı yeniden çalıştırın.")
-    elif yeni:
+    elif yeni and kurulum_ayari() is None:  # sihirbazla kurulduysa bunu sihirbazın son sayfası söyler
         ek = ""
         if not _ayni(kok, _taban()) and os.path.isfile(os.path.join(_taban(), IMZA)):
             ek = ("\n\nBu bilgisayarda KlinikKoç'un %s sürümü de var (%s). İkisi aynı anda açılamaz. Claude en son "
@@ -451,6 +495,76 @@ def ac():
     return calistir(exe, kok, "sunucu.py", "--sayfa", "ana.html")
 
 
+def kurulum_hazirla(secilen):
+    """Kurulum sihirbazının son adımı (kurulumu yapan kullanıcı olarak çalışır): KlinikKoç klasörünü hazırlar,
+    Claude'a ekler, seçilen ses ve dil paketlerini ilerleme penceresinde kurar. Kurulumu hiçbir zaman düşürmez."""
+    import json
+    kok = klasoru_hazirla()
+    os.environ["KLINIK_KOC_KOK"] = kok
+    exe = sys.executable
+    python_isaretle(kok, exe)
+    guncelleme.program_surumu_yaz(kok, _surum(_gomulu_klasor()))
+    calistir(exe, kok, "tahta-mcp.py", "--kur")
+    if secilen == ["atla"]:  # sessiz güncelleme: paketlere dokunulmaz (kuruluysa yerinde kalır)
+        return 0
+    secilen = [x for x in secilen if x in {k for k, _, _ in paketler.ADIMLAR}]
+    if not secilen:
+        os.makedirs(os.path.dirname(_paket_ayar_yolu(kok)), exist_ok=True)
+        with open(_paket_ayar_yolu(kok), "w", encoding="utf-8") as f:
+            json.dump({"reddedildi": True}, f)  # açılışta sorulmaz; Yardım menüsünden kurulabilir
+        return 0
+    adlar = paketler.adim_adlari(secilen)
+
+    def is_(ilerle):
+        sonuc = paketler.paketleri_kur(kok, exe, secilen=secilen, ilerle=ilerle)
+        if all(ok for _, ok in sonuc):
+            return sonuc, "Hepsi kuruldu. Bu pencereyi kapatıp kurulumu bitirin."
+        return sonuc, ("Bazıları kurulamadı (internet bağlantısını denetleyin). KlinikKoç yine çalışır; eksikleri "
+                       "sonra Yardım › Ses ve dil paketlerini kur ile kurabilirsiniz.")
+    try:
+        pencere.ilerleme_penceresi("KlinikKoç: ses ve dil paketleri",
+                                   "İndiriliyor ve kuruluyor. İnternet hızına göre birkaç dakika sürebilir.", adlar, is_)
+    except Exception:
+        traceback.print_exc()
+        paketler.paketleri_kur(kok, exe, secilen=secilen)  # pencere açılamazsa sessizce
+    return 0
+
+
+PAKET_KLASORLERI = (".paketler", ".uv", ".python", ".ses-ortami", ".modeller", os.path.join("tools", ".sesler"), ".pencere")
+
+
+def kaldirma_hazirla(sil=""):
+    r"""Kaldırma sihirbazı çağırır (program dosyaları silinmeden önce): Claude'daki klinik-koc kaydını kaldırır;
+    sil="paketler" indirilen ses ve dil paketlerini, sil="veri" KlinikKoç klasörünü (dersler dahil) ve kayıtları da
+    siler. Yalnız sihirbazın kullandığı yerlere dokunur (%LOCALAPPDATA%\KlinikKoc…, %APPDATA%\KlinikKoc);
+    elle kurulmuş C:\KlinikKoc'a hiç dokunmaz."""
+    yerel = os.environ.get("LOCALAPPDATA") or ""
+    koklar = [os.path.join(yerel, ad) for ad in ("KlinikKoc", "KlinikKoc-Ogrenci", "KlinikKoc-Ogretmen")] if yerel else []
+    koklar = [k for k in koklar if os.path.isfile(os.path.join(k, IMZA))]
+    print("Kaldırma: sil=%r, KlinikKoç klasörleri: %s" % (sil, koklar))
+    for k in koklar[:1]:
+        calistir(sys.executable, k, "tahta-mcp.py", "--kaldir")
+    if not sil:
+        return 0
+    veri = None
+    if koklar:
+        sys.path.insert(0, os.path.join(koklar[0], "tools"))
+        try:
+            import veri_yeri
+            veri = veri_yeri.veri_kok()
+        except Exception:
+            veri = None
+    for k in koklar:
+        if sil == "veri":
+            shutil.rmtree(k, ignore_errors=True)
+        else:
+            for d in PAKET_KLASORLERI:
+                shutil.rmtree(os.path.join(k, d), ignore_errors=True)
+    if veri and os.path.isdir(veri):
+        shutil.rmtree(veri if sil == "veri" else os.path.join(veri, "duyu"), ignore_errors=True)
+    return 0
+
+
 def _mac_gunluk():
     """Mac'te .app çift tıklanınca terminal yoktur: çıktı ~/KlinikKoc-kurulum.log dosyasına yazılır."""
     if sys.stdout is None or (MAC and DONMUS and not sys.stdout.isatty()):
@@ -460,9 +574,17 @@ def _mac_gunluk():
 
 def main():
     argv = sys.argv[1:]
+    if kurulum_ayari() is not None:
+        os.environ["KLINIK_KOC_KURULU"] = "1"  # alt süreçler ve güncelleme de bilsin
     if MAC:
         # Finder bazen "-psn_0_12345" ekler.
         argv = [a for a in argv if not a.startswith("-psn_")]
+    if argv[:1] == ["--kurulum-hazirla"]:
+        _mac_gunluk()
+        return kurulum_hazirla([x for x in (argv[1] if len(argv) > 1 else "").split(",") if x])
+    if argv[:1] == ["--kaldirma-hazirla"]:
+        _mac_gunluk()
+        return kaldirma_hazirla(argv[1] if len(argv) > 1 else "")
     if argv[:1] == ["--pencere"]:
         _mac_gunluk()
         yan = os.path.dirname(_kendi_yeri())

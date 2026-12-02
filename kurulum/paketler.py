@@ -37,6 +37,9 @@ IMZA = os.path.join("tools", "tahta-mcp.py")
 
 def kok_bul():
     """Çalışan programın KlinikKoç klasörü (programın yanı; değilse None)."""
+    env = os.environ.get("KLINIK_KOC_KOK")
+    if env and os.path.isfile(os.path.join(env, IMZA)):
+        return env
     yer = os.path.dirname(os.path.abspath(sys.executable))
     for _ in range(4):  # Mac: KlinikKoc/KlinikKoc.app/Contents/MacOS/KlinikKoc
         if os.path.isfile(os.path.join(yer, IMZA)):
@@ -181,32 +184,44 @@ def gercek_python(modul, argv):
 
 # ---------- KUR'un ses ve dil adımları ----------
 
+# (anahtar, kullanıcıya görünen ad, KlinikKoç'un kendi kurulum komutu). Anahtarlar kurulum sihirbazında da kullanılır.
 ADIMLAR = [
-    ("Türkçe ses (Piper, ~90 MB)", ["ses-uret.py", "--kur"]),
-    ("PDF okuma (pypdf)", ["makale_bulucu.py", "--kur"]),
-    ("Anlam araması (~250 MB)", ["bilgi_bankasi.py", "--kur-anlam"]),
-    ("Sesle yazma: Duyu (~100 MB)", ["sunucu.py", "--kur-duyu"]),
+    ("piper", "Türkçe ses (Piper, ~90 MB)", ["ses-uret.py", "--kur"]),
+    ("pdf", "PDF okuma (pypdf)", ["makale_bulucu.py", "--kur"]),
+    ("anlam", "Anlam araması (~250 MB)", ["bilgi_bankasi.py", "--kur-anlam"]),
+    ("duyu", "Sesle yazma: Duyu (~100 MB)", ["sunucu.py", "--kur-duyu"]),
+    ("pocket", "Doğal Türkçe ses: Pocket (~1,5 GB)", ["ses-uret.py", "--kur-pocket"]),
 ]
-POCKET = ("Doğal Türkçe ses: Pocket (~1,5 GB)", ["ses-uret.py", "--kur-pocket"])
+TEMEL = ("piper", "pdf", "anlam", "duyu")
 
 
-def paketleri_kur(kok, exe, pocket=False, gunluk=None):
-    """Adımları sırayla çalıştırır; çıktı gunluk dosyasına yazılır. Döner: [(ad, başarılı mı)]."""
+def paketleri_kur(kok, exe, pocket=False, gunluk=None, secilen=None, ilerle=None):
+    """Seçilen adımları sırayla çalıştırır; çıktı gunluk dosyasına yazılır. Döner: [(ad, başarılı mı)].
+    secilen: anahtarlar (vars. TEMEL, pocket=True ise Pocket da). ilerle(sıra, "suruyor"|"tamam"|"hata") çağrılır."""
+    secilen = list(secilen) if secilen is not None else list(TEMEL) + (["pocket"] if pocket else [])
+    adimlar = [a for a in ADIMLAR if a[0] in secilen]
     gunluk = gunluk or os.path.join(kok, ".pencere", "paket-kurulumu.log")
     os.makedirs(os.path.dirname(gunluk), exist_ok=True)
     sonuc = []
-    adimlar = ADIMLAR + ([POCKET] if pocket else [])
     with open(gunluk, "a", encoding="utf-8") as g:
-        for ad, (betik, *arg) in adimlar:
+        for i, (_, ad, (betik, *arg)) in enumerate(adimlar):
+            if ilerle:
+                ilerle(i, "suruyor")
             g.write("\n===== %s =====\n" % ad)
             g.flush()
             kod = subprocess.call([exe, os.path.join(kok, "tools", betik)] + arg, cwd=kok, stdin=subprocess.DEVNULL,
                                   stdout=g, stderr=subprocess.STDOUT,
                                   creationflags=0x08000000 if WIN else 0, env=dict(os.environ, PYTHONUNBUFFERED="1"))
             sonuc.append((ad, kod == 0))
+            if ilerle:
+                ilerle(i, "tamam" if kod == 0 else "hata")
             g.write("----- çıkış kodu %s -----\n" % kod)
             g.flush()
     return sonuc
+
+
+def adim_adlari(secilen):
+    return [ad for k, ad, _ in ADIMLAR if k in secilen]
 
 
 def durum(kok):

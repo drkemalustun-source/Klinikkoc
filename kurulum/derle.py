@@ -5,6 +5,7 @@ işletim sisteminin programını üretir (Windows'ta .exe, Mac'te .app); öteki 
 derlenir (.github/workflows/kurulum-derle.yml).
 
   python kurulum/derle.py [--tur ogretmen|ogrenci] [çıktı klasörü]
+  python kurulum/derle.py --kurulum [çıktı klasörü]   → KlinikKoc-Kurulum.exe (Windows sihirbazı, Inno Setup)
     Windows → kurulum/derleme/dist/KlinikKoc-Ogretmen.exe ve KlinikKoc-Ogrenci.exe
     Mac     → kurulum/derleme/dist/KlinikKoc-Ogretmen-mac.zip ve KlinikKoc-Ogrenci-mac.zip (içlerinde KlinikKoc.app)
   --tur verilmezse ikisi de derlenir.
@@ -154,14 +155,51 @@ def derle(tur, dist=os.path.join(DERLEME, "dist")):
         print("Hazır: %s" % exe)
 
 
+def iscc_bul():
+    adaylar = [os.environ.get("ISCC"),
+               os.path.join(os.environ.get("LOCALAPPDATA", ""), "Programs", "Inno Setup 6", "ISCC.exe"),
+               os.path.join(os.environ.get("ProgramFiles(x86)", ""), "Inno Setup 6", "ISCC.exe"),
+               os.path.join(os.environ.get("ProgramFiles", ""), "Inno Setup 6", "ISCC.exe")]
+    return next((a for a in adaylar if a and os.path.isfile(a)), None) or shutil.which("iscc")
+
+
+def kurulum_derle(dist):
+    """Windows kurulum sihirbazı (Inno Setup): öğretmen programını (iki sürümü de taşır; öğrenci seçilirse ilk
+    açılışta öğrenci kuralı uygulanır) Program Files'a kuran KlinikKoc-Kurulum.exe."""
+    iscc = iscc_bul()
+    if not iscc:
+        sys.exit("Inno Setup (ISCC.exe) bulunamadı: https://jrsoftware.org/isdl.php ya da ISCC ortam değişkeni.")
+    exe = os.path.join(dist, "KlinikKoc-Ogretmen.exe")
+    if not os.path.isfile(exe):
+        derle("ogretmen", dist)
+    tanim = ["/DSurum=" + open(os.path.join(KOK, "SURUM"), encoding="utf-8").read().strip(),
+             "/DExe=" + exe, "/DCikis=" + dist, "/DLisans=" + os.path.join(KOK, "LICENSE")]
+    try:
+        from PIL import Image
+        ico = os.path.join(DERLEME, "klinikkoc.ico")
+        Image.open(os.path.join(KOK, "icons", "icon-512.png")).save(ico, sizes=[(16, 16), (32, 32), (48, 48), (256, 256)])
+        tanim.append("/DSimge=" + ico)
+    except ImportError:
+        pass
+    subprocess.check_call([iscc, "/Q"] + tanim + [os.path.join(BURASI, "klinikkoc.iss")])
+    print("Hazır: %s" % os.path.join(dist, "KlinikKoc-Kurulum.exe"))
+
+
 if __name__ == "__main__":
     argv = sys.argv[1:]
     turler = list(TURLER)
+    kurulum = "--kurulum" in argv
+    if kurulum:
+        argv.remove("--kurulum")
     if "--tur" in argv:
         i = argv.index("--tur")
         turler = [argv[i + 1]]
         del argv[i:i + 2]
     if any(t not in TURLER for t in turler):
         sys.exit("--tur ogretmen ya da ogrenci olmalı.")
-    for t in turler:
-        derle(t, *[os.path.abspath(a) for a in argv[:1]])
+    dist = os.path.abspath(argv[0]) if argv else os.path.join(DERLEME, "dist")
+    if kurulum:
+        kurulum_derle(dist)  # Windows kurulum sihirbazı (öğretmen programı yoksa önce onu derler)
+    else:
+        for t in turler:
+            derle(t, dist)

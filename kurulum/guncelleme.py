@@ -44,11 +44,18 @@ def _sayilar(s):
 def dosya_adi(tur):
     """Bu sürümün ve sistemin release dosyası. tur: 'ogretmen' | 'ogrenci'."""
     t = "Ogrenci" if tur == "ogrenci" else "Ogretmen"
+    if WIN and kurulu():
+        return "KlinikKoc-Kurulum.exe"  # sihirbazla kurulduysa yeni kurulum sihirbazı (iki sürüm tek dosyada)
     if WIN:
         return "KlinikKoc-%s-Windows.exe" % t
     if MAC:
         return "KlinikKoc-%s-Mac-%s.zip" % (t, "AppleSilicon" if platform.machine() == "arm64" else "Intel")
     return None
+
+
+def kurulu():
+    """Program kurulum sihirbazıyla mı kuruldu (Program Files; kurulum/klinikkoc.py KLINIK_KOC_KURULU=1 yapar)."""
+    return os.environ.get("KLINIK_KOC_KURULU") == "1"
 
 
 def son_surum(zaman=4):
@@ -245,6 +252,15 @@ def _denetle_ve_sor(kok, simdiki, tur, elle):
     gecici = os.path.join(kok, ad + ".indiriliyor")
     try:
         _indir(f["adres"], gecici, f["boyut"], f["sha256"])
+        if kurulu():
+            # Program Files'a yalnız kurulum sihirbazı yazabilir: yeni sihirbaz sessizce çalışır (yönetici izni
+            # ister), KlinikKoç'u kapatıp günceller ve yeniden açar. KlinikKoç dosyaları ve paketler değişmez.
+            kurulum = gecici[:-len(".indiriliyor")]
+            os.replace(gecici, kurulum)
+            _bildir("KlinikKoç %s indirildi. Kurulum şimdi başlıyor; Windows izin isteyebilir. KlinikKoç kapanıp "
+                    "yeniden açılacak; dersleriniz ve ses paketleriniz olduğu gibi kalır." % son["surum"])
+            os.startfile(kurulum, arguments="/SILENT /CLOSEAPPLICATIONS /RESTARTAPPLICATIONS")  # noqa: S606
+            return "guncellendi"
         degistir(kok, gecici)
         program_surumu_yaz(kok, son["surum"])
     except Exception as e:

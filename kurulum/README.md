@@ -61,13 +61,38 @@ ayarına da bu yüzden şu yazılır:
 
 Program `.python/secilen.txt`'ye kendini yazar; böylece `BASLAT-Windows.bat` da bu "Python"u kullanır.
 
+## Kurulum sihirbazı (Windows, Inno Setup)
+
+`python kurulum/derle.py --kurulum` → `KlinikKoc-Kurulum.exe` (kurulum/klinikkoc.iss; Inno Setup 6 gerekir). Normal
+uygulamalar gibi: varsayılan yer `C:\Program Files\KlinikKoç` (bir kez yönetici izni; sihirbazdan kullanıcıya
+özel kuruluma da geçilebilir).
+
+Sihirbaz: lisans → kurulum yeri → **sürüm** (öğrenci / öğretmen) → **ses ve dil paketleri** (Piper, Pocket, Duyu,
+anlam araması, PDF; kutucuklar) → kurulum → paketler ayrı bir ilerleme penceresinde iner, KlinikKoç Claude'a eklenir
+→ bitiş (Claude'u yeniden başlatma notu). Başlat menüsüne, istenirse masaüstüne kısayol.
+
+Yerleşim: `Program Files\KlinikKoç\` yalnız programı (`KlinikKoc.exe`, gömülü Python) ve `kurulum.json`'u
+(seçilen sürüm) tutar. KlinikKoç'un dosyaları, dersler, paketler ve modeller kullanıcının
+`%LOCALAPPDATA%\KlinikKoc\` klasöründedir (yazılabilir; KlinikKoç'un kendi "Güncelle" düğmesi orada çalışır);
+kayıtlar `%APPDATA%\KlinikKoc\`. Daha önce `C:\KlinikKoc`'a aynı sürüm kurulduysa o kullanılır.
+
+Güncelleme: yeni `KlinikKoc-Kurulum.exe` üstüne kurulur (programın kendi denetimi de onu indirip sessiz çalıştırır);
+yalnız Program Files değişir, **paketler ve dersler kalır**; sürüm ve paket seçimleri hatırlanır.
+
+Kaldırma (Denetim Masası): iki soru sorar: indirilen ses ve dil paketleri silinsin mi, dersler ve kayıtlar da
+silinsin mi (ikisi de varsayılan Hayır). Claude'daki `klinik-koc` kaydı her durumda kaldırılır. Sessiz kaldırma:
+`unins000.exe /VERYSILENT /PAKETLERISIL=1` ya da `/VERIYISIL=1`. Sihirbaz elle kurulmuş `C:\KlinikKoc`'a dokunmaz.
+
+Pencerede standart Windows menü çubuğu: **Yardım** › Güncellemeleri denetle, Ses ve dil paketlerini kur, KlinikKoç
+hakkında.
+
 ## Ses ve dil paketleri (`kurulum/paketler.py`)
 
 KlinikKoç bazı özellikleri sonradan pip ile kurar. Program Python yerine geçerken bu istekleri uv'ye devreder:
 `-m pip install` → `uv pip install --python <uv'nin Python 3.12'si> --target <KlinikKoc\.paketler ya da istenen yer>`;
 `-m venv` → uv'nin Python 3.12'si. Program da CPython 3.12 olduğundan paketler onda çalışır (kararlı ABI'li
 paketler için derlemeye `python3.dll` eklenir). İlk kurulumda program sorar ve KUR betiğinin adımlarını arka planda
-çalıştırır; sonra **KlinikKoç › Ses ve dil paketlerini kur** menüsünden de kurulur.
+çalıştırır; sonra **Yardım › Ses ve dil paketlerini kur** menüsünden de kurulur.
 
 | Parça | Nereye | Boyut (denemede) |
 |---|---|---|
@@ -92,9 +117,9 @@ paketler için derlemeye `python3.dll` eklenir). İlk kurulumda program sorar ve
    silinir). Yeni program bir sonraki açılışta çalışır. "Hayır" denen sürüm bir daha sorulmaz. Dersler, kayıtlar,
    indirilen modeller, ses ortamı ve KlinikKoç dosyaları değişmez.
 
-Elle denetim: pencerenin üstündeki **KlinikKoç › Güncellemeleri denetle** ikisine birden hemen bakar (daha önce
+Elle denetim: pencerenin üstündeki **Yardım › Güncellemeleri denetle** ikisine birden hemen bakar (daha önce
 "Hayır" denen program sürümünü de yeniden sorar) ve sonucu tek kutuda söyler; KlinikKoç dosyalarında yeni sürüm
-varsa ana ekranı açar ("Güncelle" düğmesi orada). **KlinikKoç › Hakkında** sürümleri ve klasörü gösterir.
+varsa ana ekranı açar ("Güncelle" düğmesi orada). **Yardım › KlinikKoç hakkında** sürümleri ve klasörü gösterir.
 
 Release'leri CI yapar: `v<SURUM>` etiketi itilince (etiket `SURUM` ile aynı olmalı) dört dosya eklenir:
 `KlinikKoc-<Ogretmen|Ogrenci>-Windows.exe`, `…-Mac-AppleSilicon.zip`, `…-Mac-Intel.zip`. Depo

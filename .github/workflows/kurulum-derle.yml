@@ -41,6 +41,11 @@ jobs:
         run: python -m pip install "pyinstaller==6.*" "pywebview==6.*" pillow
       - name: Derle (öğretmen ve öğrenci)
         run: python kurulum/derle.py
+      - name: Kurulum sihirbazı (Windows, Inno Setup)
+        if: runner.os == 'Windows'
+        run: |
+          choco install innosetup -y --no-progress
+          python kurulum/derle.py --kurulum
       - name: Dene (öğretmen)
         shell: bash
         run: python kurulum/dene.py "kurulum/derleme/dist/KlinikKoc-Ogretmen${{ matrix.uzanti }}"
@@ -56,7 +61,9 @@ jobs:
       - uses: actions/upload-artifact@v4
         with:
           name: KlinikKoc-${{ matrix.ad }}
-          path: kurulum/derleme/dist/KlinikKoc-*-${{ matrix.ad }}.*
+          path: |
+            kurulum/derleme/dist/KlinikKoc-*-${{ matrix.ad }}.*
+            kurulum/derleme/dist/KlinikKoc-Kurulum.exe
 
   yayinla:
     if: startsWith(github.ref, 'refs/tags/v')

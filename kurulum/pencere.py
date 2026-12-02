@@ -199,9 +199,40 @@ def _kapat(s):
 
 def _menu(w, islevler):
     """islevler: [(başlık, işlev(pencere))]. pywebview menü işlevlerini kendi iş parçacığında çağırır."""
-    from webview.menu import Menu, MenuAction
+    from webview.menu import Menu, MenuAction, MenuSeparator
 
-    return [Menu("KlinikKoç", [MenuAction(ad, (lambda f=f: f(w))) for ad, f in islevler])]
+    ogeler = []
+    for ad, f in islevler:
+        if ad is None:
+            ogeler.append(MenuSeparator())
+        else:
+            ogeler.append(MenuAction(ad, (lambda f=f: f(w))))
+    return [Menu("Yardım", ogeler)]
+
+
+def _yerel_menu(w, islevler):
+    """Windows: başlık çubuğunun hemen altında standart (Win32) menü çubuğu: "Yardım". pywebview'in kendi menüsü
+    (WinForms ToolStrip) yüksek DPI'da açılır listeyi kırpıyor; standart menüyü Windows kendisi çizer."""
+    try:
+        w.events.shown.wait(30)
+        import clr  # noqa: F401  (pywebview zaten yükler)
+        from System import Action, EventHandler
+        from System.Windows.Forms import MainMenu, MenuItem
+        form = w.native
+
+        def kur():
+            ana = MainMenu()
+            yardim = MenuItem("Yardım")
+            for ad, f in islevler:
+                mi = MenuItem("-" if ad is None else ad)
+                if ad is not None:
+                    mi.Click += EventHandler(lambda s, e, f=f: threading.Thread(target=f, args=(w,), daemon=True).start())
+                yardim.MenuItems.Add(mi)
+            ana.MenuItems.Add(yardim)
+            form.Menu = ana
+        form.Invoke(Action(kur))
+    except Exception as e:  # menü olmasa da pencere çalışır
+        print("Menü kurulamadı: %s" % e)
 
 
 def ac(adres, kok, exe, menu=None):
@@ -218,15 +249,77 @@ def ac(adres, kok, exe, menu=None):
     except Exception:
         pass
     w = webview.create_window("KlinikKoç", adres, width=1280, height=860, min_size=(900, 600))
-    if menu:
-        w.menu = _menu(w, menu)  # pencere webview.start'ta oluşurken okunur
+    if menu and not WIN:
+        w.menu = _menu(w, menu)  # Mac: uygulama menüsü (pencere webview.start'ta oluşurken okunur)
     kontrol = _kontrol_baslat(w, kok)
     try:
         # private_mode=False: sayfaların yerel verisi (localStorage) açılışlar arasında korunur.
-        webview.start(private_mode=False, storage_path=os.path.join(kok, ".pencere"))
+        webview.start(_yerel_menu if (menu and WIN) else None, (w, menu) if (menu and WIN) else None,
+                      private_mode=False, storage_path=os.path.join(kok, ".pencere"))
     finally:
         if kontrol:
             kontrol.shutdown()
         if sunucu:
             _kapat(sunucu)
     return 0
+
+
+_ILERLEME_HTML = """<!doctype html><html lang="tr"><head><meta charset="utf-8"><style>
+body{font:15px 'Segoe UI',system-ui,sans-serif;background:#f4efe6;color:#1d2a44;margin:0;padding:22px 26px}
+h1{font-size:19px;margin:0 0 6px}p{margin:0 0 16px;color:#556}
+ul{list-style:none;padding:0;margin:0 0 18px}li{display:flex;gap:10px;align-items:center;padding:7px 0;border-bottom:1px solid #e2dacb}
+.i{width:20px;text-align:center;font-weight:700}.suruyor .i{color:#e06826}.tamam .i{color:#2e7d4f}.hata .i{color:#b3261e}
+.alt{font-size:13px;color:#667;min-height:18px}
+button{font:inherit;padding:8px 22px;border:0;border-radius:8px;background:#2a3f8f;color:#fff;cursor:pointer}
+button:disabled{background:#aab;cursor:default}
+</style></head><body><h1>__BASLIK__</h1><p>__ACIKLAMA__</p><ul id="l"></ul><div class="alt" id="alt"></div>
+<div style="text-align:right;margin-top:12px"><button id="k" disabled onclick="pywebview.api.kapat()">Kapat</button></div>
+<script>
+const adlar = __ADLAR__;
+const l = document.getElementById('l');
+adlar.forEach((a,i)=>{const li=document.createElement('li');li.id='a'+i;li.innerHTML='<span class="i">○</span><span></span>';li.lastChild.textContent=a;l.appendChild(li);});
+function g(i,d){const li=document.getElementById('a'+i);li.className=d;li.firstChild.textContent={suruyor:'⏳',tamam:'✓',hata:'✗'}[d]||'○';}
+function bitti(m){document.getElementById('alt').textContent=m;document.getElementById('k').disabled=false;}
+</script></body></html>"""
+
+
+def ilerleme_penceresi(baslik, aciklama, adlar, is_):
+    """Küçük bir KlinikKoç penceresinde adımların ilerlemesini gösterir (kurulum sihirbazının indirme adımı).
+    is_(ilerle) çalıştırılır; ilerle(sıra, "suruyor"|"tamam"|"hata"). Döner: is_'in sonucu ve kapanış iletisi."""
+    import html
+    import json
+    import webview
+
+    sayfa = (_ILERLEME_HTML.replace("__BASLIK__", html.escape(baslik)).replace("__ACIKLAMA__", html.escape(aciklama))
+             .replace("__ADLAR__", json.dumps(adlar, ensure_ascii=False)))
+    sonuc = {}
+
+    class Api:
+        def kapat(self):
+            pencere.destroy()
+
+    pencere = webview.create_window(baslik, html=sayfa, width=600, height=150 + 42 * len(adlar), resizable=False,
+                                    js_api=Api())
+
+    def calis():
+        pencere.events.loaded.wait(30)
+
+        def ilerle(i, durum):
+            try:
+                pencere.evaluate_js("g(%d, %s)" % (i, json.dumps(durum)))
+            except Exception:
+                pass
+        try:
+            sonuc["r"] = is_(ilerle)
+            ileti = sonuc["r"][1] if isinstance(sonuc["r"], tuple) else "Bitti."
+        except Exception as e:
+            sonuc["r"], ileti = None, "Hata: %s" % e
+        try:
+            pencere.evaluate_js("bitti(%s)" % json.dumps(ileti, ensure_ascii=False))
+        except Exception:
+            pass
+        if os.environ.get("KLINIK_KOC_SESSIZ"):  # deneme: kendiliğinden kapan
+            pencere.destroy()
+
+    webview.start(calis, private_mode=True)
+    return sonuc.get("r")
