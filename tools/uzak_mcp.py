@@ -23,8 +23,10 @@ import importlib.util
 import itertools
 import json
 import os
+import re
 import secrets
 import sys
+import tempfile
 import threading
 import time
 import urllib.error
@@ -51,13 +53,14 @@ TM.bekleme_butcesi = lambda ilerleme_var: BEKLEME_SN
 
 KOPRU_ARACI = {
     "name": "kopru",
-    "description": "Yalnız KlinikKoç artifact sayfası içindir: tahtanın /api/canli ve /api/duyu isteklerini yerel "
-                   "sunucuya iletir. Claude bu aracı kullanmaz.",
+    "description": "Yalnız KlinikKoç artifact sayfası içindir: tahtanın ve ana ekranın /api/... isteklerini ve "
+                   "ders dosyalarını (dosya/lessons/...) yerel sunucuya iletir. Claude bu aracı kullanmaz.",
     "inputSchema": {"type": "object", "properties": {
         "yol": {"type": "string", "description": "ör. 'canli/al?son=3' ya da 'duyu/durum'"},
         "govde": {"description": "POST gövdesi (JSON); yoksa GET"},
         "govde_base64": {"type": "string", "description": "ikili POST gövdesi (ör. ses kaydı)"},
-        "tur": {"type": "string", "description": "ikili gövdenin Content-Type'ı"}},
+        "tur": {"type": "string", "description": "ikili gövdenin Content-Type'ı"},
+        "parca": {"type": "object", "description": "büyük yükleme: {kimlik, sira, son}; son parçada istek gönderilir"}},
         "required": ["yol"]},
 }
 TALIMAT_ARACI = {
@@ -68,10 +71,58 @@ TALIMAT_ARACI = {
 EK_ARACLAR = {"kopru", "talimat"}
 
 
+# Artifact sayfasının iletebileceği istekler. Merkezi sunucuda tehlikeli ya da anlamsız olanlar kapalı:
+# program güncelleme/geri alma, ortak klasör ayarı, sunucuda klasör açma.
+IZINLI_ONEKLER = ("canli/", "duyu/", "ana/", "makale/")
+YASAK = {"ana/guncelle", "ana/geri_al", "ana/guncelleme_denetle", "ana/ortak_ayarla", "ana/ortak_kapat"}
+# Statik dosyalar: yalnız ders klasörleri (görseller, ders.json, egitmen.json, katalog).
+DOSYA_ONEKLERI = ("lessons/",)
+PARCA_KLASORU = os.path.join(tempfile.gettempdir(), "klinikkoc-parcalar")
+PARCA_SINIRI = 600 * 1024 * 1024
+
+
+def _yol_denetle(yol):
+    ad = yol.split("?")[0]
+    if ".." in ad or "\\" in ad:
+        raise ValueError("Geçersiz yol")
+    if ad.startswith("dosya/"):
+        if not ad[len("dosya/"):].startswith(DOSYA_ONEKLERI):
+            raise ValueError("Yalnız ders dosyaları okunur")
+        return TM.ADRES + "/" + yol[len("dosya/"):]
+    if not ad.startswith(IZINLI_ONEKLER) or ad in YASAK or "klasor" in ad:
+        raise ValueError("Bu istek uzak kipte kapalı: " + ad)
+    return TM.ADRES + "/api/" + yol
+
+
+def _parca_ekle(parca, veri):
+    """Büyük yükleme (ders paketi, PDF) bağlayıcının girdi sınırını aşmasın diye parça parça gelir.
+    Son parçada bütün gövde döner; öncekilerde None."""
+    kimlik = re.sub(r"[^A-Za-z0-9_-]", "", str(parca.get("kimlik") or ""))[:64]
+    if not kimlik:
+        raise ValueError("parça kimliği yok")
+    os.makedirs(PARCA_KLASORU, exist_ok=True)
+    yol = os.path.join(PARCA_KLASORU, kimlik)
+    sira = int(parca.get("sira") or 0)
+    if sira == 0 and os.path.exists(yol):
+        os.remove(yol)
+    elif sira > 0 and not os.path.exists(yol):
+        raise ValueError("önceki parçalar yok; yüklemeyi yeniden başlatın")
+    with open(yol, "ab") as f:
+        f.write(veri or b"")
+    if os.path.getsize(yol) > PARCA_SINIRI:
+        os.remove(yol)
+        raise ValueError("Dosya çok büyük")
+    if not parca.get("son"):
+        return None
+    with open(yol, "rb") as f:
+        tum = f.read()
+    os.remove(yol)
+    return tum
+
+
 def kopru(arg):
     yol = str(arg.get("yol") or "").lstrip("/")
-    if not (yol.startswith("canli/") or yol.startswith("duyu/")):
-        raise ValueError("Yalnız canli/ ve duyu/ istekleri iletilir")
+    adres = _yol_denetle(yol)
     if not TM.sunucu_acik():
         TM.sunucuyu_baslat()
         for _ in range(30):
@@ -80,20 +131,28 @@ def kopru(arg):
                 break
     basliklar = {}
     veri = None
-    if arg.get("govde_base64"):
+    if arg.get("govde_base64") is not None:
         veri = base64.b64decode(arg["govde_base64"])
         basliklar["Content-Type"] = arg.get("tur") or "application/octet-stream"
     elif "govde" in arg and arg["govde"] is not None:
         veri = json.dumps(arg["govde"], ensure_ascii=False).encode("utf-8")
         basliklar["Content-Type"] = "application/json"
-    r = urllib.request.Request(TM.ADRES + "/api/" + yol, data=veri, headers=basliklar)
+    if arg.get("parca"):
+        veri = _parca_ekle(arg["parca"], veri)
+        if veri is None:
+            icerik = {"durum": 202, "tur": "application/json", "json": {"parca": "alındı"}}
+            return {"content": [{"type": "text", "text": json.dumps(icerik, ensure_ascii=False)}], "structuredContent": icerik}
+    r = urllib.request.Request(adres, data=veri, headers=basliklar)
     try:
-        with urllib.request.urlopen(r, timeout=60) as y:
+        with urllib.request.urlopen(r, timeout=120) as y:
             durum, tur, govde = y.status, y.headers.get("Content-Type", ""), y.read()
     except urllib.error.HTTPError as e:
         durum, tur, govde = e.code, e.headers.get("Content-Type", ""), e.read()
     if "json" in tur:
-        icerik = {"durum": durum, "tur": tur, "json": json.loads(govde.decode("utf-8") or "null")}
+        try:
+            icerik = {"durum": durum, "tur": tur, "json": json.loads(govde.decode("utf-8") or "null")}
+        except ValueError:
+            icerik = {"durum": durum, "tur": tur, "base64": base64.b64encode(govde).decode("ascii")}
     else:
         icerik = {"durum": durum, "tur": tur, "base64": base64.b64encode(govde).decode("ascii")}
     return {"content": [{"type": "text", "text": json.dumps({k: v for k, v in icerik.items() if k != "base64"},

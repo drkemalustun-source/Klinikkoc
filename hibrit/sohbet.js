@@ -13,7 +13,8 @@
   const H = (window.KKH = window.KKH || {});
   const SUNUCU = H.SUNUCU || 'KlinikKoç';
   const ARACLAR = JSON.parse(document.getElementById('kk-araclar').textContent);
-  const DERS = (document.getElementById('kk-ders') || {}).textContent || '';
+  const DERS = ((document.getElementById('kk-ders') || {}).textContent || '').trim();
+  H.ANA_SAYFA = ((document.getElementById('kk-ana') || {}).textContent || '').trim() || 'ana.html';
   const GECMIS_TUR = 40;          // talimat dışında en çok bu kadar tur saklanır
   const ARAC_SONUC_SINIRI = 30000; // sample aracı sonucu en çok 32 KB
   const OZET_SINIRI = 400;         // geçmişe yazılan araç sonucu özeti
@@ -26,15 +27,8 @@
     '  sorunun bitmesini beklemek için bekle(no) kullanabilirsin; öğrenci o arada konuşursa \'kullanici_konustu\' döner.',
     '- Bir turda en çok birkaç araç çağrısı yapabilirsin. Uzun anlatımı tek tahta çağrısında birkaç adım olarak gönder.',
     '- Yazdığın metin tahtanın yanındaki sohbet panelinde görünür; kısa tut. Sesli anlatım tahta aracıyla olur.',
+    '- gorsel_bak ve tahta_durumu(goruntu) resim döndüremez: bu kipte kullanma.',
   ].join('\n');
-  // Görsel gönderilebilen görünümde (sample.limits().images) gorsel_bak ve tahta_durumu(goruntu) çalışır:
-  // araç sonucu resim taşıyamadığı için sayfa resmi turun ardından ayrı bir mesajla gönderir.
-  const GORSEL_NOTU_VAR = '- gorsel_bak ve tahta_durumu(goruntu) kullanılabilir; resim araç sonucunda değil, turun hemen ' +
-    'ardından sayfanın göndereceği mesajda gelir. Bu yüzden resme bakmak istediğinde aracı çağır, turu öğrenciye ' +
-    'kısa bir cümleyle bitir ("Şekle bakıyorum."); resim gelince devam et.';
-  const GORSEL_NOTU_YOK = '- gorsel_bak ve tahta_durumu(goruntu) bu görünümde resim gösteremez: kullanma.';
-  const SINAV_NOTU = '- Sınav araçları (sinav_plani_kaydet, sinav_baslat, sinav_cevap, sinav_bitir) sinav_hazirla\'dan ' +
-    'sonraki turda açılır: sinav_hazirla\'yı çağırınca turu kısa bitir, sayfa sınavı hemen sürdürür.';
 
   // ---------- Arayüz ----------
   const el = (tag, cls, text) => {
@@ -87,11 +81,6 @@
   let mesgul = false;
   let ctl = null;
   let ileriye = false;      // Claude çalışırken söz sunucuya iletildi mi
-  let sinir = null;         // sample.limits(): araç sayısı ve görsel desteği
-  let sinavKipi = false;    // sinav_hazirla çağrıldı, sinav_bitir henüz değil
-  let gorselKuyrugu = [];   // [{ad, blob}] araç sonuçlarındaki resimler: turun ardından gönderilir
-  let devamNedeni = '';     // tur bitince sayfanın kendiliğinden açacağı turun gerekçesi
-  const OTOMATIK_TUR_SINIRI = 2; // öğrenci konuşmadan arka arkaya en çok bu kadar sayfa turu
 
   const SAMPLE_HATA = {
     not_granted: 'Bu uygulamanın Claude\'u kullanmasına izin verilmedi.',
@@ -103,22 +92,11 @@
     refused: 'Claude bu isteği yanıtlamadı.',
   };
 
-  function b64Blob(veri, tur) {
-    const ikili = atob(veri);
-    const u = new Uint8Array(ikili.length);
-    for (let i = 0; i < ikili.length; i++) u[i] = ikili.charCodeAt(i);
-    return new Blob([u], { type: tur || 'image/png' });
-  }
-
-  // gorseller verilirse resimler oraya alınır (sonraki mesajda gönderilmek üzere), metinde yer tutucu kalır.
-  function metinCikar(r, gorseller, ad) {
+  function metinCikar(r) {
     const parca = [];
     for (const c of (r && r.content) || []) {
       if (c.type === 'text') parca.push(c.text);
-      else if (c.type === 'image' && gorseller && c.data) {
-        gorseller.push({ ad: ad || 'araç', blob: b64Blob(c.data, c.mimeType) });
-        parca.push('[resim: bu turdan hemen sonra sana ayrı mesajla gösterilecek]');
-      } else if (c.type === 'image') parca.push('[resim: bu görünümde Claude\'a iletilemiyor]');
+      else if (c.type === 'image') parca.push('[resim: bu kipte Claude\'a iletilemiyor]');
     }
     let t = parca.join('\n');
     if (!t && r && r.payload !== undefined) t = typeof r.payload === 'string' ? r.payload : JSON.stringify(r.payload);
@@ -185,33 +163,19 @@
     if (baytKes(a.description, 1000) !== a.description) SEMA_NOTLARI.push('### ' + a.name + ' aracının tam açıklaması\n' + a.description);
   }
 
-  // Sayfanın Claude'a verdiği araçlar. ARACLAR öncelik sırasındadır (hibrit/paketle.py CLAUDE_ARACLARI).
-  // Görünüm araç sayısını sınırlıyorsa (limits().tools.maxCount) sınav araçları yalnız sınav kipinde, görsel
-  // araçları yalnız resim gönderilebiliyorsa verilir; kalan liste öncelik sırasıyla kesilir.
-  const SINAV_ARACLARI = new Set(['sinav_plani_kaydet', 'sinav_baslat', 'sinav_cevap', 'sinav_bitir']);
-  const GORSEL_ARACLARI = new Set(['gorsel_bak']);
-  const ZORUNLU = new Set(['tahtayi_ac', 'egitmen_hazirla', 'tahta', 'soru_sor', 'kayit_yaz', 'bilgi_ara',
-    'sinav_hazirla', 'ders_bitir']);
-  function gorselVar() { return !!(sinir && sinir.images); }
-  function secilenAraclar() {
-    const enCok = (sinir && sinir.tools && sinir.tools.maxCount) || Infinity;
-    let l = ARACLAR.filter((a) => gorselVar() || !GORSEL_ARACLARI.has(a.name));
-    if (l.length <= enCok) return l;
-    l = l.filter((a) => sinavKipi || !SINAV_ARACLARI.has(a.name));
-    // Sınav kipinde sınav araçları, her zaman ZORUNLU olanlar, sonra liste sırası; sonuç liste sırasında kalır.
-    const oncelik = (a) => (sinavKipi && SINAV_ARACLARI.has(a.name) ? 0 : ZORUNLU.has(a.name) ? 1 : 2);
-    const secilen = new Set(l.map((a, i) => [a, i]).sort((x, y) => oncelik(x[0]) - oncelik(y[0]) || x[1] - y[1])
-      .slice(0, enCok).map((x) => x[0]));
-    return l.filter((a) => secilen.has(a));
-  }
-  function sinavAraclariKisitli() {
-    const enCok = (sinir && sinir.tools && sinir.tools.maxCount) || Infinity;
-    return ARACLAR.filter((a) => gorselVar() || !GORSEL_ARACLARI.has(a.name)).length > enCok;
+  // Bir sample çağrısının alabileceği araç sayısı sınırlıdır: liste paketle.py'deki öncelik sırasıyla kısaltılır.
+  let aracSiniri = null;
+  async function aracSayisi(sample) {
+    if (aracSiniri === null) {
+      try { const l = await sample.limits(); aracSiniri = (l && l.tools && l.tools.maxCount) || ARACLAR.length; } catch (e) { aracSiniri = ARACLAR.length; }
+      if (aracSiniri < ARACLAR.length) console.info('KlinikKoç: sample en çok ' + aracSiniri + ' araç alıyor; ' + (ARACLAR.length - aracSiniri) + ' araç verilmedi.');
+    }
+    return aracSiniri;
   }
 
-  async function aracTanimlari(gunluk) {
+  async function aracTanimlari(gunluk, sinir) {
     const mcp = await H.mcp();
-    return secilenAraclar().map((a) => ({
+    return ARACLAR.slice(0, sinir || ARACLAR.length).map((a) => ({
       name: a.name,
       description: baytKes(a.description, 1000),
       inputSchema: SEMALAR[a.name],
@@ -221,20 +185,10 @@
         try {
           if (!mcp) throw { code: 'mcp_yok', message: 'bağlayıcı yok' };
           const r = await mcp.callTool(SUNUCU, a.name, girdi || {}, { signal: ctx.signal });
-          let t = metinCikar(r, gorselVar() ? gorselKuyrugu : null, a.name);
+          const t = metinCikar(r);
           satir.textContent = '⚙ ' + a.name + ' · ' + ((performance.now() - t0) / 1000).toFixed(1) + ' sn';
-          if (a.name === 'egitmen_hazirla' && !(girdi && girdi.yalniz_ogrenci)) kurallar = t;
-          if (a.name === 'sinav_hazirla' && !(r && r.isError)) {
-            const once = sinavKipi;
-            sinavKipi = true;
-            if (!once && sinavAraclariKisitli()) {
-              devamNedeni = 'Sınav araçları açıldı (sinav_plani_kaydet, sinav_baslat, sinav_cevap, sinav_bitir). ' +
-                'sinav_hazirla\'nın kurallarıyla sınava devam et.';
-              t += '\n\n[Sayfa: sınav araçları bir sonraki turda açılacak. Bu turu öğrenciye kısa bir cümleyle bitir; ' +
-                'sayfa sınavı hemen sürdürecek.]';
-            }
-          }
-          if (a.name === 'sinav_bitir' && !(r && r.isError)) sinavKipi = false;
+          // Eğitmen (ya da sınavda Nilgün) kuralları her turda yeniden gönderilir: sample belleksizdir.
+          if ((a.name === 'egitmen_hazirla' && !(girdi && girdi.yalniz_ogrenci)) || a.name === 'sinav_hazirla') kurallar = t;
           gunluk.push(a.name + '(' + JSON.stringify(girdi || {}).slice(0, 200) + ') → ' + t.slice(0, OZET_SINIRI));
           return t;
         } catch (e) {
@@ -256,8 +210,7 @@
   }
 
   function girdiKur() {
-    let ilk = '[KlinikKoç eğitmen talimatı]\n' + talimat + '\n\n' + HIBRIT_NOTU + '\n' +
-      (gorselVar() ? GORSEL_NOTU_VAR : GORSEL_NOTU_YOK) + (sinavAraclariKisitli() ? '\n' + SINAV_NOTU : '');
+    let ilk = '[KlinikKoç eğitmen talimatı]\n' + talimat + '\n\n' + HIBRIT_NOTU;
     if (DERS) ilk += '\n\nBu uygulamada açık ders: ' + DERS;
     if (SEMA_NOTLARI.length) ilk += '\n\n' + SEMA_NOTLARI.join('\n\n');
     if (kurallar) ilk += '\n\n[Bu oturumda egitmen_hazirla\'nın döndürdüğü kurallar ve öğrenci bilgisi]\n' + kurallar;
@@ -266,22 +219,7 @@
     return [{ role: 'user', content: ilk }].concat(son);
   }
 
-  // Tur bitince bekleyen resimler ya da sayfa gerekçesi varsa gönderilecek sayfa mesajı ve resimleri.
-  function bekleyenDevam() {
-    const enCok = (sinir && sinir.images && sinir.images.maxCount) || 1;
-    const g = gorselKuyrugu.splice(0).slice(-enCok);
-    const neden = devamNedeni;
-    devamNedeni = '';
-    if (!g.length && !neden) return null;
-    let m = '[Sayfa mesajı, öğrenci değil]';
-    if (g.length) m += ' İstediğin resim' + (g.length > 1 ? 'ler' : '') + ' ekte (' + g.map((x) => x.ad).join(', ') +
-      '). Bunlara bakarak derse devam et; gerekirse tahtayı düzelt.';
-    if (neden) m += ' ' + neden;
-    return { metin: m, gorseller: g.length ? g.map((x) => x.blob) : null };
-  }
-
-  async function tur(metin, secenek = {}) {
-    let basarili = false;
+  async function tur(metin) {
     mesgul = true;
     ileriye = false;
     dur.hidden = false;
@@ -297,19 +235,15 @@
       const sample = await claude.use('sample');
       if (!sample) throw { code: 'sample_yok', message: 'Bu görünümde Claude kullanılamıyor.' };
       await talimatAl();
-      if (!sinir) sinir = await sample.limits().catch(() => ({}));
-      const secim = {
-        tools: await aracTanimlari(gunluk),
+      const sonuc = await sample(girdiKur(), {
+        tools: await aracTanimlari(gunluk, await aracSayisi(sample)),
         signal: ctl.signal,
         onText: ({ text }) => { yazi = text; cevap.textContent = text; cevap.classList.remove('kkh-bekliyor'); },
-      };
-      if (secenek.gorseller && gorselVar()) secim.images = secenek.gorseller;
-      const sonuc = await sample(girdiKur(), secim);
+      });
       yazi = sonuc.text;
       cevap.textContent = yazi;
       if (sonuc.truncated) aracSatiri('(yanıt sınıra takıldı, kısaldı)');
       durum('hazır');
-      basarili = true;
     } catch (e) {
       yazi = (e && e.text) || yazi;
       cevap.textContent = yazi || '';
@@ -325,20 +259,13 @@
       dur.hidden = true;
       yeni.hidden = false;
     }
-    // Başarısız ya da durdurulan turun bekleyen resimleri ve gerekçesi atılır (döngü olmasın).
-    const devam = basarili ? bekleyenDevam() : (gorselKuyrugu = [], devamNedeni = '', null);
-    // Claude çalışırken söylenip alınmamış sözler varsa sıradaki tur onlarla başlar (resimler de onunla gider).
+    // Claude çalışırken söylenip alınmamış sözler varsa sıradaki tur onlarla başlar.
     if (ileriye) {
       try {
         const y = await H.kopru('canli/birak', {});
         const kalan = y && y.json && y.json.metin;
-        if (kalan) return tur(devam ? kalan + '\n\n' + devam.metin : kalan, { gorseller: devam && devam.gorseller });
+        if (kalan) return tur(kalan);
       } catch (e) { /* sunucu yoksa yapılacak bir şey yok */ }
-    }
-    const otomatik = secenek.otomatik || 0;
-    if (devam && otomatik < OTOMATIK_TUR_SINIRI) {
-      aracSatiri(devam.gorseller ? '↻ resim Claude\'a gönderiliyor' : '↻ sayfa devam ediyor');
-      return tur(devam.metin, { otomatik: otomatik + 1, gorseller: devam.gorseller });
     }
   }
 
@@ -352,14 +279,56 @@
     return true;
   };
 
-  basla.addEventListener('click', () => {
+  function perdeyiKapat() {
     // Tahtanın "sesin çalması için dokunun" perdesi açıksa aynı dokunuşla kapanır.
     const perde = document.getElementById('baslat');
     if (perde && !perde.hidden) { const d = document.getElementById('baslatPencere'); if (d) d.click(); }
+  }
+  basla.addEventListener('click', () => {
+    perdeyiKapat();
+    anaKapat(false);
     balon('ogrenci', 'Derse başlayalım.');
     tur('Öğrenci uygulamayı açtı ve derse başlamak istiyor' + (DERS ? ' (ders: ' + DERS + ')' : '') +
-        '. Önce tahtayi_ac, sonra adını sorup egitmen_hazirla ile başla.');
+        '. Önce tahtayi_ac; ' + (DERS ? '' : 'hangi dersi seçtiğini calisma_secimi ile öğren (seçim yoksa dersler ile sor); ') +
+        'sonra adını sorup egitmen_hazirla ile başla.');
   });
+
+  // ---------- Ana ekran (ana.html, tahtanın üstünde çerçevede) ----------
+  const katman = el('div', 'kkh-katman');
+  katman.hidden = true;
+  const cerceve = el('iframe', 'kkh-cerceve');
+  cerceve.title = 'KlinikKoç ana ekranı';
+  katman.append(cerceve);
+  document.body.append(katman);
+  const anaDugme = el('button', 'kkh-dugme kkh-ana-dugme', '⌂ Ana ekran');
+  anaDugme.title = 'Ders seç, ders paketi ya da PDF ekle';
+  baslik.append(anaDugme);
+  function anaAc() {
+    cerceve.src = (H.ANA_SAYFA || 'ana.html') + '#derslerim';
+    katman.hidden = false;
+    anaDugme.hidden = true;
+  }
+  function anaKapat(baslat) {
+    katman.hidden = true;
+    cerceve.src = 'about:blank'; // yeniden açılınca ana ekran baştan (açık pencere kalmaz, özet tazelenir)
+    anaDugme.hidden = false;
+    const cumle = H.bekleyenCumle;
+    H.bekleyenCumle = null;
+    if (baslat && cumle) {
+      perdeyiKapat();
+      balon('ogrenci', cumle);
+      if (mesgul) { ileriye = true; H.kopru('canli/soyle', { metin: cumle }).catch(() => {}); }
+      else tur(cumle + ' (Öğrenci ana ekranda seçti: önce tahtayi_ac ve calisma_secimi.)');
+    }
+  }
+  H.anaKapat = anaKapat;
+  anaDugme.addEventListener('click', anaAc);
+  // canli.html'deki "⌂ Ana ekran" bağlantısı da çerçeveyi açar.
+  document.addEventListener('click', (e) => {
+    const a = e.target.closest && e.target.closest('a[href^="ana.html"]');
+    if (a) { e.preventDefault(); anaAc(); }
+  }, true);
+  if (!DERS) anaAc();
   dur.addEventListener('click', () => {
     if (ctl) ctl.abort();
     H.kopru('canli/durum').catch(() => {});
@@ -368,9 +337,6 @@
     if (ctl) ctl.abort();
     turlar = [];
     kurallar = '';
-    sinavKipi = false;
-    gorselKuyrugu = [];
-    devamNedeni = '';
     liste.textContent = '';
     yeni.hidden = true;
     basla.hidden = false;

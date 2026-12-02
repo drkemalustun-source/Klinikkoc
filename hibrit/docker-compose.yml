@@ -19,6 +19,7 @@ services:
     volumes:
       - klinikkoc-veri:/veri
       - klinikkoc-sesler:/uygulama/tools/.sesler
+      - klinikkoc-dersler:/uygulama/lessons
     ports:
       - "127.0.0.1:8820:8820"
     restart: unless-stopped
@@ -30,4 +31,5 @@ services:
     restart: unless-stopped
 volumes:
   klinikkoc-veri:
+  klinikkoc-dersler:
   klinikkoc-sesler:
