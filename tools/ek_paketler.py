@@ -48,8 +48,28 @@ _KILIT = threading.Lock()
 _BASARISIZ = {}  # pip adı → son başarısız deneme zamanı
 
 
+def _ascii_mi(yol):
+    try:
+        yol.encode("ascii")
+        return True
+    except UnicodeEncodeError:
+        return False
+
+
+def taban():
+    """Paket klasörünün tabanı: kalıcı veri klasörü. Windows'ta o yol Türkçe harfliyse (kullanıcı adı "Gülşen" gibi)
+    C:\\ProgramData\\KlinikKoc: Piper'ın konuşma motoru (espeak-ng) ve bazı derlenmiş paketler Türkçe harfli yoldan
+    kendi dosyalarını açamıyor (2 Aralık 2026, CI'da görüldü)."""
+    k = veri_yeri.veri_kok()
+    if os.name == "nt" and not _ascii_mi(k):
+        pd = os.environ.get("PROGRAMDATA") or "C:\\ProgramData"
+        if _ascii_mi(pd):
+            return os.path.join(pd, "KlinikKoc")
+    return k
+
+
 def klasor():
-    return os.path.join(veri_yeri.veri_kok(), "python-paketleri", "py%d%d" % sys.version_info[:2])
+    return os.path.join(taban(), "python-paketleri", "py%d%d" % sys.version_info[:2])
 
 
 def yolu_ekle():
