@@ -1,9 +1,12 @@
 # Tek dosya kurulum: Python gerektirmeyen KlinikKoç
 
+> **Bu PR birleştirilmek (merge) için açılmadı.** Amacı fikri ve çalışan denemeyi göstermek, görüşünüzü almaktır.
+> Lütfen ana dala almayın; beğendiğiniz bir kısım olursa onu ayrı ve küçük bir PR olarak hazırlarız.
+
 Bu klasör, KlinikKoç'u **öğrencinin hiçbir şey kurmadan** kullanabilmesi için hazırlanmış bir denemedir (PoC).
 Öğrenci tek bir dosya indirir, çift tıklar; KlinikKoç kendi penceresinde açılır ve Claude'a kendini ekler.
 
-Hocam, bu bir öneridir: beğendiğiniz kısmı alabilir, hiç almayabilirsiniz. Aşağıda ne yaptığı, KlinikKoç'un koduna
+Hocam, bu bir öneridir. Aşağıda ne yaptığı, KlinikKoç'un koduna
 etkisi, nasıl deneneceği ve sizin karar vermeniz gerekenler var. Teknik ayrıntılar: [TEKNIK.md](TEKNIK.md).
 
 ## Neden?
