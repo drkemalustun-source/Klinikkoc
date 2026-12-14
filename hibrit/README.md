@@ -28,7 +28,7 @@ birlikte karar vermektir. Teknik ayrıntılar: [TEKNIK.md](TEKNIK.md).
 
 - `hibrit/`: artifact'ın köprü, sohbet ve dikte betikleri, paketleyici, Docker dosyaları
 - `tools/uzak_mcp.py`: `tahta-mcp.py`'yi değiştirmeden HTTP üzerinden sunar
-- `.dockerignore` ve `.gitignore` satırları
+- `.dockerignore`
 
 Bilgisayara kurulan bugünkü sürüm aynen çalışmaya devam eder. Vazgeçmek için bu dosyaları silmek yeter.
 

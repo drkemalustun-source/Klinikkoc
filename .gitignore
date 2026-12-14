@@ -44,7 +44,3 @@ lessons/*.eski/
 
 # depo_json kısa süreli kilit dosyaları (çöken süreçten kalabilir)
 *.kilit
-hibrit/dagitim/
-
-# Hibrit deneme: anahtar ve Cloudflare tünel jetonu
-hibrit/.env
