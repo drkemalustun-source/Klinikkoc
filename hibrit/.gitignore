@@ -1,0 +1,4 @@
+# Artifact paketi (hibrit/paketle.py)
+dagitim/
+# Anahtar ve Cloudflare tünel jetonu
+.env

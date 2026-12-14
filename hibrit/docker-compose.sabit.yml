@@ -1,0 +1,15 @@
+# Sabit adres: Cloudflare adlı tüneli (geçici trycloudflare tüneli yerine).
+#
+# 1) Cloudflare › Zero Trust › Networks › Tunnels › Create tunnel (Cloudflared) › jetonu kopyala.
+#    Public hostname: klinikkoc.<alan-adınız>  →  Service: HTTP  sunucu:8820
+# 2) hibrit/.env dosyasına (depoya girmez) yazın:
+#      KLINIKKOC_ANAHTAR=<uzun-gizli-metin>
+#      TUNNEL_TOKEN=<Cloudflare'in verdiği jeton>
+# 3) docker compose -f hibrit/docker-compose.yml -f hibrit/docker-compose.sabit.yml --env-file hibrit/.env up -d
+#
+# Bağlayıcı adresi: https://klinikkoc.<alan-adınız>/mcp/<KLINIKKOC_ANAHTAR> (her açılışta aynı).
+services:
+  tunel:
+    command: tunnel --no-autoupdate run
+    environment:
+      TUNNEL_TOKEN: "${TUNNEL_TOKEN:?TUNNEL_TOKEN verin (hibrit/.env)}"
