@@ -706,8 +706,8 @@ def metin_bolumleri(metin):
 
 
 def pdf_bolumleri(yol):
-    if not mb.pypdf_var():
-        raise RuntimeError("PDF okuyucu kurulu değil: python tools/makale_bulucu.py --kur")
+    if not mb.okuyucu_hazirla():
+        raise RuntimeError(mb.okuyucu_yok_yazisi())
     from pypdf import PdfReader
     r = PdfReader(yol)
     du = mb._dizin_uret()

@@ -38,7 +38,6 @@ import json
 import logging
 import os
 import re
-import subprocess
 import sys
 
 
@@ -101,10 +100,11 @@ def bol(metin):
 
 def oku(yol, spec, sil=(), bitis=None):
     if yol.lower().endswith(".pdf"):
+        _ek_paketler().yolu_ekle()
         try:
             from pypdf import PdfReader
         except ImportError:
-            sys.exit("pypdf yok. Önce: python tools/dizin-uret.py --kur")
+            sys.exit("pypdf yok. Önce: %s" % _kur_yazisi())
         logging.getLogger("pypdf").setLevel(logging.ERROR)
         r = PdfReader(yol)
         for s in sayfa_araligi(spec, len(r.pages)):
@@ -117,13 +117,26 @@ def oku(yol, spec, sil=(), bitis=None):
         yield 0, temizle(_metin_oku(yol), sil)
 
 
+def _ek_paketler():
+    """pypdf programın kalıcı paket klasöründe olabilir (bkz. ek_paketler.py)."""
+    sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+    import ek_paketler
+    return ek_paketler
+
+
+def _kur_yazisi():
+    import komut
+    return komut.yazi("dizin-uret.py", "--kur")
+
+
 def main():
     ap = argparse.ArgumentParser(description="Ders kaynak dizinini üretir.")
     ap.add_argument("ders", nargs="?")
     ap.add_argument("--kur", action="store_true", help="pypdf'i kur ve çık")
     a = ap.parse_args()
     if a.kur:
-        sys.exit(subprocess.call([sys.executable, "-m", "pip", "install", "--upgrade", "pypdf"]))
+        ek = _ek_paketler()
+        sys.exit(1 if ek.kur(ek.PDF_PAKETLERI[:1]) else 0)
     if not a.ders:
         ap.error("ders kimliği gerekli")
 

@@ -29,6 +29,7 @@ os.environ["KLINIK_KOC_MAKALE"] = os.path.join(GECICI, "makaleler")
 os.environ["KLINIK_KOC_INDIRILENLER"] = os.path.join(GECICI, "indirilenler")
 os.environ["KLINIK_KOC_ORTAK"] = ""  # boş: ortak (bulut) klasör kullanılmaz
 os.environ["KLINIK_KOC_ANLAM_KURMA"] = "1"  # anlam araması arka planda kurulmaya kalkmasın
+os.environ["KLINIK_KOC_PAKET_KURMA"] = "1"  # eksik paketler (PDF okuyucu, Piper) kendiliğinden kurulmaya kalkmasın
 
 # ---------- Ağ ----------
 # Bağlı ama dinlemeyen bir yerel kapı: buraya bağlanan hemen reddedilir; kapı süreç boyunca başkasına verilmez.
