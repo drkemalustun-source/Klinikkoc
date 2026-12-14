@@ -1,5 +1,8 @@
 # Hibrit model: tahta ve Claude sohbeti tek pencerede
 
+> **Bu PR birleştirilmek (merge) için açılmadı.** Amacı fikri ve çalışan denemeyi göstermek, görüşünüzü almaktır.
+> Lütfen ana dala almayın; beğendiğiniz bir kısım olursa onu ayrı ve küçük bir PR olarak hazırlarız.
+
 Bu klasör, KlinikKoç'un **merkezi bir sunucuda** çalışıp öğrenciye Claude'un içinde tek pencere olarak açıldığı bir
 denemedir (PoC). Solda tahta, sağda Claude sohbeti vardır; öğrenci bilgisayarına Python ya da MCP sunucusu kurmaz.
 
