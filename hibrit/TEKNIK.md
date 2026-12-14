@@ -1,4 +1,4 @@
-# KlinikKoç hibrit deneme (poc/hibrit-uygulama)
+# Hibrit model: teknik ayrıntılar
 
 Amaç: öğrenci Claude masaüstüne MCP kaydetmeden, Python kurmadan KlinikKoç'u **tek pencerede** kullansın:
 tahta solda, Claude sohbeti sağda. Python tarafı (kayıt, arama, makale, ses, tahta kuyruğu) merkezi sunucuda
