@@ -1,0 +1,81 @@
+name: Kurulum dosyalarını derle
+
+# Python gömülü tek dosya kurulum, öğretmen ve öğrenci sürümü: Windows'ta .exe, Mac'te .app (zip).
+# Elle (Actions › Kurulum dosyalarını derle › Run workflow) ya da "v" ile başlayan bir sürüm etiketi itilince çalışır;
+# etiket itilince dosyalar o sürümün GitHub Releases sayfasına eklenir.
+on:
+  workflow_dispatch:
+  push:
+    tags: ['v*']
+
+permissions:
+  contents: read
+
+jobs:
+  derle:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: windows-latest
+            ad: Windows
+            uzanti: .exe
+          - os: macos-latest        # Apple Silicon (M1 ve sonrası)
+            ad: Mac-AppleSilicon
+            uzanti: -mac.zip
+          - os: macos-15-intel      # Intel Mac
+            ad: Mac-Intel
+            uzanti: -mac.zip
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Etiket SURUM ile aynı mı (programın kendi güncellemesi sürümü SURUM'dan okur)
+        if: startsWith(github.ref, 'refs/tags/v')
+        shell: bash
+        run: |
+          test "${GITHUB_REF_NAME#v}" = "$(tr -d '[:space:]' < SURUM)" || { echo "Etiket $GITHUB_REF_NAME, SURUM $(cat SURUM): aynı olmalı."; exit 1; }
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: PyInstaller ve pywebview
+        run: python -m pip install "pyinstaller==6.*" "pywebview==6.*" pillow
+      - name: Derle (öğretmen ve öğrenci)
+        run: python kurulum/derle.py
+      - name: Kurulum sihirbazı (Windows, Inno Setup)
+        if: runner.os == 'Windows'
+        run: |
+          choco install innosetup -y --no-progress
+          python kurulum/derle.py --kurulum
+      - name: Dene (öğretmen)
+        shell: bash
+        run: python kurulum/dene.py "kurulum/derleme/dist/KlinikKoc-Ogretmen${{ matrix.uzanti }}"
+      - name: Dene (öğrenci)
+        shell: bash
+        run: python kurulum/dene.py "kurulum/derleme/dist/KlinikKoc-Ogrenci${{ matrix.uzanti }}"
+      - name: Dosya adlarına sistemi ekle
+        shell: bash
+        run: |
+          cd kurulum/derleme/dist
+          for t in Ogretmen Ogrenci; do mv "KlinikKoc-$t${{ matrix.uzanti }}" "KlinikKoc-$t-${{ matrix.ad }}${{ matrix.uzanti == '.exe' && '.exe' || '.zip' }}"; done
+          ls -la
+      - uses: actions/upload-artifact@v4
+        with:
+          name: KlinikKoc-${{ matrix.ad }}
+          path: |
+            kurulum/derleme/dist/KlinikKoc-*-${{ matrix.ad }}.*
+            kurulum/derleme/dist/KlinikKoc-Kurulum.exe
+
+  yayinla:
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: derle
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          merge-multiple: true
+          path: dosyalar
+      - uses: softprops/action-gh-release@v2
+        with:
+          files: dosyalar/*
